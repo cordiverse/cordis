@@ -3,7 +3,7 @@ import { join, relative, resolve } from 'node:path'
 import { deserialize } from 'node:v8'
 import { gunzipSync } from 'node:zlib'
 import { parse } from 'yaml'
-import { createLocator, createManifestReader, readText, realpath } from '../files.ts'
+import { createLocator, createManifestReader, isMissing, readText, realpath } from '../files.ts'
 import { createIsolatedState, InstallState, splitName, Target } from '../state.ts'
 
 /**
@@ -140,7 +140,7 @@ export async function readYarnBerryIsolatedState(root: string, installStatePath:
   try {
     buffer = await readFile(installStatePath)
   } catch (error: any) {
-    if (error?.code === 'ENOENT') return state
+    if (isMissing(error)) return state
     throw error
   }
   let data: YarnInstallState
