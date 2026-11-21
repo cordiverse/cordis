@@ -8,7 +8,7 @@ export default Component.define({
   apply(ctx) {
     const cli = ctx.std.cli
 
-    cli.command('help [command:string]', 'Print help for a command')
+    cli.command('help [...command:string]', 'Print help for a command')
       .option('-H, --show-hidden')
       .action(({ args, options }) => {
         const showHidden = !!(options as any).showHidden
