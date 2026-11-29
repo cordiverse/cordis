@@ -1,7 +1,7 @@
 import { Context, Events } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
-import { event, Filter, Session } from './utils.ts'
+import { captureLogs, event, Filter, Session } from './utils.ts'
 
 export function createArray<T>(length: number, create: (index: number) => T) {
   return [...new Array(length).keys()].map(create)
@@ -9,9 +9,7 @@ export function createArray<T>(length: number, create: (index: number) => T) {
 
 function setup() {
   const root = new Context()
-  const warn = mock.fn()
-  ;(root.logger as any).warn = warn
-  return { root, warn }
+  return { root }
 }
 
 describe('Events', () => {
@@ -363,6 +361,7 @@ describe('Events', () => {
 
   it('ctx.emit() logs asynchronous errors of listeners', async () => {
     const { root } = setup()
+    const logs = captureLogs(root)
     const reason = new Error('async')
     const fiber = await root.plugin((ctx) => {
       ctx.on(event, async () => {
@@ -374,9 +373,8 @@ describe('Events', () => {
     try {
       expect(() => root.emit(event)).to.not.throw()
       await new Promise(resolve => setTimeout(resolve, 0))
-      const messages = root.logger.buffer.filter(message => message.type === 'error')
-      expect(messages.map(message => message.args[0])).to.deep.equal([reason])
-      expect(messages[0].fiber?.deref()).to.equal(fiber)
+      expect(logs.error.map(message => message.args[0])).to.deep.equal([reason])
+      expect(logs.error[0].fiber?.deref()).to.equal(fiber)
       expect(unhandled.mock.calls).to.have.length(0)
     } finally {
       process.off('unhandledRejection', unhandled)

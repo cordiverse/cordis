@@ -330,7 +330,6 @@ describe('Loader: failed entry recovery', () => {
 
   beforeAll(async () => {
     await root.use(MockLoader)
-    ;(root.logger as any).error = mock.fn()
     loader = root.loader as any
 
     loader.mock('provider', (ctx: Context) => {

@@ -2,6 +2,7 @@ import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { types } from 'node:util'
 import { Context, FiberState } from '../src/index.ts'
+import { captureLogs } from './utils.ts'
 
 describe('Reflect', () => {
   it('Context.is()', () => {
@@ -30,8 +31,7 @@ describe('Reflect', () => {
 
   it('service injection', async () => {
     const root = new Context()
-    const warn = mock.fn()
-    ;(root.logger as any).warn = warn
+    const logs = captureLogs(root)
     root.mixin('foo', ['bar'])
     root.provide('foo')
     root.set('foo', { bar: 1 })
@@ -44,13 +44,10 @@ describe('Reflect', () => {
     expect(root.extend({ baz: 1 }).get('baz')).to.be.undefined
 
     root.inject(['foo'], (ctx) => {
-      warn.mock.resetCalls()
-      expect(warn.mock.calls).to.have.length(0)
-
       ctx.extend({ baz: 2 }).use((ctx) => {
-        warn.mock.resetCalls()
+        logs.warn.length = 0
         expect(ctx.baz).to.equal(2)
-        expect(warn.mock.calls).to.have.length(0)
+        expect(logs.warn).to.have.length(0)
       })
     })
   })

@@ -1,5 +1,5 @@
 import { vi } from 'vitest'
-import { Context, Service } from '../src/index.ts'
+import { Context, LoggerLevel, LoggerType, Message, Service } from '../src/index.ts'
 import { Awaitable, Dict } from 'cosmokit'
 
 export function withTimers(fn: (ctx: Context) => Awaitable<void>, config?: { now?: number | Date }) {
@@ -12,6 +12,16 @@ export function withTimers(fn: (ctx: Context) => Awaitable<void>, config?: { now
       vi.useRealTimers()
     }
   }
+}
+
+/** Collect the messages that `ctx` logs, grouped by their type. */
+export function captureLogs(ctx: Context) {
+  const logs: Record<LoggerType, Message[]> = { error: [], warn: [], info: [], debug: [] }
+  ctx.logger.exporter({
+    levels: { default: LoggerLevel.DEBUG },
+    export: message => logs[message.type].push(message),
+  })
+  return logs
 }
 
 export function sleep(ms = 0) {
