@@ -285,7 +285,11 @@ export class ReflectService {
     for (const name of names) {
       const self: Context = Object.create(this.ctx)
       self[symbols.filter] = (target: Context) => filter(target, name)
-      this.ctx.events.emit(self, 'internal/service', name, this._getImpl(name, false)?.value)
+      try {
+        this.ctx.events.emit(self, 'internal/service', name, this._getImpl(name, false)?.value)
+      } catch (error) {
+        this.ctx.logger.error(error)
+      }
     }
   }
 

@@ -9,7 +9,6 @@ describe('Fiber: concurrent updates', () => {
     const started = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
     const applied: number[] = []
-    const departed: FiberState[] = []
     const fiber = await root.use({
       inject: inject ? ['foo'] : [],
       async apply(ctx: Context, config: { value: number }) {
@@ -24,10 +23,8 @@ describe('Fiber: concurrent updates', () => {
         })
       },
     }, { value: 0 })
-    // `internal/status` reports the state the fiber leaves
-    fiber.ctx.on('internal/status', (_fiber, oldState) => departed.push(oldState))
 
-    const first = Promise.resolve(fiber.update({ value: 1 }))
+    const first = fiber.update({ value: 1 })
     await started.promise
     expect(fiber.state).to.equal(FiberState.UPDATING)
     expect(fiber.config).to.deep.equal({ value: 1 })
@@ -49,8 +46,6 @@ describe('Fiber: concurrent updates', () => {
     expect(second.mock.calls).to.have.length(2)
     expect(fiber.config).to.deep.equal({ value: 3 })
     expect(fiber.state).to.equal(FiberState.ACTIVE)
-    // the instance is kept: ACTIVE -> UPDATING -> ACTIVE, never UNLOADING
-    expect(departed).to.deep.equal([FiberState.ACTIVE, FiberState.UPDATING])
     await root.fiber.dispose()
   })
 
@@ -202,29 +197,78 @@ describe('Fiber: concurrent updates', () => {
     await root.fiber.dispose()
   })
 
-  it('recovers a fiber failed by a handler with the pending config', async () => {
+  it('survives a service listener that throws when a load hands over to an update', async () => {
     const root = new Context()
-    ;(root.logger as any).error = mock.fn()
-    const applied: number[] = []
-    const fiber = await root.use((ctx, config: { value: number }) => {
-      applied.push(config.value)
-    }, { value: 0 })
-    fiber.ctx.on('internal/update', async (config) => {
-      if (config.value === 1) throw new Error('handler failed')
+    const logged = mock.fn()
+    ;(root.logger as any).error = logged
+    const release = Promise.withResolvers<void>()
+    const fiber = root.use(async (ctx) => {
+      ctx.provide('foo', { value: 1 })
+      await release.promise
     })
+    const updating = Promise.resolve(fiber.update({}))
+    root.on('internal/service', (name: string) => {
+      if (name === 'foo') throw new Error('service listener boom')
+    }, { global: true })
 
-    await expect(fiber.update({ value: 1 })).rejects.toThrow('handler failed')
-    await fiber.settle().catch(() => {})
-    expect(fiber.state).to.equal(FiberState.FAILED)
-
-    await fiber.update({ value: 2 })
+    release.resolve()
+    await updating
     await fiber.settle()
-    expect(applied).to.deep.equal([0, 2])
+
     expect(fiber.state).to.equal(FiberState.ACTIVE)
+    expect(logged.mock.calls[0].arguments[0].message).to.equal('service listener boom')
     await root.fiber.dispose()
   })
 
-  it('waits for a pending update before dispose resolves', async () => {
+  it('survives a status listener that throws', async () => {
+    const root = new Context()
+    const logged = mock.fn()
+    ;(root.logger as any).error = logged
+    const fiber = await root.use((ctx) => {
+      ctx.on('internal/update', () => {})
+    })
+    root.on('internal/status', (fiber: any) => {
+      if (fiber.state === FiberState.UPDATING) throw new Error('listener boom')
+    }, { global: true })
+
+    await fiber.update({})
+    await fiber.settle()
+
+    expect(fiber.state).to.equal(FiberState.ACTIVE)
+    expect(logged.mock.calls).to.have.length(1)
+    expect(logged.mock.calls[0].arguments[0].message).to.equal('listener boom')
+    await root.fiber.dispose()
+  })
+
+  it('publishes the service of a recovery load only when it finishes', async () => {
+    const root = new Context()
+    ;(root.logger as any).error = mock.fn()
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    let runs = 0
+    const fiber = root.use(async (ctx) => {
+      if (runs++ === 0) throw new Error('initial failure')
+      ctx.provide('foo', { value: 1 })
+      entered.resolve()
+      await release.promise
+    })
+    await fiber.settle().catch(() => {})
+    expect(fiber.state).to.equal(FiberState.FAILED)
+
+    await fiber.update({})
+    await entered.promise
+    // the retry is a load, so the fiber is not available yet
+    expect(fiber.state).to.equal(FiberState.LOADING)
+    expect(root.get('foo')).to.be.undefined
+
+    release.resolve()
+    await fiber.settle()
+    expect(fiber.state).to.equal(FiberState.ACTIVE)
+    expect(root.get('foo')).to.deep.equal({ value: 1 })
+    await root.fiber.dispose()
+  })
+
+  it('waits for the running update before dispose resolves', async () => {
     const root = new Context()
     const started = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()

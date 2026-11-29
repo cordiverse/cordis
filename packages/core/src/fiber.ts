@@ -217,9 +217,9 @@ export class Fiber {
             this.ctx.registry['_unregister'](runtime)
           }
           this._setEpoch(INACTIVE)
-          // `inertia` never rejects: `_reload` and `_unload` both log their
-          // own work errors. A rejection here would mean the logger itself
-          // failed, so let it propagate.
+          // `inertia` never rejects: `_reload`, `_update` and `_unload` log
+          // their own work errors. A rejection here would mean the logger
+          // itself failed, so let it propagate.
           while (this.inertia) {
             await this.inertia
           }
@@ -417,7 +417,12 @@ export class Fiber {
     this.state = callback() ?? this._getState()
     if (oldState === this.state) return
     // FIXME internal/fiber-info
-    this.context.emit('internal/status', this, oldState)
+    // a listener cannot interrupt the transition that published the state
+    try {
+      this.context.emit('internal/status', this, oldState)
+    } catch (error) {
+      this.ctx.logger.error(error)
+    }
 
     // only notify changes of availability
     if (Fiber._isAvailable(oldState) === Fiber._isAvailable(this.state)) return
@@ -517,7 +522,7 @@ export class Fiber {
   /**
    * Called when a load or an update of the execution of `epoch` ends. The
    * execution is unloaded if it is no longer the target, and otherwise takes
-   * the pending update, if any.
+   * the queued update, if any.
    */
   private _continue(epoch: string) {
     if (this._runner.epoch !== epoch) {
@@ -568,6 +573,7 @@ export class Fiber {
       request.reject(reason)
       this._continue(epoch)
     }).catch((error) => {
+      // keep `inertia` from rejecting
       this.ctx.logger.error(error)
     }).finally(phase.resolve)
     return request.promise
@@ -609,7 +615,7 @@ export class Fiber {
       this.config = request.config
     }
     if (active) {
-      // the pending config goes to the new load, before its result exists
+      // the queued config goes to the new load, before its result exists
       request?.resolve()
       this._updateState(() => {
         this.inertia = this._reload()
@@ -617,7 +623,7 @@ export class Fiber {
       })
       return
     }
-    // settle on the stable state first, then dispatch the pending config
+    // settle on the stable state first, then dispatch the queued config
     this._updateState(() => {
       this.inertia = undefined
     })
@@ -657,18 +663,19 @@ export class Fiber {
     if (this.uid !== null && this._error) {
       this._error = undefined
       this._bump()
-      // stays PENDING if the dependencies are missing
-      this._updateState(() => {})
+      // `_bump()` publishes the load it starts; without a target the fiber
+      // leaves FAILED for PENDING here
+      if (!this.inertia) this._updateState(() => {})
     }
     request.resolve()
   }
 
-  update(config: any, noSave = false): Awaitable<void> {
+  update(config: any, noSave = false): Promise<void> {
     const fiber = this.ctx.fiber
     if (fiber.uid === null && !fiber.inertia) {
       // a disposed fiber only keeps the config
       fiber.config = config
-      return
+      return Promise.resolve()
     }
     if (fiber.uid !== null) {
       const loaded = fiber._runner.epoch !== INACTIVE
