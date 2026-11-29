@@ -272,6 +272,7 @@ describe('Events', () => {
     await child
 
     await child.update({ n: 1 })
+    await child.settle()
     expect(removed.mock.calls).to.have.length(0)
     expect(remaining.mock.calls).to.have.length(1)
     expect(loaded).to.deep.equal([0, 1])
@@ -542,8 +543,11 @@ describe('Events', () => {
 
       await fiber
       await fiber.update({ n: 1 })
+      await fiber.settle()
       await fiber.update({ n: 2 })
+      await fiber.settle()
       await fiber.update({ n: 3 })
+      await fiber.settle()
       expect(calls).to.deep.equal([1, 2, 3])
     })
 
@@ -583,11 +587,13 @@ describe('Events', () => {
 
       await fiber
       await fiber.update({ n: 1 })
+      await fiber.settle()
       expect(order).to.deep.equal(['d', 'b', 'a', 'c'])
 
       order.length = 0
       dispose()
       await fiber.update({ n: 2 })
+      await fiber.settle()
       expect(order).to.deep.equal(['d', 'a', 'c'])
     })
 
@@ -609,7 +615,9 @@ describe('Events', () => {
 
       await fiber
       await fiber.update({ n: 1 })
+      await fiber.settle()
       await fiber.update({ n: 2 })
+      await fiber.settle()
       expect(globalCalls).to.deep.equal([1, 2])
       expect(localCalls).to.deep.equal([1, 2])
     })

@@ -303,6 +303,39 @@ describe('Group: awaited reconciliation', () => {
     loader.expectEnable(bar)
     loader.expectFiber('2')
   })
+
+  it('drops a child removed while its import is pending', async () => {
+    const load = loader.import
+    const imported = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    loader.import = async (name: string) => {
+      if (name === 'baz') {
+        imported.resolve()
+        await release.promise
+      }
+      return load.call(loader, name)
+    }
+    const baz = loader.mock('baz', () => {})
+    try {
+      const adding = loader.update(group, {
+        config: [{ id: '1', name: 'foo' }, { id: '3', name: 'baz' }],
+      })
+      await imported.promise
+      // the second update removes the child that is still being imported; the
+      // group fiber is already updating, so the request is queued
+      const removing = loader.update(group, { config: [{ id: '1', name: 'foo' }] })
+      release.resolve()
+      await Promise.all([adding, removing])
+      await loader.await()
+    } finally {
+      loader.import = load
+    }
+
+    expect(loader.store['3']).to.be.undefined
+    expect(loader.root.data[0].config).to.deep.equal([{ id: '1', name: 'foo' }])
+    loader.expectDisable(baz)
+    loader.expectEnable(foo)
+  })
 })
 
 describe('Group: intercept', () => {

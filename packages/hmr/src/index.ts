@@ -741,7 +741,7 @@ class Hmr extends Service {
     // No rollback: a component that fails to apply is left FAILED, exactly as it
     // would be on a cold start, and has already been logged by its fiber. It
     // keeps its parent and config, so the next change to the file retries it.
-    await Promise.all(fibers.map(fiber => fiber.await().catch(() => {})))
+    await Promise.all(fibers.map(fiber => fiber.settle().catch(() => {})))
     // a fiber below another restarted fiber may have been disposed by it
     result.settled = fibers.filter(fiber => fiber.uid !== null)
 
