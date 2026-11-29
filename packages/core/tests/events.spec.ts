@@ -335,7 +335,51 @@ describe('Events', () => {
     callback.mock.mockImplementation(() => {
       throw new Error('test')
     })
-    expect(() => root.emit(event)).to.throw('test')
+    expect(() => root.emit(event)).to.throw(AggregateError)
+  })
+
+  it('ctx.emit() runs every listener and throws synchronous errors together', () => {
+    const { root } = setup()
+    const callback = mock.fn()
+    root.on(event, () => {
+      throw new Error('foo')
+    })
+    root.on(event, callback)
+    root.on(event, () => {
+      throw new Error('bar')
+    })
+    let error: any
+    try {
+      root.emit(event)
+    } catch (e) {
+      error = e
+    }
+    expect(error).to.be.instanceof(AggregateError)
+    expect(error.message).to.equal('one or more listeners of event "custom-event" failed')
+    expect(error.errors.map((e: Error) => e.message)).to.deep.equal(['foo', 'bar'])
+    expect(callback.mock.calls).to.have.length(1)
+  })
+
+  it('ctx.emit() logs asynchronous errors of listeners', async () => {
+    const { root } = setup()
+    const reason = new Error('async')
+    const fiber = await root.plugin((ctx) => {
+      ctx.on(event, async () => {
+        throw reason
+      })
+    })
+    const unhandled = mock.fn()
+    process.on('unhandledRejection', unhandled)
+    try {
+      expect(() => root.emit(event)).to.not.throw()
+      await new Promise(resolve => setTimeout(resolve, 0))
+      const messages = root.logger.buffer.filter(message => message.type === 'error')
+      expect(messages.map(message => message.args[0])).to.deep.equal([reason])
+      expect(messages[0].fiber?.deref()).to.equal(fiber)
+      expect(unhandled.mock.calls).to.have.length(0)
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
   })
 
   it('ctx.serial()', async () => {
