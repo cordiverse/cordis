@@ -385,7 +385,7 @@ describe('Events', () => {
   it('ctx.serial()', async () => {
     const { root } = setup()
     root.serial(event)
-    const callback = mock.fn()
+    const callback = mock.fn<(...args: any[]) => any>()
     root.extend(new Filter(true)).on(event, callback)
 
     root.serial(event)
@@ -394,6 +394,14 @@ describe('Events', () => {
     expect(callback.mock.calls).to.have.length(1)
     root.serial(new Session(true), event)
     expect(callback.mock.calls).to.have.length(2)
+
+    const last = mock.fn(() => 'last')
+    root.on(event, last)
+    callback.mock.mockImplementation(() => null)
+    expect(await root.serial(event)).to.equal('last')
+    callback.mock.mockImplementation(() => false)
+    expect(await root.serial(event)).to.equal(false)
+    expect(last.mock.calls).to.have.length(1)
 
     callback.mock.mockImplementation(() => {
       throw new Error('message')
@@ -404,7 +412,7 @@ describe('Events', () => {
   it('ctx.bail()', async () => {
     const { root } = setup()
     root.bail(event)
-    const callback = mock.fn()
+    const callback = mock.fn<(...args: any[]) => any>()
     root.extend(new Filter(true)).on(event, callback)
 
     root.bail(event)
@@ -413,6 +421,14 @@ describe('Events', () => {
     expect(callback.mock.calls).to.have.length(1)
     root.bail(new Session(true), event)
     expect(callback.mock.calls).to.have.length(2)
+
+    const last = mock.fn(() => 'last')
+    root.on(event, last)
+    callback.mock.mockImplementation(() => null)
+    expect(root.bail(event)).to.equal('last')
+    callback.mock.mockImplementation(() => false)
+    expect(root.bail(event)).to.equal(false)
+    expect(last.mock.calls).to.have.length(1)
 
     callback.mock.mockImplementation(() => {
       throw new Error('message')
