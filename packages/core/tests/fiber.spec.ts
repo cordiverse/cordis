@@ -251,9 +251,29 @@ describe('Fiber', () => {
       expect(transitions).to.deep.equal([
         [FiberState.FAILED, FiberState.DISPOSED],
       ])
+      await fiber.settle()
     } finally {
       off()
     }
+  })
+
+  it('settles a fiber disposed while its failure unloads', async () => {
+    const root = new Context()
+    const release = Promise.withResolvers<void>()
+    const fiber = root.use(async (ctx) => {
+      ctx.effect(() => () => release.promise)
+      throw new Error('boom')
+    })
+    await new Promise<void>(resolve => setTimeout(resolve))
+    expect(fiber.state).to.equal(FiberState.UNLOADING)
+
+    // waits for the unload that the failure started
+    const settled = fiber.settle()
+    const disposed = fiber.dispose()
+    release.resolve()
+    await disposed
+    expect(fiber.state).to.equal(FiberState.DISPOSED)
+    await settled
   })
 
   it('keeps the active dispose sequence stable', async () => {

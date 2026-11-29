@@ -209,6 +209,7 @@ export class Fiber {
         }
         return async () => {
           this.uid = null
+          this._error = undefined
           this.context.emit('internal/plugin', this)
           this.options.dispose?.call(this)
           const runtime = this.runtime!
