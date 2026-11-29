@@ -1,11 +1,7 @@
-import { Awaitable, defineProperty, Promisify } from 'cosmokit'
+import { Awaitable, defineProperty, isNullable, Promisify } from 'cosmokit'
 import { Context } from './context.ts'
 import { type Disposable, Fiber, FiberState, resolveConfig } from './fiber.ts'
 import { DisposableList, isObject, symbols } from './utils.ts'
-
-export function isBailed(value: any) {
-  return value !== null && value !== false && value !== undefined
-}
 
 function aggregate(name: string | symbol, errors: any[]) {
   if (!errors.length) return
@@ -142,7 +138,7 @@ export class EventsService {
     for (const hook of hooks) {
       if (hook.removed) continue
       const result = await Reflect.apply(hook.callback, thisArg, args)
-      if (isBailed(result)) return result
+      if (!isNullable(result)) return result
     }
   }
 
@@ -151,7 +147,7 @@ export class EventsService {
     for (const hook of hooks) {
       if (hook.removed) continue
       const result = Reflect.apply(hook.callback, thisArg, args)
-      if (isBailed(result)) return result
+      if (!isNullable(result)) return result
     }
   }
 
