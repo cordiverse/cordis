@@ -1,7 +1,7 @@
 import { Context, FiberState, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
-import { Counter, getHookSnapshot, sleep } from './utils.ts'
+import { captureLogs, Counter, getHookSnapshot, sleep } from './utils.ts'
 
 describe('Service', () => {
   it('pending inject', async () => {
@@ -51,26 +51,25 @@ describe('Service', () => {
     }
 
     const root = new Context()
-    const warning = mock.fn()
-    ;(root.logger as any).warn = warning
+    const logs = captureLogs(root)
     root.provide('counter')
     root.set('counter', new Counter(root))
 
     await root.use(Foo)
     root.foo.increase()
     expect(root.foo.value).to.equal(1)
-    expect(warning.mock.calls).to.have.length(0)
+    expect(logs.warn).to.have.length(0)
 
     const fiber = await root.inject(['foo'], (ctx) => {
       root.foo.increase()
       expect(ctx.foo.value).to.equal(2)
-      expect(warning.mock.calls).to.have.length(0)
+      expect(logs.warn).to.have.length(0)
     })
 
     await fiber.dispose()
     root.foo.increase()
     expect(root.foo.value).to.equal(3)
-    expect(warning.mock.calls).to.have.length(0)
+    expect(logs.warn).to.have.length(0)
   })
 
   it('traceable effect (without inject)', async () => {

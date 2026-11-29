@@ -1,7 +1,7 @@
 import { Context, FiberState, Service, ValidationError } from '../src/index.ts'
 import { expect, describe, it, vi } from 'vitest'
 import { mock } from 'node:test'
-import { event, sleep, withTimers } from './utils.ts'
+import { captureLogs, event, sleep, withTimers } from './utils.ts'
 
 describe('Fiber', () => {
   it('inertia lock 1', withTimers(async (root) => {
@@ -71,8 +71,7 @@ describe('Fiber', () => {
   it('component error', async () => {
     const root = new Context()
     const callback = mock.fn()
-    const error = mock.fn()
-    ;(root.logger as any).error = error
+    const logs = captureLogs(root)
     const apply = mock.fn((ctx: Context, config: { foo?: boolean } | undefined) => {
       ctx.on(event, callback)
       if (!config?.foo) throw new Error('component error')
@@ -84,7 +83,7 @@ describe('Fiber', () => {
     expect(fiber1.state).to.equal(FiberState.FAILED)
     expect(fiber2.state).to.equal(FiberState.ACTIVE)
     // expect(apply.mock.calls).to.have.length(2)
-    expect(error.mock.calls).to.have.length(1)
+    expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['component error'])
 
     root.emit(event)
     expect(callback.mock.calls).to.have.length(1)
@@ -92,7 +91,6 @@ describe('Fiber', () => {
 
   it('failed fiber does not re-enter on dependency refresh', async () => {
     const root = new Context()
-    ;(root.logger as any).error = mock.fn()
     const apply = mock.fn(() => { throw new Error('boom') })
     const dispose = root.provide('foo', 1)
     const fiber = root.inject(['foo'], apply)
@@ -107,7 +105,6 @@ describe('Fiber', () => {
 
   it('update recovers a failed fiber', async () => {
     const root = new Context()
-    ;(root.logger as any).error = mock.fn()
     const apply = mock.fn((): void => { throw new Error('boom') })
     root.provide('foo', 1)
     const fiber = root.inject(['foo'], apply)
@@ -122,7 +119,6 @@ describe('Fiber', () => {
 
   it('update waits for asynchronous recovery', async () => {
     const root = new Context()
-    ;(root.logger as any).error = mock.fn()
     const { promise, resolve } = Promise.withResolvers<void>()
     const fiber = root.use(async (_ctx: Context, config: { fixed: boolean }) => {
       if (!config.fixed) throw new Error('boom')
@@ -145,7 +141,6 @@ describe('Fiber', () => {
 
   it('update surfaces a failed recovery to its caller', async () => {
     const root = new Context()
-    ;(root.logger as any).error = mock.fn()
     const fiber = root.use((_ctx: Context, config: { message: string }) => {
       throw new Error(config.message)
     }, { message: 'initial failure' })
@@ -158,7 +153,6 @@ describe('Fiber', () => {
 
   it('update surfaces a failed reload to its caller', async () => {
     const root = new Context()
-    ;(root.logger as any).error = mock.fn()
     const apply = mock.fn(() => {})
     const fiber = root.use(apply)
     await fiber
@@ -174,7 +168,6 @@ describe('Fiber', () => {
   // result must not be punished with an unhandled rejection
   it('update does not leak a dropped failure', async () => {
     const root = new Context()
-    ;(root.logger as any).error = mock.fn()
     const apply = mock.fn(() => {})
     const fiber = root.use(apply)
     await fiber
@@ -188,8 +181,7 @@ describe('Fiber', () => {
 
   it('dispose error', async () => {
     const root = new Context()
-    const error = mock.fn()
-    ;(root.logger as any).error = error
+    const logs = captureLogs(root)
     const dispose = mock.fn(() => {
       throw new Error('test')
     })
@@ -202,7 +194,7 @@ describe('Fiber', () => {
     await expect(fiber.dispose()).resolves.toBeUndefined()
     await sleep()
     expect(dispose.mock.calls).to.have.length(1)
-    expect(error.mock.calls).to.have.length(1)
+    expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['test'])
   })
 
   it('settles a pending fiber to DISPOSED on dispose', async () => {
@@ -234,7 +226,6 @@ describe('Fiber', () => {
 
   it('settles a failed fiber to DISPOSED on dispose', async () => {
     const root = new Context()
-    ;(root.logger as any).error = mock.fn()
 
     const fiber = root.use(() => {
       throw new Error('boom')
@@ -388,7 +379,6 @@ describe('Fiber: config validation', () => {
 
   it('fail on first load', async () => {
     const root = new Context()
-    ;(root.logger as any).error = mock.fn()
     const apply = mock.fn(() => {})
 
     const fiber = root.use({ apply, Config }, { ok: false })
@@ -400,7 +390,6 @@ describe('Fiber: config validation', () => {
 
   it('keep a running component on update', async () => {
     const root = new Context()
-    ;(root.logger as any).error = mock.fn()
     const apply = mock.fn(() => {})
 
     const fiber = root.use({ apply, Config }, { ok: true })

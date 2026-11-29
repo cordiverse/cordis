@@ -1,6 +1,7 @@
 import { Context, FiberState } from '../src/index.ts'
 import { describe, expect, it } from 'vitest'
 import { mock } from 'node:test'
+import { captureLogs } from './utils.ts'
 
 describe('Fiber: concurrent updates', () => {
   it.each([false, true])('applies the latest config on the running instance (inject: %s)', async (inject) => {
@@ -126,8 +127,7 @@ describe('Fiber: concurrent updates', () => {
 
   it('cleans up a superseded failure without failing the latest execution', async () => {
     const root = new Context()
-    const logged = mock.fn()
-    ;(root.logger as any).error = logged
+    const logs = captureLogs(root)
     const started = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
     const applied: number[] = []
@@ -151,7 +151,7 @@ describe('Fiber: concurrent updates', () => {
 
     expect(applied).to.deep.equal([1, 1])
     expect(disposed).to.deep.equal([1])
-    expect(logged.mock.calls).to.have.length(1)
+    expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['superseded load'])
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     await root.fiber.dispose()
     expect(disposed).to.deep.equal([1, 1])
@@ -159,7 +159,6 @@ describe('Fiber: concurrent updates', () => {
 
   it('reports the failure of a load started by an update through settle', async () => {
     const root = new Context()
-    ;(root.logger as any).error = mock.fn()
     const applied: number[] = []
     const fiber = await root.use((_ctx, config: { value: number }) => {
       applied.push(config.value)
@@ -177,7 +176,6 @@ describe('Fiber: concurrent updates', () => {
 
   it.each([true, false])('rejects the request of a failing handler (next: %s)', async (callsNext) => {
     const root = new Context()
-    ;(root.logger as any).error = mock.fn()
     const applied: number[] = []
     const fiber = await root.use((ctx, config: { value: number }) => {
       applied.push(config.value)
@@ -199,8 +197,7 @@ describe('Fiber: concurrent updates', () => {
 
   it('survives a service listener that throws when a load hands over to an update', async () => {
     const root = new Context()
-    const logged = mock.fn()
-    ;(root.logger as any).error = logged
+    const logs = captureLogs(root)
     const release = Promise.withResolvers<void>()
     const fiber = root.use(async (ctx) => {
       ctx.provide('foo', { value: 1 })
@@ -216,14 +213,14 @@ describe('Fiber: concurrent updates', () => {
     await fiber.settle()
 
     expect(fiber.state).to.equal(FiberState.ACTIVE)
-    expect(logged.mock.calls[0].arguments[0].message).to.equal('service listener boom')
+    // the listener fails on every notification of the restart, and nothing else is logged
+    expect(new Set(logs.error.map(m => m.args[0].message))).to.deep.equal(new Set(['service listener boom']))
     await root.fiber.dispose()
   })
 
   it('survives a status listener that throws', async () => {
     const root = new Context()
-    const logged = mock.fn()
-    ;(root.logger as any).error = logged
+    const logs = captureLogs(root)
     const fiber = await root.use((ctx) => {
       ctx.on('internal/update', () => {})
     })
@@ -235,14 +232,12 @@ describe('Fiber: concurrent updates', () => {
     await fiber.settle()
 
     expect(fiber.state).to.equal(FiberState.ACTIVE)
-    expect(logged.mock.calls).to.have.length(1)
-    expect(logged.mock.calls[0].arguments[0].message).to.equal('listener boom')
+    expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['listener boom'])
     await root.fiber.dispose()
   })
 
   it('publishes the service of a recovery load only when it finishes', async () => {
     const root = new Context()
-    ;(root.logger as any).error = mock.fn()
     const entered = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
     let runs = 0
@@ -399,7 +394,6 @@ describe('Fiber: concurrent updates', () => {
 
   it('rejects an invalid config without disturbing the running update', async () => {
     const root = new Context()
-    ;(root.logger as any).error = mock.fn()
     const Config: any = {
       '~standard': {
         version: 1,
