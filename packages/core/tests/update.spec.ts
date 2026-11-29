@@ -3,55 +3,58 @@ import { describe, expect, it } from 'vitest'
 import { mock } from 'node:test'
 
 describe('Fiber: concurrent updates', () => {
-  // #34: a restart during loading must not disappear when dependencies match.
-  it.each([false, true])('settles concurrent updates on the latest config (inject: %s)', async (inject) => {
+  it.each([false, true])('applies the latest config on the running instance (inject: %s)', async (inject) => {
     const root = new Context()
     root.provide('foo', 1)
     const started = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
-    const latestStarted = Promise.withResolvers<void>()
-    const latestRelease = Promise.withResolvers<void>()
     const applied: number[] = []
-    const disposed: number[] = []
-    const settled = mock.fn()
+    const departed: FiberState[] = []
     const fiber = await root.use({
       inject: inject ? ['foo'] : [],
       async apply(ctx: Context, config: { value: number }) {
         applied.push(config.value)
         if (inject) expect(ctx.foo).to.equal(1)
-        if (config.value === 1) {
-          started.resolve()
-          await release.promise
-        } else if (config.value === 3) {
-          latestStarted.resolve()
-          await latestRelease.promise
-        }
-        return () => { disposed.push(config.value) }
+        ctx.on('internal/update', async (config) => {
+          if (config.value === 1) {
+            started.resolve()
+            await release.promise
+          }
+          applied.push(config.value)
+        })
       },
     }, { value: 0 })
+    // `internal/status` reports the state the fiber leaves
+    fiber.ctx.on('internal/status', (_fiber, oldState) => departed.push(oldState))
 
-    const first = Promise.resolve(fiber.update({ value: 1 })).then(settled)
+    const first = Promise.resolve(fiber.update({ value: 1 }))
     await started.promise
-    const second = Promise.resolve(fiber.update({ value: 2 })).then(settled)
-    const third = Promise.resolve(fiber.update({ value: 3 })).then(settled)
+    expect(fiber.state).to.equal(FiberState.UPDATING)
+    expect(fiber.config).to.deep.equal({ value: 1 })
+
+    // the second request is superseded before it is dispatched
+    const second = mock.fn()
+    Promise.resolve(fiber.update({ value: 2 })).then(second)
+    const third = Promise.resolve(fiber.update({ value: 3 })).then(second)
+    await Promise.resolve()
+    expect(second.mock.calls).to.have.length(1)
+    // a request submitted during a phase is kept aside, not written to the config
+    expect(fiber.config).to.deep.equal({ value: 1 })
+
     release.resolve()
-    await latestStarted.promise
+    await Promise.all([first, third])
+    await fiber.settle()
 
     expect(applied).to.deep.equal([0, 1, 3])
-    expect(disposed).to.deep.equal([0, 1])
-    expect(settled.mock.calls).to.have.length(0)
-    expect(fiber.state).to.equal(FiberState.LOADING)
-    latestRelease.resolve()
-    await Promise.all([first, second, third])
-
-    expect(settled.mock.calls).to.have.length(3)
+    expect(second.mock.calls).to.have.length(2)
     expect(fiber.config).to.deep.equal({ value: 3 })
     expect(fiber.state).to.equal(FiberState.ACTIVE)
+    // the instance is kept: ACTIVE -> UPDATING -> ACTIVE, never UNLOADING
+    expect(departed).to.deep.equal([FiberState.ACTIVE, FiberState.UPDATING])
     await root.fiber.dispose()
-    expect(disposed).to.deep.equal([0, 1, 3])
   })
 
-  it('skips superseded loads before executing the component', async () => {
+  it('does not supersede the load in flight with a later config', async () => {
     const root = new Context()
     const applied: number[] = []
     const fiber = root.use((_ctx, config: { value: number }) => {
@@ -59,9 +62,15 @@ describe('Fiber: concurrent updates', () => {
     }, { value: 1 })
     const first = fiber.update({ value: 2 })
     const second = fiber.update({ value: 3 })
-    await Promise.all([first, second, fiber.await()])
+    // an update neither writes the config of a phase nor runs a chain in it
+    expect(fiber.state).to.equal(FiberState.LOADING)
+    expect(fiber.config).to.deep.equal({ value: 1 })
+    await Promise.all([first, second, fiber.settle()])
 
-    expect(applied).to.deep.equal([3])
+    // the load runs to the end with its own config, and the update chain that
+    // follows it restarts the execution on the latest one
+    expect(applied).to.deep.equal([1, 3])
+    expect(fiber.config).to.deep.equal({ value: 3 })
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     await root.fiber.dispose()
   })
@@ -87,6 +96,7 @@ describe('Fiber: concurrent updates', () => {
     expect(fiber.state).to.equal(FiberState.UNLOADING)
     release.resolve()
     await Promise.all([first, second])
+    await fiber.settle()
 
     expect(applied).to.deep.equal([0, 2])
     expect(fiber.state).to.equal(FiberState.ACTIVE)
@@ -106,11 +116,12 @@ describe('Fiber: concurrent updates', () => {
     }, original)
 
     await started.promise
-    const updates = mode === 'restart'
-      ? [fiber.restart()]
+    const queued = mode === 'restart'
+      ? [fiber.restart(), fiber.settle()]
       : [fiber.update({ value: 2 }), fiber.update(original)]
     release.resolve()
-    await Promise.all(updates)
+    await Promise.all(queued)
+    await fiber.settle()
 
     expect(applied).to.deep.equal([1, 1])
     expect(fiber.config).to.equal(original)
@@ -118,70 +129,128 @@ describe('Fiber: concurrent updates', () => {
     await root.fiber.dispose()
   })
 
-  it('cleans up a superseded failure without failing the latest update', async () => {
+  it('cleans up a superseded failure without failing the latest execution', async () => {
     const root = new Context()
     const logged = mock.fn()
     ;(root.logger as any).error = logged
     const started = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
-    const failure = new Error('superseded load')
     const applied: number[] = []
     const disposed: number[] = []
+    let runs = 0
     const fiber = root.use(async (ctx, config: { value: number }) => {
       applied.push(config.value)
       ctx.effect(() => () => { disposed.push(config.value) })
-      if (config.value !== 1) return
+      if (runs++) return
       started.resolve()
       await release.promise
-      throw failure
+      throw new Error('superseded load')
     }, { value: 1 })
 
     await started.promise
-    const updating = fiber.update({ value: 2 })
+    // a restart supersedes the load that is about to fail
+    fiber.restart()
+    const settled = fiber.settle()
     release.resolve()
-    await Promise.all([updating, fiber.await()])
+    await settled
 
-    expect(applied).to.deep.equal([1, 2])
+    expect(applied).to.deep.equal([1, 1])
     expect(disposed).to.deep.equal([1])
     expect(logged.mock.calls).to.have.length(1)
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     await root.fiber.dispose()
-    expect(disposed).to.deep.equal([1, 2])
+    expect(disposed).to.deep.equal([1, 1])
   })
 
-  it('rejects all waiting updates when the latest load fails', async () => {
+  it('reports the failure of a load started by an update through settle', async () => {
     const root = new Context()
     ;(root.logger as any).error = mock.fn()
-    const started = Promise.withResolvers<void>()
-    const release = Promise.withResolvers<void>()
     const applied: number[] = []
-    const disposed: number[] = []
-    const fiber = await root.use(async (ctx, config: { value: number }) => {
+    const fiber = await root.use((_ctx, config: { value: number }) => {
       applied.push(config.value)
-      ctx.effect(() => () => { disposed.push(config.value) })
-      if (config.value === 1) {
-        started.resolve()
-        await release.promise
-      } else if (config.value === 2) {
-        throw new Error('latest load failed')
-      }
+      if (config.value === 2) throw new Error('latest load failed')
     }, { value: 0 })
 
-    const first = fiber.update({ value: 1 })
-    await started.promise
-    const second = fiber.update({ value: 2 })
-    const results = Promise.allSettled([first, second])
-    release.resolve()
+    // the update chain succeeds; the load it schedules reports its own failure
+    await fiber.update({ value: 2 })
+    await expect(fiber.settle()).rejects.toThrow('latest load failed')
 
-    for (const result of await results) {
-      expect(result.status).to.equal('rejected')
-      if (result.status === 'rejected') {
-        expect(result.reason.message).to.equal('latest load failed')
-      }
-    }
-    expect(applied).to.deep.equal([0, 1, 2])
-    expect(disposed).to.deep.equal([0, 1, 2])
+    expect(applied).to.deep.equal([0, 2])
     expect(fiber.state).to.equal(FiberState.FAILED)
+    await root.fiber.dispose()
+  })
+
+  it.each([true, false])('rejects the request of a failing handler (next: %s)', async (callsNext) => {
+    const root = new Context()
+    ;(root.logger as any).error = mock.fn()
+    const applied: number[] = []
+    const fiber = await root.use((ctx, config: { value: number }) => {
+      applied.push(config.value)
+      ctx.on('internal/update', async (config, next) => {
+        if (callsNext) await next()
+        throw new Error('handler failed')
+      })
+    }, { value: 0 })
+
+    await expect(fiber.update({ value: 1 })).rejects.toThrow('handler failed')
+    await fiber.settle().catch(() => {})
+
+    // a failure before the chain tail fails the fiber; one after the tail only
+    // rejects the request, because the execution is already superseded
+    expect(applied).to.deep.equal(callsNext ? [0, 1] : [0])
+    expect(fiber.state).to.equal(callsNext ? FiberState.ACTIVE : FiberState.FAILED)
+    await root.fiber.dispose()
+  })
+
+  it('recovers a fiber failed by a handler with the pending config', async () => {
+    const root = new Context()
+    ;(root.logger as any).error = mock.fn()
+    const applied: number[] = []
+    const fiber = await root.use((ctx, config: { value: number }) => {
+      applied.push(config.value)
+    }, { value: 0 })
+    fiber.ctx.on('internal/update', async (config) => {
+      if (config.value === 1) throw new Error('handler failed')
+    })
+
+    await expect(fiber.update({ value: 1 })).rejects.toThrow('handler failed')
+    await fiber.settle().catch(() => {})
+    expect(fiber.state).to.equal(FiberState.FAILED)
+
+    await fiber.update({ value: 2 })
+    await fiber.settle()
+    expect(applied).to.deep.equal([0, 2])
+    expect(fiber.state).to.equal(FiberState.ACTIVE)
+    await root.fiber.dispose()
+  })
+
+  it('waits for a pending update before dispose resolves', async () => {
+    const root = new Context()
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const disposed = mock.fn()
+    const fiber = await root.use((ctx) => {
+      ctx.on('internal/update', async () => {
+        started.resolve()
+        await release.promise
+      })
+      return disposed
+    })
+
+    const updating = fiber.update({ value: 1 })
+    await started.promise
+    const disposing = fiber.dispose()
+    let done = false
+    disposing.then(() => { done = true })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    // the update chain is part of inertia, so disposal waits for it
+    expect(done).to.be.false
+
+    release.resolve()
+    await Promise.all([updating, disposing])
+    expect(fiber.state).to.equal(FiberState.DISPOSED)
+    // the execution is cleaned up only after the chain returned
+    expect(disposed.mock.calls).to.have.length(1)
     await root.fiber.dispose()
   })
 
@@ -190,9 +259,10 @@ describe('Fiber: concurrent updates', () => {
     const started = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
     const events: string[] = []
-    const fiber = root.use(async function* (_ctx, config: { value: number }) {
-      events.push(`load ${config.value}`)
-      if (config.value !== 1) return
+    let runs = 0
+    const fiber = root.use(async function* (_ctx, _config: { value: number }) {
+      events.push(`load ${++runs}`)
+      if (runs > 1) return
       started.resolve()
       await release.promise
       yield () => { events.push('dispose 1') }
@@ -200,9 +270,10 @@ describe('Fiber: concurrent updates', () => {
     }, { value: 1 })
 
     await started.promise
-    const updating = fiber.update({ value: 2 })
+    fiber.restart()
+    const settled = fiber.settle()
     release.resolve()
-    await updating
+    await settled
 
     expect(events).to.deep.equal(['load 1', 'dispose 1', 'load 2'])
     expect(fiber.state).to.equal(FiberState.ACTIVE)
@@ -224,14 +295,14 @@ describe('Fiber: concurrent updates', () => {
     expect(fiber.state).to.equal(FiberState.PENDING)
     expect(applied).to.deep.equal([])
     root.provide('foo', 'available')
-    await fiber
+    await fiber.settle()
 
     expect(applied).to.deep.equal([2])
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     await root.fiber.dispose()
   })
 
-  it('does not restart when a listener accepts an update during loading', async () => {
+  it('keeps the instance when a listener accepts an update during loading', async () => {
     const root = new Context()
     const started = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
@@ -245,9 +316,10 @@ describe('Fiber: concurrent updates', () => {
     }, { value: 1 })
 
     await started.promise
-    await fiber.update({ value: 2 })
+    const updating = fiber.update({ value: 2 })
     release.resolve()
-    await fiber
+    await updating
+    await fiber.settle()
 
     expect(applied).to.deep.equal([1])
     expect(received).to.deep.equal([2])
@@ -277,6 +349,62 @@ describe('Fiber: concurrent updates', () => {
 
     expect(applied).to.deep.equal([1])
     expect(disposed.mock.calls).to.have.length(1)
+    expect(fiber.state).to.equal(FiberState.DISPOSED)
+    await root.fiber.dispose()
+  })
+
+  it('rejects an invalid config without disturbing the running update', async () => {
+    const root = new Context()
+    ;(root.logger as any).error = mock.fn()
+    const Config: any = {
+      '~standard': {
+        version: 1,
+        vendor: 'test',
+        validate: (value: any) => value?.ok ? { value } : { issues: [{ message: 'not ok' }] },
+      },
+    }
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const received: boolean[] = []
+    const fiber = await root.use({
+      Config,
+      apply(ctx: Context) {
+        ctx.on('internal/update', async (config: { ok: boolean }) => {
+          received.push(config.ok)
+          if (received.length === 1) {
+            started.resolve()
+            await release.promise
+          }
+        })
+      },
+    }, { ok: true })
+
+    const updating = fiber.update({ ok: true })
+    await started.promise
+    // validation stays synchronous: the request is refused before it is queued
+    expect(() => fiber.update({ ok: false })).to.throw('invalid config')
+    release.resolve()
+    await updating
+    await fiber.settle()
+
+    expect(received).to.deep.equal([true])
+    expect(fiber.config).to.deep.equal({ ok: true })
+    expect(fiber.state).to.equal(FiberState.ACTIVE)
+    await root.fiber.dispose()
+  })
+
+  it('keeps the config of an update on a disposed fiber without a load', async () => {
+    const root = new Context()
+    const applied: number[] = []
+    const fiber = await root.use((_ctx, config: { value: number }) => {
+      applied.push(config.value)
+    }, { value: 0 })
+    await fiber.dispose()
+
+    // no error, and nothing runs
+    await fiber.update({ value: 1 })
+    expect(fiber.config).to.deep.equal({ value: 1 })
+    expect(applied).to.deep.equal([0])
     expect(fiber.state).to.equal(FiberState.DISPOSED)
     await root.fiber.dispose()
   })

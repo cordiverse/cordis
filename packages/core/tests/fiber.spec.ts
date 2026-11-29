@@ -114,7 +114,8 @@ describe('Fiber', () => {
     await sleep()
     expect(fiber.state).to.equal(FiberState.FAILED)
     apply.mock.mockImplementationOnce(() => {})
-    await fiber.update(undefined)
+    fiber.update(undefined)
+    await fiber.settle()
     expect(apply.mock.calls).to.have.length(2)
     expect(fiber.state).to.equal(FiberState.ACTIVE)
   })
@@ -130,7 +131,8 @@ describe('Fiber', () => {
     await expect(fiber.await()).rejects.toThrow('boom')
 
     const settled = mock.fn()
-    const task = Promise.resolve(fiber.update({ fixed: true })).then(settled)
+    fiber.update({ fixed: true })
+    const task = fiber.settle().then(settled)
     try {
       await sleep()
       expect(settled.mock.calls).to.have.length(0)
@@ -149,7 +151,8 @@ describe('Fiber', () => {
     }, { message: 'initial failure' })
     await expect(fiber.await()).rejects.toThrow('initial failure')
 
-    await expect(fiber.update({ message: 'retry failure' })).rejects.toThrow('retry failure')
+    fiber.update({ message: 'retry failure' })
+    await expect(fiber.settle()).rejects.toThrow('retry failure')
     expect(fiber.state).to.equal(FiberState.FAILED)
   })
 
@@ -162,7 +165,8 @@ describe('Fiber', () => {
     apply.mock.mockImplementationOnce(() => {
       throw new Error('boom')
     })
-    await expect(fiber.update({})).rejects.toThrow('boom')
+    await fiber.update({})
+    await expect(fiber.settle()).rejects.toThrow('boom')
     expect(fiber.state).to.equal(FiberState.FAILED)
   })
 
@@ -315,7 +319,8 @@ describe('Fiber', () => {
     const fiber = root.use(callback)
 
     await fiber
-    await fiber.restart()
+    fiber.restart()
+    await fiber.settle()
 
     expect(callback.mock.calls).to.have.length(2)
     expect(fiber.state).to.equal(FiberState.ACTIVE)
@@ -465,7 +470,8 @@ describe('Fiber: config validation', () => {
     expect(applied).to.have.length(1)
     expect(fiber.config).to.equal(source)
 
-    await fiber.restart()
+    fiber.restart()
+    await fiber.settle()
     expect(applied).to.deep.equal([
       { ok: true, resolved: true },
       { ok: true, extra: 1, resolved: true },

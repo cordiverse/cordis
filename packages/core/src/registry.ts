@@ -248,7 +248,7 @@ export class RegistryService {
     const fiber = new Fiber(this.ctx, config, Inject.resolve(target.inject), runtime, { ...options, getStack })
     const wrapped = Object.create(fiber) as Fiber & PromiseLike<Fiber>
     wrapped.then = (onFulfilled, onRejected) => {
-      return fiber.await().then(onFulfilled, onRejected)
+      return fiber.settle().then(onFulfilled, onRejected)
     }
     return wrapped
   }

@@ -94,6 +94,19 @@ export const enum FiberState {
   FAILED,
   DISPOSED,
   UNLOADING,
+  UPDATING,
+}
+
+interface QueuedUpdate extends PromiseWithResolvers<void> {
+  config: any
+}
+
+function createUpdate(config: any): QueuedUpdate {
+  const request = { ...Promise.withResolvers<void>(), config }
+  // a caller that drops the result cannot turn it into an unhandled rejection,
+  // while `await update()` still observes it
+  request.promise.catch(() => {})
+  return request
 }
 
 export class CordisError extends Error {
@@ -142,6 +155,7 @@ export class Fiber {
   private _store: Dict<Impl> = Object.create(null)
   private _release: (() => void) | undefined
   private _remove: (() => void) | undefined
+  private _queuedUpdate: QueuedUpdate | undefined
 
   constructor(
     public parent: Context,
@@ -226,7 +240,10 @@ export class Fiber {
         execute: () => {},
         collect,
       }
-      this.dispose = () => this.restart()
+      this.dispose = async () => {
+        this.restart()
+        await this.settle()
+      }
     }
   }
 
@@ -383,6 +400,11 @@ export class Fiber {
       .filter(Boolean)
   }
 
+  /** Whether a fiber in the given state provides its services. */
+  private static _isAvailable(state: FiberState) {
+    return state === FiberState.ACTIVE || state === FiberState.UPDATING
+  }
+
   private _getState() {
     if (this.uid === null) return FiberState.DISPOSED
     if (this._error) return FiberState.FAILED
@@ -397,8 +419,8 @@ export class Fiber {
     // FIXME internal/fiber-info
     this.context.emit('internal/status', this, oldState)
 
-    // only notify changes between ACTIVE and NON-ACTIVE states
-    if (oldState !== FiberState.ACTIVE && this.state !== FiberState.ACTIVE) return
+    // only notify changes of availability
+    if (Fiber._isAvailable(oldState) === Fiber._isAvailable(this.state)) return
     for (const impl of this.provisions) {
       if (this.ctx.reflect.store[impl.isolate] !== impl) continue
       this.ctx.isolate(impl.name, impl.isolate).reflect.notify([impl.name])
@@ -453,7 +475,7 @@ export class Fiber {
   private _setEpoch(epoch: string) {
     const oldEpoch = this._runner.epoch
     if (epoch === oldEpoch) return
-    // a failed fiber only recovers through update(), which clears _error
+    // a failed fiber only recovers through update() or _replace(), which clear _error
     if (this._error) return
     this._runner.epoch = epoch
     if (this.inertia) return
@@ -489,14 +511,66 @@ export class Fiber {
         this._runner.epoch = INACTIVE
       }
     }
-    this._updateState(() => {
-      if (this._runner.epoch === oldEpoch) {
-        this.inertia = undefined
-      } else {
+    this._continue(oldEpoch)
+  }
+
+  /**
+   * Called when a load or an update of the execution of `epoch` ends. The
+   * execution is unloaded if it is no longer the target, and otherwise takes
+   * the pending update, if any.
+   */
+  private _continue(epoch: string) {
+    if (this._runner.epoch !== epoch) {
+      this._updateState(() => {
         this.inertia = this._unload()
         return FiberState.UNLOADING
-      }
+      })
+      return
+    }
+    const request = this._queuedUpdate
+    if (request) {
+      this._queuedUpdate = undefined
+      this._update(request, () => this._resolve(request.config))
+    } else {
+      this._updateState(() => {
+        this.inertia = undefined
+      })
+    }
+  }
+
+  private _update(request: QueuedUpdate, resolve: () => any) {
+    this.config = request.config
+    const epoch = this._runner.epoch
+    const phase = Promise.withResolvers<void>()
+    // set before the listeners run, so that a reentrant call sees the phase
+    this._updateState(() => {
+      this.inertia = phase.promise
+      return FiberState.UPDATING
     })
+    let task: Promise<void>
+    try {
+      const config = resolve()
+      // the default tail restarts the execution, which is then unloaded after the chain
+      task = Promise.resolve(this.context.waterfall(this, 'internal/update', config, () => this._bump()))
+    } catch (error) {
+      task = Promise.reject(error)
+    }
+    task.then(() => {
+      request.resolve()
+      this._continue(epoch)
+    }, (reason) => {
+      this.ctx.logger.error(reason)
+      // a failure after the execution is superseded cannot fail the new target
+      if (this._runner.epoch === epoch) {
+        this._error = reason
+        this._runner.epoch = INACTIVE
+      }
+      request.reject(reason)
+      this._continue(epoch)
+    }).catch((error) => {
+      this.ctx.logger.error(error)
+    }).finally(phase.resolve)
+    return request.promise
   }
 
   private async _unload() {
@@ -528,17 +602,29 @@ export class Fiber {
       impl.ctx.fiber._release?.()
     }
     this.committed = undefined
-    this._updateState(() => {
-      if (this._runner.epoch === INACTIVE) {
-        this.inertia = undefined
-      } else {
+    const active = this._runner.epoch !== INACTIVE
+    const request = this._queuedUpdate
+    if (request) {
+      this._queuedUpdate = undefined
+      this.config = request.config
+    }
+    if (active) {
+      // the pending config goes to the new load, before its result exists
+      request?.resolve()
+      this._updateState(() => {
         this.inertia = this._reload()
         return FiberState.LOADING
-      }
+      })
+      return
+    }
+    // settle on the stable state first, then dispatch the pending config
+    this._updateState(() => {
+      this.inertia = undefined
     })
+    if (request) this._dispatch(request)
   }
 
-  async await() {
+  async settle() {
     while (this.inertia) {
       await this.inertia
     }
@@ -546,33 +632,61 @@ export class Fiber {
     return this
   }
 
-  async restart() {
+  /** @deprecated Use `fiber.settle()` instead. */
+  await() {
+    return this.settle()
+  }
+
+  private _bump() {
+    this._revision++
+    this._refresh()
+  }
+
+  restart() {
     const fiber = this.ctx.fiber
     fiber.assertActive()
-    fiber._revision++
-    fiber._refresh()
-    await fiber.await()
+    fiber._bump()
+  }
+
+  /**
+   * Dispatch a request against a fiber that has no work in flight. The fiber
+   * only stores the config, unless a recorded failure makes it load again.
+   */
+  private _dispatch(request: QueuedUpdate) {
+    this.config = request.config
+    if (this.uid !== null && this._error) {
+      this._error = undefined
+      this._bump()
+      // stays PENDING if the dependencies are missing
+      this._updateState(() => {})
+    }
+    request.resolve()
   }
 
   update(config: any, noSave = false): Awaitable<void> {
     const fiber = this.ctx.fiber
-    fiber.assertActive()
-    const loaded = fiber._runner.epoch !== INACTIVE
-    const resolved = loaded ? fiber._resolve(config) : undefined
-    if (!noSave) fiber.options.commit?.call(fiber, config)
-    fiber.config = config
-    fiber._error = undefined
-    const restart = () => fiber.restart()
-    const result = loaded
-      ? fiber.context.waterfall(fiber, 'internal/update', resolved, restart)
-      : restart()
-    // a listener may veto the restart, in which case there is nothing to await
-    if (result === undefined) return
-    const task = Promise.resolve(result)
-    // the failure is already reported by the fiber, so mark it handled here:
-    // a caller that drops the result cannot turn it into an unhandled
-    // rejection, while `await update()` still observes it
-    task.catch(() => {})
-    return task
+    if (fiber.uid === null && !fiber.inertia) {
+      // a disposed fiber only keeps the config
+      fiber.config = config
+      return
+    }
+    if (fiber.uid !== null) {
+      const loaded = fiber._runner.epoch !== INACTIVE
+      const resolved = loaded ? fiber._resolve(config) : undefined
+      if (!noSave) fiber.options.commit?.call(fiber, config)
+      if (!fiber.inertia) {
+        if (fiber.state === FiberState.ACTIVE) {
+          return fiber._update(createUpdate(config), () => resolved)
+        }
+        const request = createUpdate(config)
+        fiber._dispatch(request)
+        return request.promise
+      }
+    }
+    // a phase is running: keep one request, superseding the previous one
+    const previous = fiber._queuedUpdate
+    const request = fiber._queuedUpdate = createUpdate(config)
+    previous?.resolve()
+    return request.promise
   }
 }

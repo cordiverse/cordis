@@ -106,7 +106,7 @@ describe('Service disposal', () => {
       if (action === 'root') {
         task = root.fiber.dispose()
       } else if (action === 'restart') {
-        task = provider.restart()
+        task = Promise.resolve(provider.restart()).then(() => provider.settle())
       } else if (action === 'consumer first') {
         task = Promise.all([consumer.dispose(), provider.dispose()])
       } else if (action === 'provider first') {

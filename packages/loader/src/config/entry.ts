@@ -201,7 +201,7 @@ export class Entry {
       if (this._holder) this._hold(this._holder.fiber)
 
       if (this.outerFiber) {
-        if (this.outerFiber.state !== FiberState.ACTIVE) return
+        if (!Fiber['_isAvailable'](this.outerFiber.state)) return
         await this._reconcile(this.outerFiber.ctx, diff)
       } else if (this.innerFiber?.uid) {
         await this._reconcile(this.ctx, diff)
@@ -212,7 +212,8 @@ export class Entry {
   private async _reconcile(ctx: Context, diff: string[]) {
     if (!this.innerFiber?.uid) {
       // the reactivation evaluates `disabled`
-      await this.outerFiber?.restart()
+      this.outerFiber?.restart()
+      await this.outerFiber?.settle()
       return
     }
     this._resolveDisabled(ctx)
@@ -374,8 +375,8 @@ export class Entry {
     }
     // failures are already reported by the fiber; we only need it to settle
     Promise.resolve()
-      .then(() => this.outerFiber?.await())
-      .then(() => this.innerFiber?.await())
+      .then(() => this.outerFiber?.settle())
+      .then(() => this.innerFiber?.settle())
       .catch(() => {})
       .finally(() => {
         if (this.loader.getTasks().length) return

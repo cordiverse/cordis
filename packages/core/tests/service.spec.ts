@@ -1,4 +1,4 @@
-import { Context, Service } from '../src/index.ts'
+import { Context, FiberState, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { Counter, getHookSnapshot, sleep } from './utils.ts'
@@ -207,10 +207,43 @@ describe('Service', () => {
     root.inject(['foo'], callback)
     await sleep()
     expect(callback.mock.calls).to.have.length(1)
-    await fiber.restart()
+    fiber.restart()
+    await fiber.settle()
     expect(seq).to.deep.equal(['dependent', 'foo'])
     await sleep()
     expect(callback.mock.calls).to.have.length(2)
+  })
+
+  it('keeps the service available while its provider is updating', async () => {
+    const root = new Context()
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const provider = await root.use({
+      apply(ctx: Context) {
+        ctx.provide('foo', { value: 1 })
+        ctx.on('internal/update', async () => {
+          started.resolve()
+          await release.promise
+        })
+      },
+    })
+    const consumer = mock.fn((_ctx: Context) => {})
+    const updating = provider.update({})
+    await started.promise
+    expect(provider.state).to.equal(FiberState.UPDATING)
+
+    // a strict lookup and a new consumer both see the provider
+    expect(root.get('foo')).to.deep.equal({ value: 1 })
+    const child = root.inject(['foo'], consumer)
+    await child
+    expect(consumer.mock.calls).to.have.length(1)
+
+    release.resolve()
+    await updating
+    await provider.settle()
+    expect(provider.state).to.equal(FiberState.ACTIVE)
+    expect(child.ctx.foo.value).to.equal(1)
+    await root.fiber.dispose()
   })
 
   it('dispose dependents before isolated provider', async () => {
