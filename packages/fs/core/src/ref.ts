@@ -55,8 +55,8 @@ function toIndex(value: unknown, name: string) {
 
 /** The JSON representation of a reference, as `EntryRef.toJSON()` returns it. */
 export interface EntryJSON {
-  /** the location, as `URL.href` */
-  url: string
+  /** the location */
+  url: URL
   /** the last name of the location, decoded */
   name: string
   /** the type of an entry of a listing, as `DirEntryRef.type` */
@@ -75,7 +75,7 @@ export class EntryRef {
 
   /** Returns the location and the name, and the type of an entry of a listing. */
   toJSON(): EntryJSON {
-    return { url: this.url.href, name: this.name, type: this['type'] as EntryType | undefined }
+    return { url: this.url, name: this.name, type: this['type'] as EntryType | undefined }
   }
 }
 
