@@ -1,10 +1,16 @@
 import { Awaitable, defineProperty, Promisify } from 'cosmokit'
 import { Context } from './context.ts'
 import { type Disposable, Fiber, FiberState, resolveConfig } from './fiber.ts'
-import { DisposableList, symbols } from './utils.ts'
+import { DisposableList, isObject, symbols } from './utils.ts'
 
 export function isBailed(value: any) {
   return value !== null && value !== false && value !== undefined
+}
+
+function aggregate(name: string | symbol, errors: any[]) {
+  if (!errors.length) return
+  const label = typeof name === 'symbol' ? String(name) : `"${name}"`
+  throw new AggregateError(errors, `one or more listeners of event ${label} failed`)
 }
 
 export type Parameters<F> = F extends (...args: infer P) => any ? P : never
@@ -111,16 +117,24 @@ export class EventsService {
       if (!hook.removed) return Reflect.apply(hook.callback, thisArg, args)
     }))
     const errors = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-    if (!errors.length) return
-    const label = typeof name === 'symbol' ? String(name) : `"${name}"`
-    throw new AggregateError(errors.map(error => error.reason), `one or more listeners of event ${label} failed`)
+    aggregate(name, errors.map(error => error.reason))
   }
 
   emit(...args: any[]) {
-    const [thisArg, hooks] = this._resolve('emit', args)
+    const [thisArg, hooks, name] = this._resolve('emit', args)
+    const errors: any[] = []
     for (const hook of hooks) {
-      if (!hook.removed) Reflect.apply(hook.callback, thisArg, args)
+      if (hook.removed) continue
+      try {
+        const result = Reflect.apply(hook.callback, thisArg, args)
+        if (isObject(result)) {
+          Promise.resolve(result).catch((error) => hook.ctx.logger.error(error))
+        }
+      } catch (error) {
+        errors.push(error)
+      }
     }
+    aggregate(name, errors)
   }
 
   async serial(...args: any[]) {
