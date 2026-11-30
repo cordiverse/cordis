@@ -172,6 +172,43 @@ describe('Logger', () => {
     expect(captured[0].args[0]).toBe(inner)
   })
 
+  it('logs every error of a cyclic cause chain once', () => {
+    const { ctx, captured } = setup()
+    const a = new Error('a')
+    const b = new Error('b', { cause: a })
+    ;(a as any).cause = b
+    expect(() => ctx.logger.warn(a)).not.toThrow()
+    expect(captured.map(m => m.args[0])).toEqual([b, a])
+  })
+
+  it('expands the other errors when one cannot be inspected', () => {
+    const { ctx, captured } = setup()
+    const broken = new Error('broken')
+    Object.defineProperty(broken, 'cause', { get() { throw new Error('broken cause') } })
+    const outer = new Error('outer', { cause: broken })
+    const sibling = new Error('sibling')
+    ctx.logger.warn(new AggregateError([outer, sibling]))
+    expect(captured.map(m => m.args[0])).toEqual([broken, outer, sibling])
+  })
+
+  it('logs a single value that cannot be inspected as itself', () => {
+    const { ctx, captured } = setup()
+    const { proxy, revoke } = Proxy.revocable({}, {})
+    revoke()
+    expect(() => ctx.logger.error(proxy)).not.toThrow()
+    // a revoked proxy cannot be compared structurally
+    expect(captured.map(m => m.args[0] === proxy)).toEqual([true])
+  })
+
+  it('logs a cause shared by aggregated errors once', () => {
+    const { ctx, captured } = setup()
+    const cause = new Error('cause')
+    const x = new Error('x', { cause })
+    const y = new Error('y', { cause })
+    ctx.logger.warn(new AggregateError([x, y]))
+    expect(captured.map(m => m.args[0])).toEqual([cause, x, y])
+  })
+
   describe('format', () => {
     const exporter: Exporter = { colors: 0, export() {} }
     const format = (...args: any[]) => Logger.format(exporter, { args } as Message)

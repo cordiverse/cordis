@@ -2,7 +2,7 @@ import { defineProperty, hyphenate } from 'cosmokit'
 import { Context } from './context.ts'
 import { Fiber } from './fiber.ts'
 import { Service } from './service.ts'
-import { createCallable, joinPrototype, symbols, Tracker } from './utils.ts'
+import { createCallable, isObject, joinPrototype, symbols, Tracker } from './utils.ts'
 
 export type LoggerType = 'error' | 'info' | 'warn' | 'debug'
 
@@ -85,8 +85,35 @@ export interface LoggerOptions {
 export interface Logger extends LoggerOptions {}
 export interface Logger extends Record<LoggerType, LoggerMethod> {}
 
-function isAggregateError(error: any): error is Error & { errors: Error[] } {
-  return error instanceof Error && Array.isArray(error['errors'])
+function expandError(value: any, visited = new Set<Error>(), result: any[] = []) {
+  let cause: any, errors: any[] | undefined
+  try {
+    if (!(value instanceof Error)) {
+      result.push(value)
+      return result
+    }
+    // each error is logged once, which also terminates a cyclic chain
+    if (visited.has(value)) return result
+    visited.add(value)
+    cause = value.cause
+    if (!cause) {
+      const members = value['errors']
+      // copy the members, so that a failed iteration does not leave a partial result
+      if (Array.isArray(members) && members.length) errors = [...members]
+    }
+  } catch {
+    result.push(value)
+    return result
+  }
+  if (cause) {
+    expandError(cause, visited, result)
+    result.push(value)
+  } else if (errors) {
+    for (const error of errors) expandError(error, visited, result)
+  } else {
+    result.push(value)
+  }
+  return result
 }
 
 export class Logger {
@@ -152,25 +179,25 @@ export class Logger {
 
   private _method(type: LoggerType, level: number): LoggerMethod {
     return (...args: any[]) => {
-      if (args.length === 1 && args[0] instanceof Error) {
-        if (args[0].cause) {
-          this[type](args[0].cause)
-        } else if (isAggregateError(args[0]) && args[0].errors.length) {
-          // An aggregate with no members has nothing to flatten; it is logged
-          // as itself, like any other error.
-          args[0].errors.forEach(error => this[type](error))
-          return
+      // `expandError()` decides whether a single object is an error, since the check itself may throw
+      if (args.length === 1 && isObject(args[0])) {
+        for (const value of expandError(args[0])) {
+          this._dispatch(type, level, [value])
         }
+      } else {
+        this._dispatch(type, level, args)
       }
+    }
+  }
 
-      const sn = ++this.service['_snMessage']
-      const ts = Date.now()
-      for (const exporter of this.service.exporters.values()) {
-        const targetLevel = exporter.levels?.[this.name] ?? exporter.levels?.default ?? this.level ?? LoggerLevel.INFO
-        if (targetLevel < level) continue
-        const message: Message = { sn, ts, type, level, name: this.name, ...this.meta, args }
-        exporter.export(message)
-      }
+  private _dispatch(type: LoggerType, level: number, args: any[]) {
+    const sn = ++this.service['_snMessage']
+    const ts = Date.now()
+    for (const exporter of this.service.exporters.values()) {
+      const targetLevel = exporter.levels?.[this.name] ?? exporter.levels?.default ?? this.level ?? LoggerLevel.INFO
+      if (targetLevel < level) continue
+      const message: Message = { sn, ts, type, level, name: this.name, ...this.meta, args }
+      exporter.export(message)
     }
   }
 }
