@@ -218,9 +218,8 @@ export class Fiber {
             this.ctx.registry['_unregister'](runtime)
           }
           this._setEpoch(INACTIVE)
-          // `inertia` never rejects: `_reload`, `_update` and `_unload` log
-          // their own work errors. A rejection here would mean the logger
-          // itself failed, so let it propagate.
+          // `_reload`, `_update` and `_unload` log their own work errors
+          // instead of rejecting `inertia`.
           while (this.inertia) {
             await this.inertia
           }

@@ -1,6 +1,6 @@
 import { Context, Service } from '../src/index.ts'
-import { Message } from '../src/logger.ts'
-import { describe, expect, it } from 'vitest'
+import { Exporter, Logger, Message } from '../src/logger.ts'
+import { describe, expect, it, vi } from 'vitest'
 import { sleep } from './utils.ts'
 
 function setup() {
@@ -170,5 +170,219 @@ describe('Logger', () => {
     ctx.logger.warn(outer)
     expect(captured).toHaveLength(1)
     expect(captured[0].args[0]).toBe(inner)
+  })
+
+  it('logs every error of a cyclic cause chain once', () => {
+    const { ctx, captured } = setup()
+    const a = new Error('a')
+    const b = new Error('b', { cause: a })
+    ;(a as any).cause = b
+    expect(() => ctx.logger.warn(a)).not.toThrow()
+    expect(captured.map(m => m.args[0])).toEqual([b, a])
+  })
+
+  it('expands the other errors when one cannot be inspected', () => {
+    const { ctx, captured } = setup()
+    const broken = new Error('broken')
+    Object.defineProperty(broken, 'cause', { get() { throw new Error('broken cause') } })
+    const outer = new Error('outer', { cause: broken })
+    const sibling = new Error('sibling')
+    ctx.logger.warn(new AggregateError([outer, sibling]))
+    expect(captured.map(m => m.args[0])).toEqual([broken, outer, sibling])
+  })
+
+  it('logs a single value that cannot be inspected as itself', () => {
+    const { ctx, captured } = setup()
+    const { proxy, revoke } = Proxy.revocable({}, {})
+    revoke()
+    expect(() => ctx.logger.error(proxy)).not.toThrow()
+    // a revoked proxy cannot be compared structurally
+    expect(captured.map(m => m.args[0] === proxy)).toEqual([true])
+  })
+
+  it('logs a cause shared by aggregated errors once', () => {
+    const { ctx, captured } = setup()
+    const cause = new Error('cause')
+    const x = new Error('x', { cause })
+    const y = new Error('y', { cause })
+    ctx.logger.warn(new AggregateError([x, y]))
+    expect(captured.map(m => m.args[0])).toEqual([cause, x, y])
+  })
+
+  describe('exporter failures', () => {
+    function failing(ctx: Context, shouldFail: (message: Message) => boolean) {
+      const received: Message[] = []
+      ctx.logger.exporter({
+        levels: { default: 3 },
+        export: (message) => {
+          if (shouldFail(message)) throw new Error(`cannot export ${message.args[0]}`)
+          received.push(message)
+        },
+      })
+      return received
+    }
+
+    function capture(ctx: Context) {
+      const captured: Message[] = []
+      ctx.logger.exporter({ levels: { default: 3 }, export: message => captured.push(message) })
+      return captured
+    }
+
+    const isReport = (message: Message) => message.name === 'logger'
+
+    it('reports a failure to every exporter after the message', () => {
+      const ctx = new Context()
+      const received = failing(ctx, message => message.args[0] === 'bad')
+      const captured = capture(ctx)
+
+      expect(() => ctx.logger.info('bad')).not.toThrow()
+      expect(captured.map(m => [m.name, m.type, String(m.args[0])])).toEqual([
+        ['root', 'info', 'bad'],
+        ['logger', 'error', 'Error: cannot export bad'],
+      ])
+      expect(received.map(m => String(m.args[0]))).toEqual(['Error: cannot export bad'])
+    })
+
+    it('reports a persistent failure once until the exporter delivers a message', () => {
+      const ctx = new Context()
+      let broken = true
+      // the exporter cannot deliver ordinary messages, but can deliver reports
+      failing(ctx, message => broken && !isReport(message))
+      const captured = capture(ctx)
+
+      ctx.logger.info('one')
+      ctx.logger.info('two')
+      expect(captured.filter(isReport)).toHaveLength(1)
+
+      broken = false
+      ctx.logger.info('three')
+      broken = true
+      ctx.logger.info('four')
+      expect(captured.filter(isReport)).toHaveLength(2)
+    })
+
+    it('orders failures by message rather than by settlement', async () => {
+      const ctx = new Context()
+      // a delivered export settles asynchronously, while a failed export throws synchronously
+      ctx.logger.exporter({
+        levels: { default: 3 },
+        export(message) {
+          if (message.args[0] !== 'good') throw new Error(`cannot export ${message.args[0]}`)
+          return Promise.resolve()
+        },
+      })
+      const captured = capture(ctx)
+
+      ctx.logger.info('good')
+      ctx.logger.info('bad')
+      await sleep()
+      ctx.logger.info('worse')
+      expect(captured.filter(isReport).map(m => String(m.args[0]))).toEqual(['Error: cannot export bad'])
+    })
+
+    it('reports failures that settle after a later delivery once', async () => {
+      const ctx = new Context()
+      const pending: PromiseWithResolvers<void>[] = []
+      ctx.logger.exporter({
+        levels: { default: 3 },
+        export(message) {
+          if (message.args[0] === 'delivered') return
+          const task = Promise.withResolvers<void>()
+          pending.push(task)
+          return task.promise
+        },
+      })
+      const captured = capture(ctx)
+
+      for (let i = 0; i < 10; i++) ctx.logger.info('pending')
+      ctx.logger.info('delivered')
+      for (const task of pending) task.reject(new Error('late'))
+      await sleep()
+      expect(captured.filter(isReport)).toHaveLength(1)
+    })
+
+    it('reports each run of failures once when they settle out of order', async () => {
+      const ctx = new Context()
+      const pending: Record<string, PromiseWithResolvers<void>> = {}
+      ctx.logger.exporter({
+        levels: { default: 3 },
+        export(message) {
+          const label = message.args[0]
+          if (label === 's') return
+          pending[label] = Promise.withResolvers<void>()
+          return pending[label].promise
+        },
+      })
+      const captured = capture(ctx)
+
+      // two runs of failures, a-b and c-d, separated by a delivery
+      for (const label of ['a', 'b', 's', 'c', 'd']) ctx.logger.info(label)
+      for (const label of ['a', 'c', 'b', 'd']) pending[label].reject(new Error(label))
+      await sleep()
+      expect(captured.filter(isReport)).toHaveLength(2)
+    })
+
+    it('reports an asynchronous failure', async () => {
+      const ctx = new Context()
+      ctx.logger.exporter({
+        levels: { default: 3 },
+        export: async (message) => {
+          throw new Error(`cannot export ${message.args[0]}`)
+        },
+      })
+      const captured = capture(ctx)
+      const unhandled = vi.fn()
+      process.on('unhandledRejection', unhandled)
+      try {
+        ctx.logger.info('one')
+        ctx.logger.info('two')
+        await sleep()
+        expect(captured.filter(isReport).map(m => String(m.args[0]))).toEqual(['Error: cannot export one'])
+        expect(unhandled).not.toHaveBeenCalled()
+      } finally {
+        process.off('unhandledRejection', unhandled)
+      }
+    })
+
+    it('isolates an exporter whose levels cannot be read', () => {
+      const ctx = new Context()
+      ctx.logger.exporter({
+        get levels(): Record<string, number> { throw new Error('broken levels') },
+        export() {},
+      })
+      const captured = capture(ctx)
+
+      ctx.logger.info('message')
+      expect(captured.map(m => String(m.args[0]))).toEqual(['message', 'Error: broken levels'])
+    })
+  })
+
+  describe('format', () => {
+    const exporter: Exporter = { colors: 0, export() {} }
+    const format = (...args: any[]) => Logger.format(exporter, { args } as Message)
+
+    it('serializes circular references and bigints', () => {
+      const value: any = { id: 1n, shared: { a: 1 } }
+      value.self = value
+      value.other = value.shared
+      expect(format('%o', value)).toBe('{"id":"1n","shared":{"a":1},"self":"[Circular]","other":{"a":1}}')
+    })
+
+    it('does not throw on unformattable values', () => {
+      const broken = { toJSON() { throw new Error('broken') } }
+      expect(format('%o', broken)).toBe('[object Object]')
+      expect(format('value', broken, Symbol('foo'))).toBe('value [object Object] Symbol(foo)')
+      // neither the formatter nor `String()` can format an object without a prototype
+      const value = Object.create(null, { toJSON: { value() { throw new Error('broken') } } })
+      expect(format('%o', value)).toBe('[unformattable]')
+    })
+
+    it('does not reveal a value whose custom formatter throws', () => {
+      const broken = () => { throw new Error('broken') }
+      const exporter: Exporter = { formatters: { x: broken, o: broken }, export() {} }
+      const format = (...args: any[]) => Logger.format(exporter, { args } as Message)
+      expect(format('secret=%x', 'value')).toBe('secret=[unformattable]')
+      expect(format('secret', { value: 1 })).toBe('secret [unformattable]')
+    })
   })
 })
