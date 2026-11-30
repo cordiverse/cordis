@@ -182,22 +182,68 @@ export class Logger {
       // `expandError()` decides whether a single object is an error, since the check itself may throw
       if (args.length === 1 && isObject(args[0])) {
         for (const value of expandError(args[0])) {
-          this._dispatch(type, level, [value])
+          this._dispatch(type, level, [value], false)
         }
       } else {
-        this._dispatch(type, level, args)
+        this._dispatch(type, level, args, false)
       }
     }
   }
 
-  private _dispatch(type: LoggerType, level: number, args: any[]) {
-    const sn = ++this.service['_snMessage']
+  // Deliver a message to every exporter. A failure of one exporter does not affect the others,
+  // and is reported after the message has been delivered to all exporters. A failed report is dropped.
+  private _dispatch(type: LoggerType, level: number, args: any[], report: boolean) {
+    const service = this.service
+    const states = service['_states']
+    const sn = ++service['_snMessage']
     const ts = Date.now()
-    for (const exporter of this.service.exporters.values()) {
-      const targetLevel = exporter.levels?.[this.name] ?? exporter.levels?.default ?? this.level ?? LoggerLevel.INFO
-      if (targetLevel < level) continue
-      const message: Message = { sn, ts, type, level, name: this.name, ...this.meta, args }
-      exporter.export(message)
+    const getState = (exporter: Exporter) => {
+      let state = states.get(exporter)
+      if (!state) states.set(exporter, state = { success: 0 })
+      return state
+    }
+    const resolve = (exporter: Exporter) => {
+      if (report) return
+      const state = getState(exporter)
+      state.success = Math.max(state.success, sn)
+    }
+    // Consecutive failures of an exporter are reported once: a later failure is reported only if the exporter
+    // has delivered an ordinary message since the reported one. Messages are ordered by `sn`, not by when an
+    // asynchronous export settles, and a failure that settles late is merged into the reported one.
+    const reject = (exporter: Exporter) => {
+      if (report) return false
+      const state = getState(exporter)
+      const { success, reported } = state
+      if (reported !== undefined && !(reported < success && success < sn)) return false
+      state.reported = sn
+      return true
+    }
+    const errors: any[] = []
+    for (const exporter of service.exporters.values()) {
+      try {
+        const targetLevel = exporter.levels?.[this.name] ?? exporter.levels?.default ?? this.level ?? LoggerLevel.INFO
+        if (targetLevel < level) continue
+        const message: Message = { sn, ts, type, level, name: this.name, ...this.meta, args }
+        const result: unknown = exporter.export(message)
+        // a non-thenable object also settles asynchronously, which is harmless since messages are ordered by `sn`
+        if (isObject(result)) {
+          Promise.resolve(result).then(() => resolve(exporter), (error) => {
+            if (reject(exporter)) this._report(error)
+          })
+        } else {
+          resolve(exporter)
+        }
+      } catch (error) {
+        if (reject(exporter)) errors.push(error)
+      }
+    }
+    for (const error of errors) this._report(error)
+  }
+
+  private _report(error: any) {
+    const logger = this.service('logger')
+    for (const value of expandError(error)) {
+      logger._dispatch('error', LoggerLevel.ERROR, [value], true)
     }
   }
 }
@@ -231,6 +277,8 @@ export class LoggerService {
 
   private _snMessage = 0
   private _snExporter = 0
+  // for each exporter, the serial numbers of the latest ordinary message it delivered and of the latest failure reported
+  private _states = new WeakMap<Exporter, { success: number; reported?: number }>()
   exporters = new Map<number, Exporter>()
 
   constructor(ctx: Context) {
