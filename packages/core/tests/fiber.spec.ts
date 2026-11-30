@@ -103,6 +103,37 @@ describe('Fiber', () => {
     expect(fiber.state).to.equal(FiberState.FAILED)
   })
 
+  // any value may be thrown, and the fiber fails on each of them
+  const thrown = [undefined, null, 0, '', 'plain', { code: 1 }, Symbol('thrown')]
+
+  it.each(thrown)('fails with the value thrown by a component (%s)', async (value) => {
+    const root = new Context()
+    const logs = captureLogs(root)
+    const fiber = root.plugin(() => { throw value })
+    const error = await fiber.settle().then(() => expect.unreachable(), reason => reason)
+
+    expect(error).to.equal(value)
+    expect(fiber.state).to.equal(FiberState.FAILED)
+    expect(logs.error).to.have.length(1)
+    expect(logs.error[0].args[0]).to.be.instanceOf(Error)
+  })
+
+  it.each(thrown)('fails with the value thrown by an update listener (%s)', async (value) => {
+    const root = new Context()
+    const logs = captureLogs(root)
+    const fiber = await root.plugin((ctx) => {
+      ctx.on('internal/update', () => { throw value })
+    })
+    const rejected = await fiber.update({}).then(() => expect.unreachable(), reason => reason)
+    const error = await fiber.settle().then(() => expect.unreachable(), reason => reason)
+
+    expect(rejected).to.equal(value)
+    expect(error).to.equal(value)
+    expect(fiber.state).to.equal(FiberState.FAILED)
+    expect(logs.error).to.have.length(1)
+    expect(logs.error[0].args[0]).to.be.instanceOf(Error)
+  })
+
   it('update recovers a failed fiber', async () => {
     const root = new Context()
     const apply = mock.fn((): void => { throw new Error('boom') })

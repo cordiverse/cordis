@@ -1,7 +1,7 @@
 import { Awaitable, defineProperty, Dict, isNullable } from 'cosmokit'
 import { Context } from './context.ts'
 import { Component } from './registry.ts'
-import { buildStack, composeError, DisposableList, getTraceable, isConstructor, isObject, symbols } from './utils.ts'
+import { buildStack, composeError, DisposableList, formatError, getTraceable, isConstructor, isObject, symbols } from './utils.ts'
 import { Impl } from './reflect.ts'
 import { StandardSchemaV1 } from '@standard-schema/spec'
 
@@ -149,7 +149,7 @@ export class Fiber {
   // Same as `this.ctx`, but with a more specific type.
   protected context: Context
 
-  private _error: any
+  private _failure: { error: unknown } | undefined
   private _revision = 0
   private _runner: EffectRunner<string>
   private _store: Dict<Impl> = Object.create(null)
@@ -204,12 +204,12 @@ export class Fiber {
         try {
           this._refresh()
         } catch (error) {
-          this.ctx.logger.error(error)
-          this._error = error
+          this.ctx.logger.error(formatError(error, this._runner.getStack))
+          this._failure = { error }
         }
         return async () => {
           this.uid = null
-          this._error = undefined
+          this._failure = undefined
           this.context.emit('internal/plugin', this)
           this.options.dispose?.call(this)
           const runtime = this.runtime!
@@ -408,7 +408,7 @@ export class Fiber {
 
   private _getState() {
     if (this.uid === null) return FiberState.DISPOSED
-    if (this._error) return FiberState.FAILED
+    if (this._failure) return FiberState.FAILED
     if (this._runner.epoch !== INACTIVE) return FiberState.ACTIVE
     return FiberState.PENDING
   }
@@ -459,7 +459,7 @@ export class Fiber {
     for (const name of Object.keys(this.inject)) {
       this._checkImpl(name)
     }
-    this._error = undefined
+    this._failure = undefined
     this._revision++
     this._refresh()
   }
@@ -481,8 +481,8 @@ export class Fiber {
   private _setEpoch(epoch: string) {
     const oldEpoch = this._runner.epoch
     if (epoch === oldEpoch) return
-    // a failed fiber only recovers through update() or _replace(), which clear _error
-    if (this._error) return
+    // a failed fiber only recovers through update() or _replace(), which clear the failure
+    if (this._failure) return
     this._runner.epoch = epoch
     if (this.inertia) return
     this._updateState(() => {
@@ -509,11 +509,10 @@ export class Fiber {
         await this._execute(this._runner)
       }
     } catch (reason) {
-      // impl guarantees that the error is non-null (?)
-      this.ctx.logger.error(reason)
+      this.ctx.logger.error(formatError(reason, this._runner.getStack))
       // A superseded load still needs cleanup, but cannot fail the new target.
       if (this._runner.epoch === oldEpoch) {
-        this._error = reason
+        this._failure = { error: reason }
         this._runner.epoch = INACTIVE
       }
     }
@@ -565,10 +564,10 @@ export class Fiber {
       request.resolve()
       this._continue(epoch)
     }, (reason) => {
-      this.ctx.logger.error(reason)
+      this.ctx.logger.error(formatError(reason, this._runner.getStack))
       // a failure after the execution is superseded cannot fail the new target
       if (this._runner.epoch === epoch) {
-        this._error = reason
+        this._failure = { error: reason }
         this._runner.epoch = INACTIVE
       }
       request.reject(reason)
@@ -599,7 +598,7 @@ export class Fiber {
           await dispose()
         }, this._runner.getStack)
       } catch (reason) {
-        this.ctx.logger.error(reason)
+        this.ctx.logger.error(formatError(reason, this._runner.getStack))
       }
     }))
     // release the providers waiting for this fiber to unload
@@ -635,7 +634,7 @@ export class Fiber {
     while (this.inertia) {
       await this.inertia
     }
-    if (this._error) throw this._error
+    if (this._failure) throw this._failure.error
     return this
   }
 
@@ -661,8 +660,8 @@ export class Fiber {
    */
   private _dispatch(request: QueuedUpdate) {
     this.config = request.config
-    if (this.uid !== null && this._error) {
-      this._error = undefined
+    if (this.uid !== null && this._failure) {
+      this._failure = undefined
       this._bump()
       // `_bump()` publishes the load it starts; without a target the fiber
       // leaves FAILED for PENDING here
