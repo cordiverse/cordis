@@ -46,11 +46,12 @@ function within(table: Dict<symbol> | null, boundary: Dict<symbol>, name: string
 }
 
 /**
- * Apply the isolation of an entry to its context. `next` reloads the entry
- * in the new isolation, after which the impls that go with the entry are
- * transferred and the affected fibers are notified.
+ * Apply the isolation of an entry to its context: swap its isolate map,
+ * transfer the impls that go with the entry, and notify the affected fibers.
+ * The change is completed synchronously, so that a later change of the
+ * isolation computes its diff from a consistent registry.
  */
-export async function patchIsolate(entry: Entry, next: () => Promise<void>) {
+export function patchIsolate(entry: Entry) {
   // step 1: generate new isolate map
   const newMap: Dict<symbol> = Object.create(entry.parent.ctx[Context.isolate])
   for (const [name, label] of Object.entries(entry.options.isolate ?? {})) {
@@ -87,10 +88,7 @@ export async function patchIsolate(entry: Entry, next: () => Promise<void>) {
   Object.setPrototypeOf(entry.ctx[Context.isolate], entry.parent.ctx[Context.isolate])
   swap(entry.ctx[Context.isolate], newMap)
 
-  // step 4: reload fiber
-  await next()
-
-  // step 5: replace service impl
+  // step 4: replace service impl
   for (const [symbol1, symbol2, inside] of Object.values(diff)) {
     const impl = entry.ctx.reflect.store[symbol1]
     if (inside && impl && !entry.ctx.reflect.store[symbol2]) {
@@ -100,7 +98,7 @@ export async function patchIsolate(entry: Entry, next: () => Promise<void>) {
     }
   }
 
-  // step 6: reflect notify
+  // step 5: reflect notify
   // The fibers on each side of the transfer are notified from a context that
   // resolves the names to that side, which reports the service of that side.
   // The entry's isolate map is swapped in place, so `oldMap` is still the
