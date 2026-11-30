@@ -1,5 +1,6 @@
 import { expect, describe, it, beforeAll, beforeEach } from 'vitest'
 import { Context, FiberState, LoggerLevel, Message, Service } from 'cordis'
+import { accessGlobal } from '../src/index.ts'
 import MockLoader from './utils.ts'
 
 declare module 'cordis' {
@@ -19,7 +20,10 @@ describe('Loader: config update', () => {
   let loader!: MockLoader
   let failing = false
   let seen: [string, number][] = []
+  let handled: number[] = []
+  let echoed: any[] = []
   let gate = Promise.withResolvers<void>()
+  let relayed: Promise<void> | undefined
 
   const Config: any = {
     '~standard': {
@@ -44,11 +48,30 @@ describe('Loader: config update', () => {
 
     Object.assign(loader.mock('foo', (ctx: Context, config: { value: number }) => {
       seen.push([ctx.labeled.label, config.value])
-      ctx.on('internal/update', (_config, next) => {
-        if (failing) throw new Error('handler failed')
-        return next()
+      ctx.on('internal/update', async (config: { value: number }, next) => {
+        handled.push(config.value)
+        if (!failing) return next()
+        await gate.promise
+        throw new Error('handler failed')
       })
     }), { inject: ['labeled'] })
+
+    // a provider that moves itself on to the isolation named by `next`
+    loader.mock('relay', class Relay extends Service {
+      label: string
+
+      constructor(ctx: Context, config: { label: string }) {
+        super(ctx, 'labeled')
+        this.label = config.label
+        ctx.on('internal/update', (config: { next?: string }) => {
+          if (config.next) relayed = loader.update('p', { isolate: { labeled: config.next } })
+        })
+      }
+    })
+
+    loader.mock('echo', (_ctx: Context, config: any) => {
+      echoed.push(config)
+    })
 
     Object.assign(loader.mock('schema', (_ctx: Context, config: { value: number }) => {
       seen.push(['schema', config.value])
@@ -65,7 +88,10 @@ describe('Loader: config update', () => {
     errors.length = 0
     failing = false
     seen = []
+    handled = []
+    echoed = []
     gate = Promise.withResolvers<void>()
+    relayed = undefined
   })
 
   const providers = [
@@ -73,29 +99,69 @@ describe('Loader: config update', () => {
     { id: 'b', name: 'labeled', config: { label: 'B' }, isolate: { labeled: 'b' } },
   ]
 
-  it('applies an isolate change and a config change together', async () => {
+  it('loads once with both an isolate change and a config change', async () => {
     await loader.read([...providers, { id: 'foo', name: 'foo', config: { value: 1 } }])
-    expect(seen).to.deep.equal([['A', 1]])
 
     await loader.update('foo', { isolate: { labeled: 'b' }, config: { value: 2 } })
     await loader.store.foo.innerFiber!.settle()
-    expect(loader.store.foo.innerFiber!.state).to.equal(FiberState.ACTIVE)
-    expect(seen.at(-1)).to.deep.equal(['B', 2])
+    // the execution bound to the old service does not handle the new config
+    expect(handled).to.deep.equal([])
+    expect(seen).to.deep.equal([['A', 1], ['B', 2]])
   })
 
-  it('completes the isolate change when the handler fails', async () => {
+  it('evaluates the config of an entry with the services of its new isolation', async () => {
+    const config = (n: number) => ({ label: { __jsExpr: 'labeled.label' }, n })
+    await loader.read([...providers, { id: 'e', name: 'echo', inject: ['labeled'], config: config(1) }])
+    expect(echoed).to.deep.equal([{ label: 'A', n: 1 }])
+
+    await loader.update('e', { isolate: { labeled: 'b' }, config: config(2) })
+    await loader.await()
+    expect(echoed).to.deep.equal([{ label: 'A', n: 1 }, { label: 'B', n: 2 }])
+  })
+
+  it.each(['in turn', 'from a handler'])('transfers a service through consecutive isolate changes (%s)', async (mode) => {
+    await loader.read([
+      { id: 'p', name: 'relay', config: { label: 'P' }, isolate: { labeled: 'a' } },
+      { id: 'q', name: 'foo', config: { value: 1 }, isolate: { labeled: 'c' } },
+    ])
+    expect(seen).to.deep.equal([])
+
+    if (mode === 'in turn') {
+      await Promise.all([
+        loader.update('p', { isolate: { labeled: 'b' } }),
+        loader.update('p', { isolate: { labeled: 'c' } }),
+      ])
+    } else {
+      // the handler starts the second change while the first one is being reconciled
+      await loader.update('p', { isolate: { labeled: 'b' }, config: { label: 'P', next: 'c' } })
+      await relayed
+    }
+    await loader.await()
+
+    const { store } = root.reflect
+    expect(store[accessGlobal('labeled', 'a')]).to.be.undefined
+    expect(store[accessGlobal('labeled', 'b')]).to.be.undefined
+    expect(store[accessGlobal('labeled', 'c')]).to.be.ok
+    expect(seen).to.deep.equal([['P', 1]])
+  })
+
+  it('logs the failure of a handler that an isolate change supersedes', async () => {
     await loader.read([...providers, { id: 'foo', name: 'foo', config: { value: 1 } }])
 
-    // the update is accepted; the failure of the handler is reported by the fiber
+    // the handler of this update is held, then fails
     failing = true
-    await loader.update('foo', { isolate: { labeled: 'b' }, config: { value: 2 } })
-    await expect(loader.store.foo.innerFiber!.settle()).rejects.toThrow('handler failed')
-
-    // the fiber was notified of the transfer, so its recovery uses the new service
+    await loader.update('foo', { config: { value: 2 } })
     failing = false
-    await loader.update('foo', { config: { value: 3 } })
+    // accepted only after the held handler ends
+    const updating = loader.update('foo', { isolate: { labeled: 'b' }, config: { value: 3 } })
+    gate.resolve()
+    await updating
+
     await loader.store.foo.innerFiber!.settle()
     expect(seen.at(-1)).to.deep.equal(['B', 3])
+    expect(errors.map(m => String(m.args[0]))).to.satisfy((lines: string[]) => {
+      return lines.length === 1 && lines[0].includes('handler failed')
+    })
   })
 
   it('reports an invalid config of a nested entry only to a direct update', async () => {

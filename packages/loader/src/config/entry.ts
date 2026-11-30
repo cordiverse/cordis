@@ -195,29 +195,26 @@ export class Entry {
   }
 
   private async _patchContext(diff: string[]) {
-    let failure: { error: unknown } | undefined
-    await patchIsolate(this, async () => {
-      Object.setPrototypeOf(this.ctx, this.parent.ctx)
-      Object.setPrototypeOf(this._intercept, this.parent.ctx[Context.intercept])
-      if (this._holder) this._hold(this._holder.fiber)
+    Object.setPrototypeOf(this.ctx, this.parent.ctx)
+    Object.setPrototypeOf(this._intercept, this.parent.ctx[Context.intercept])
+    if (this._holder) this._hold(this._holder.fiber)
+    // The isolation is applied before the config. An outer fiber that the
+    // notification makes unavailable evaluates the entry again when it reloads.
+    patchIsolate(this)
 
-      if (this.outerFiber) {
-        if (!Fiber['_isAvailable'](this.outerFiber.state)) return
-        failure = await this._reconcile(this.outerFiber.ctx, diff)
-      } else if (this.innerFiber?.uid) {
-        failure = await this._reconcile(this.ctx, diff)
-      }
-    })
-    // thrown after the services are transferred and their dependents notified
-    if (failure) throw failure.error
+    if (this.outerFiber) {
+      if (this.outerFiber.state !== FiberState.ACTIVE) return
+      await this._reconcile(this.outerFiber.ctx, diff)
+    } else if (this.innerFiber?.uid) {
+      await this._reconcile(this.ctx, diff)
+    }
   }
 
   /**
    * Waits until the component accepts the new config, but not for the
-   * execution it causes. A config that fails to resolve is recorded instead
-   * of thrown, so that `patchIsolate()` completes the transfer.
+   * execution it causes.
    */
-  private async _reconcile(ctx: Context, diff: string[]): Promise<{ error: unknown } | undefined> {
+  private async _reconcile(ctx: Context, diff: string[]) {
     if (!this.innerFiber?.uid) {
       // the reactivation evaluates `disabled`
       this.outerFiber?.restart()
@@ -240,9 +237,7 @@ export class Entry {
       await this.innerFiber!.update(this.options.config, true)
     } catch (error) {
       // a superseded update leaves the result to the update that superseded it
-      if (!(error instanceof CordisError && error.code === 'UPDATE_SUPERSEDED')) {
-        return { error }
-      }
+      if (!(error instanceof CordisError && error.code === 'UPDATE_SUPERSEDED')) throw error
     }
   }
 
