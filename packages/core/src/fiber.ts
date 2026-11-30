@@ -97,16 +97,17 @@ export const enum FiberState {
   UPDATING,
 }
 
-interface QueuedUpdate extends PromiseWithResolvers<void> {
+interface Update extends PromiseWithResolvers<void> {
   config: any
+  commit: Fiber.Options['commit']
 }
 
-function createUpdate(config: any): QueuedUpdate {
-  const request = { ...Promise.withResolvers<void>(), config }
+function createUpdate(config: any, commit: Fiber.Options['commit']): Update {
+  const update = { ...Promise.withResolvers<void>(), config, commit }
   // a caller that drops the result cannot turn it into an unhandled rejection,
   // while `await update()` still observes it
-  request.promise.catch(() => {})
-  return request
+  update.promise.catch(() => {})
+  return update
 }
 
 export class CordisError extends Error {
@@ -120,6 +121,7 @@ export namespace CordisError {
 
   export const Code = {
     INACTIVE_EFFECT: 'cannot create effect on inactive context',
+    UPDATE_SUPERSEDED: 'update superseded before it was applied',
   } as const
 }
 
@@ -155,7 +157,7 @@ export class Fiber {
   private _store: Dict<Impl> = Object.create(null)
   private _release: (() => void) | undefined
   private _remove: (() => void) | undefined
-  private _queuedUpdate: QueuedUpdate | undefined
+  private _pendingUpdates: Update[] = []
 
   constructor(
     public parent: Context,
@@ -178,7 +180,8 @@ export class Fiber {
         getStack,
         execute: function (this: Fiber) {
           const { callback } = this.runtime!
-          const config = this._resolve(this.config)
+          const resolved = this._resolveUpdate()
+          const config = resolved ? resolved.config : this._resolve(this.config)
           if (isConstructor(callback)) {
             // eslint-disable-next-line new-cap
             const instance = new callback(this.ctx, config)
@@ -210,6 +213,10 @@ export class Fiber {
         return async () => {
           this.uid = null
           this._failure = undefined
+          // a later update is rejected by `update()`, so the stack stays empty
+          for (const update of this._pendingUpdates.splice(0)) {
+            update.reject(new CordisError('UPDATE_SUPERSEDED'))
+          }
           this.context.emit('internal/plugin', this)
           this.options.dispose?.call(this)
           const runtime = this.runtime!
@@ -218,7 +225,7 @@ export class Fiber {
             this.ctx.registry['_unregister'](runtime)
           }
           this._setEpoch(INACTIVE)
-          // `_reload`, `_update` and `_unload` log their own work errors
+          // `_reload`, `_updateActive` and `_unload` log their own work errors
           // instead of rejecting `inertia`.
           while (this.inertia) {
             await this.inertia
@@ -273,6 +280,46 @@ export class Fiber {
   private _resolve(config: any) {
     const resolve = (config: any) => this.context.waterfall('internal/config', this, () => config)
     return this.options.config ? this.options.config.call(this, config, resolve) : resolve(config)
+  }
+
+  /**
+   * Resolve the pending updates from the latest one. The first update that
+   * resolves is applied and supersedes the earlier ones; an update that fails
+   * to resolve is rejected. The result is that of applying the pending updates
+   * one by one in the order they were submitted.
+   * @returns the resolved config of the applied update, if any
+   */
+  private _resolveUpdate(): { config: any } | undefined {
+    let update: Update | undefined
+    while ((update = this._pendingUpdates.pop())) {
+      let config: any
+      try {
+        config = this._resolve(update.config)
+      } catch (error) {
+        update.reject(error)
+        continue
+      }
+      this._applyUpdate(update)
+      for (const earlier of this._pendingUpdates.splice(0)) {
+        earlier.reject(new CordisError('UPDATE_SUPERSEDED'))
+      }
+      return { config }
+    }
+  }
+
+  /**
+   * Apply a resolved update: store its config, commit it and fulfill it. A
+   * failed commit is only logged, since this runs inside a state transition.
+   */
+  private _applyUpdate(update: Update) {
+    this.config = update.config
+    try {
+      const result: unknown = update.commit?.call(this, update.config)
+      if (isObject(result)) Promise.resolve(result).catch((error) => this.ctx.logger.error(error))
+    } catch (error) {
+      this.ctx.logger.error(error)
+    }
+    update.resolve()
   }
 
   private _execute<T>(runner: EffectRunner<T>) {
@@ -521,7 +568,7 @@ export class Fiber {
   /**
    * Called when a load or an update of the execution of `epoch` ends. The
    * execution is unloaded if it is no longer the target, and otherwise takes
-   * the queued update, if any.
+   * the pending updates, if any.
    */
   private _continue(epoch: string) {
     if (this._runner.epoch !== epoch) {
@@ -531,10 +578,8 @@ export class Fiber {
       })
       return
     }
-    const request = this._queuedUpdate
-    if (request) {
-      this._queuedUpdate = undefined
-      this._update(request, () => this._resolve(request.config))
+    if (this._pendingUpdates.length) {
+      this._updateActive()
     } else {
       this._updateState(() => {
         this.inertia = undefined
@@ -542,25 +587,32 @@ export class Fiber {
     }
   }
 
-  private _update(request: QueuedUpdate, resolve: () => any) {
-    this.config = request.config
+  /**
+   * Update the loaded execution with the pending updates. An update is
+   * resolved before the fiber enters UPDATING; if none resolves, the state is
+   * left as is.
+   */
+  private _updateActive() {
     const epoch = this._runner.epoch
     const phase = Promise.withResolvers<void>()
-    // set before the listeners run, so that a reentrant call sees the phase
-    this._updateState(() => {
-      this.inertia = phase.promise
-      return FiberState.UPDATING
-    })
+    // set before resolving, so that a reentrant call is kept pending
+    this.inertia = phase.promise
+    const resolved = this._resolveUpdate()
+    if (!resolved) {
+      this._continue(epoch)
+      phase.resolve()
+      return
+    }
+    const { config } = resolved
+    this._updateState(() => FiberState.UPDATING)
     let task: Promise<void>
     try {
-      const config = resolve()
       // the default tail restarts the execution, which is then unloaded after the chain
       task = Promise.resolve(this.context.waterfall(this, 'internal/update', config, () => this._bump()))
     } catch (error) {
       task = Promise.reject(error)
     }
     task.then(() => {
-      request.resolve()
       this._continue(epoch)
     }, (reason) => {
       this.ctx.logger.error(formatError(reason, this._runner.getStack))
@@ -569,13 +621,11 @@ export class Fiber {
         this._failure = { error: reason }
         this._runner.epoch = INACTIVE
       }
-      request.reject(reason)
       this._continue(epoch)
     }).catch((error) => {
       // keep `inertia` from rejecting
       this.ctx.logger.error(error)
     }).finally(phase.resolve)
-    return request.promise
   }
 
   private async _unload() {
@@ -607,26 +657,19 @@ export class Fiber {
       impl.ctx.fiber._release?.()
     }
     this.committed = undefined
-    const active = this._runner.epoch !== INACTIVE
-    const request = this._queuedUpdate
-    if (request) {
-      this._queuedUpdate = undefined
-      this.config = request.config
-    }
-    if (active) {
-      // the queued config goes to the new load, before its result exists
-      request?.resolve()
+    if (this._runner.epoch !== INACTIVE) {
+      // the pending updates are taken by the next load
       this._updateState(() => {
         this.inertia = this._reload()
         return FiberState.LOADING
       })
       return
     }
-    // settle on the stable state first, then dispatch the queued config
+    // settle on the stable state first, then update the inactive execution
     this._updateState(() => {
       this.inertia = undefined
     })
-    if (request) this._dispatch(request)
+    if (this._pendingUpdates.length) this._updateInactive()
   }
 
   async settle() {
@@ -654,45 +697,42 @@ export class Fiber {
   }
 
   /**
-   * Dispatch a request against a fiber that has no work in flight. The fiber
-   * only stores the config, unless a recorded failure makes it load again.
+   * Update an execution that is not loaded and has no work in flight with the
+   * pending updates. A fiber that failed is loaded again once an update is
+   * applied.
    */
-  private _dispatch(request: QueuedUpdate) {
-    this.config = request.config
-    if (this.uid !== null && this._failure) {
+  private _updateInactive() {
+    // set while resolving, so that a reentrant call is kept pending and a
+    // change of the target does not start a load before the update is applied
+    this.inertia = Promise.resolve()
+    if (this._resolveUpdate() && this._failure) {
       this._failure = undefined
       this._bump()
-      // `_bump()` publishes the load it starts; without a target the fiber
-      // leaves FAILED for PENDING here
-      if (!this.inertia) this._updateState(() => {})
     }
-    request.resolve()
+    const target = this._runner.epoch !== INACTIVE
+    this._updateState(() => {
+      this.inertia = target ? this._reload() : undefined
+      if (target) return FiberState.LOADING
+    })
+    if (target) return
+    if (this._pendingUpdates.length) this._updateInactive()
   }
 
-  update(config: any, noSave = false): Promise<void> {
+  update(config: any, noCommit = false): Promise<void> {
     const fiber = this.ctx.fiber
-    if (fiber.uid === null && !fiber.inertia) {
-      // a disposed fiber only keeps the config
-      fiber.config = config
-      return Promise.resolve()
+    const update = createUpdate(config, noCommit ? undefined : fiber.options.commit)
+    if (fiber.uid === null) {
+      update.reject(new CordisError('INACTIVE_EFFECT'))
+      return update.promise
     }
-    if (fiber.uid !== null) {
-      const loaded = fiber._runner.epoch !== INACTIVE
-      const resolved = loaded ? fiber._resolve(config) : undefined
-      if (!noSave) fiber.options.commit?.call(fiber, config)
-      if (!fiber.inertia) {
-        if (fiber.state === FiberState.ACTIVE) {
-          return fiber._update(createUpdate(config), () => resolved)
-        }
-        const request = createUpdate(config)
-        fiber._dispatch(request)
-        return request.promise
-      }
+    // kept pending during a phase, and taken when the phase ends
+    fiber._pendingUpdates.push(update)
+    if (fiber.inertia) return update.promise
+    if (fiber.state === FiberState.ACTIVE) {
+      fiber._updateActive()
+    } else {
+      fiber._updateInactive()
     }
-    // a phase is running: keep one request, superseding the previous one
-    const previous = fiber._queuedUpdate
-    const request = fiber._queuedUpdate = createUpdate(config)
-    previous?.resolve()
-    return request.promise
+    return update.promise
   }
 }

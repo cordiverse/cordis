@@ -124,10 +124,9 @@ describe('Fiber', () => {
     const fiber = await root.plugin((ctx) => {
       ctx.on('internal/update', () => { throw value })
     })
-    const rejected = await fiber.update({}).then(() => expect.unreachable(), reason => reason)
+    await fiber.update({})
     const error = await fiber.settle().then(() => expect.unreachable(), reason => reason)
 
-    expect(rejected).to.equal(value)
     expect(error).to.equal(value)
     expect(fiber.state).to.equal(FiberState.FAILED)
     expect(logs.error).to.have.length(1)
@@ -447,7 +446,7 @@ describe('Fiber: config validation', () => {
     await fiber
     expect(apply.mock.calls).to.have.length(1)
 
-    expect(() => fiber.update({ ok: false })).toThrow('invalid config')
+    await expect(fiber.update({ ok: false })).rejects.toThrow('invalid config')
     await sleep()
 
     expect(apply.mock.calls).to.have.length(1)
