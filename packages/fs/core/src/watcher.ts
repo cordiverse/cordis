@@ -17,7 +17,20 @@ export interface WatchEvents {
    * an atomic write below it, `.cordis-<12 hexadecimal digits>.tmp`, is not reported.
    */
   change(url: URL): Awaitable<void>
-  /** The initial scan is done. A listener added afterwards is called at once. */
+  /**
+   * The initial scan is done. A listener added afterwards is called at once.
+   *
+   * `ready` does not guarantee that subsequent changes are reported:
+   *
+   * - On macOS, native directory watches start asynchronously, so changes made
+   *   before they start are lost.
+   * - On every platform, a directory created afterwards is watched
+   *   asynchronously, so changes made before its watch starts are lost.
+   *
+   * @see https://github.com/libuv/libuv/issues/3866
+   * @see https://github.com/nodejs/node/issues/52601
+   * @see https://github.com/paulmillr/chokidar/issues/1443
+   */
   ready(): Awaitable<void>
   /** An error is logged as a warning without a listener. */
   error(error: unknown): Awaitable<void>

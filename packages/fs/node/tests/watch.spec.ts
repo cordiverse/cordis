@@ -1,7 +1,11 @@
 import { Context, Fiber } from 'cordis'
-import { closeSync, constants, mkdirSync, openSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  closeSync, constants, mkdirSync, mkdtempSync, openSync, renameSync, rmSync,
+  symlinkSync, watch as fsWatch, writeFileSync,
+} from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { basename, dirname, isAbsolute, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { FSWatcher } from 'chokidar'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -42,6 +46,36 @@ function write(name: string, content = '') {
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, content)
   return path
+}
+
+// `ready` only means that the initial scan is done. On macOS the native watch
+// of a directory starts asynchronously, and a change made before it starts is
+// lost. A watch added now is served once the FSEvents stream of the process is
+// rebuilt, which then covers the watches registered before it, so a new entry
+// below this directory is reported only once the watches of the process are
+// active. Closing the probe rebuilds the stream as well, so the returned
+// function keeps it open until the caller ends it.
+async function probeNativeWatch() {
+  if (process.platform !== 'darwin') return () => {}
+  const directory = mkdtempSync(join(tmpdir(), 'cordis-watch-'))
+  const watcher = fsWatch(directory)
+  const stop = () => {
+    watcher.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+  let started = false
+  watcher.on('change', () => { started = true })
+  try {
+    for (let i = 0; !started; i++) {
+      if (i >= 200) throw new Error('native watch did not start')
+      writeFileSync(join(directory, `marker-${i}`), '')
+      await new Promise(r => setTimeout(r, 10))
+    }
+  } catch (error) {
+    stop()
+    throw error
+  }
+  return stop
 }
 
 // An absolute local path is watched as its file URL, and a change is reported
@@ -243,9 +277,16 @@ describe('Fs', () => {
         filter: ['linked/**/*.ts'],
       })
 
-      rmSync(link)
-      symlinkSync(dirname(target), link, 'junction')
-      await touch(target, () => seen.length)
+      // The replacement is the only change after which the watcher finds the
+      // symbolic link, so it waits for the native watch to start first.
+      const stopProbe = await probeNativeWatch()
+      try {
+        rmSync(link)
+        symlinkSync(dirname(target), link, 'junction')
+        await touch(target, () => seen.length)
+      } finally {
+        stopProbe()
+      }
       expect([...new Set(seen)]).to.deep.equal([resolve(link, 'file.ts')])
     }, 15000)
 
