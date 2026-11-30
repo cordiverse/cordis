@@ -1,5 +1,5 @@
 import { Context, Service } from '../src/index.ts'
-import { Message } from '../src/logger.ts'
+import { Exporter, Logger, Message } from '../src/logger.ts'
 import { describe, expect, it } from 'vitest'
 import { sleep } from './utils.ts'
 
@@ -170,5 +170,34 @@ describe('Logger', () => {
     ctx.logger.warn(outer)
     expect(captured).toHaveLength(1)
     expect(captured[0].args[0]).toBe(inner)
+  })
+
+  describe('format', () => {
+    const exporter: Exporter = { colors: 0, export() {} }
+    const format = (...args: any[]) => Logger.format(exporter, { args } as Message)
+
+    it('serializes circular references and bigints', () => {
+      const value: any = { id: 1n, shared: { a: 1 } }
+      value.self = value
+      value.other = value.shared
+      expect(format('%o', value)).toBe('{"id":"1n","shared":{"a":1},"self":"[Circular]","other":{"a":1}}')
+    })
+
+    it('does not throw on unformattable values', () => {
+      const broken = { toJSON() { throw new Error('broken') } }
+      expect(format('%o', broken)).toBe('[object Object]')
+      expect(format('value', broken, Symbol('foo'))).toBe('value [object Object] Symbol(foo)')
+      // neither the formatter nor `String()` can format an object without a prototype
+      const value = Object.create(null, { toJSON: { value() { throw new Error('broken') } } })
+      expect(format('%o', value)).toBe('[unformattable]')
+    })
+
+    it('does not reveal a value whose custom formatter throws', () => {
+      const broken = () => { throw new Error('broken') }
+      const exporter: Exporter = { formatters: { x: broken, o: broken }, export() {} }
+      const format = (...args: any[]) => Logger.format(exporter, { args } as Message)
+      expect(format('secret=%x', 'value')).toBe('secret=[unformattable]')
+      expect(format('secret', { value: 1 })).toBe('secret [unformattable]')
+    })
   })
 })

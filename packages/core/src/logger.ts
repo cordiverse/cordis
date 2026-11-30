@@ -35,13 +35,41 @@ export interface Exporter {
   export(message: Message): void
 }
 
+// Serialize circular references and bigints, which `JSON.stringify()` rejects.
+function stringify(value: any) {
+  const ancestors: any[] = []
+  return JSON.stringify(value, function (this: any, key, value) {
+    if (typeof value === 'bigint') return `${value}n`
+    if (typeof value !== 'object' || value === null) return value
+    // `this` is the object that holds `value`, so the ancestors after it are no longer on the path.
+    while (ancestors.length && ancestors.at(-1) !== this) ancestors.pop()
+    if (ancestors.includes(value)) return '[Circular]'
+    ancestors.push(value)
+    return value
+  })
+}
+
+// Format a value without throwing. A failed formatter falls back to `String(value)` only if
+// `reveal` is set, since a formatter provided by an exporter may exist to hide the value.
+function safeFormat(value: any, format: () => any, reveal: boolean) {
+  try {
+    return String(format())
+  } catch {}
+  if (reveal) {
+    try {
+      return String(value)
+    } catch {}
+  }
+  return '[unformattable]'
+}
+
 export const defaultFormatters: Record<string, Formatter> = {
   s: (value) => String(value),
   d: (value) => Math.trunc(Number(value)),
   i: (value) => Math.trunc(Number(value)),
   f: (value) => Number(value),
-  o: (value) => JSON.stringify(value),
-  O: (value) => JSON.stringify(value),
+  o: (value) => stringify(value),
+  O: (value) => stringify(value),
   c: () => '',
   C: (value, exporter, message) => {
     return Logger.color(exporter, Logger.code(message.name, exporter.colors), value)
@@ -89,20 +117,23 @@ export class Logger {
     let format: string = args.shift()
     format = format.replace(/%([a-zA-Z%])/g, (match, char) => {
       if (match === '%%') return '%'
-      const formatter = exporter.formatters?.[char] ?? defaultFormatters[char]
+      const custom = exporter.formatters?.[char]
+      const formatter = custom ?? defaultFormatters[char]
       if (typeof formatter === 'function') {
         const value = args.shift()
-        return formatter(value, exporter, message)
+        return safeFormat(value, () => formatter(value, exporter, message), !custom)
       }
       return match
     })
 
-    const oFormatter = exporter.formatters?.o ?? defaultFormatters.o
-    for (let arg of args) {
+    const customO = exporter.formatters?.o
+    const oFormatter = customO ?? defaultFormatters.o
+    for (const arg of args) {
       if (typeof arg === 'object' && arg) {
-        arg = oFormatter(arg, exporter, message)
+        format += ' ' + safeFormat(arg, () => oFormatter(arg, exporter, message), !customO)
+      } else {
+        format += ' ' + safeFormat(arg, () => arg, true)
       }
-      format += ' ' + arg
     }
 
     const { maxLength = 10240 } = exporter
