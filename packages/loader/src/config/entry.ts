@@ -449,7 +449,7 @@ export class Entry {
           // a group's config is the entry list itself, which the loader mutates
           // in place and identifies by reference
           if (this.runtime!.callback[EntryGroup.key]) return resolve(config)
-          return resolve(interpolate(this.ctx, config, entry.trace, ['config']))
+          return resolve(interpolate(ctx, config, entry.trace, ['config']))
         } catch (error) {
           // a config passed in at runtime is not written anywhere yet
           if (ValidationError.is(error) && config === entry.options.config) entry.traceValidation(error)

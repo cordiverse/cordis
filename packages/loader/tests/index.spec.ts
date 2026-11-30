@@ -319,8 +319,8 @@ describe('Loader: nested component config', () => {
   })
 })
 
-// resolution reads services through `fiber.committed`, which a failed fiber no
-// longer has, so recovery must not depend on resolving the new config first
+// config resolution reads services through the outer fiber's committed view,
+// independently of whether the inner fiber has failed
 describe('Loader: failed entry recovery', () => {
   const root = new Context()
 

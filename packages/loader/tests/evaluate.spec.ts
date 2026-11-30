@@ -746,7 +746,7 @@ describe('Loader: entry evaluation boundaries', () => {
     expect(worker.mock.calls).to.have.length(0)
   })
 
-  it('evaluates config with the component inject', async () => {
+  it('cannot read the component inject in config', async () => {
     const own = Object.assign(loader.mock('own', (_: Context, config: any) => {
       seen = { config }
     }), { inject: ['settings'] })
@@ -756,8 +756,8 @@ describe('Loader: entry evaluation boundaries', () => {
       config: { value: { __jsExpr: 'settings.value' } },
     }])
 
-    expect(own.mock.calls).to.have.length(1)
-    expect(seen.config).to.deep.equal({ value: 1 })
+    expect(loader.store.own.innerFiber?.state).to.equal(FiberState.FAILED)
+    expect(own.mock.calls).to.have.length(0)
   })
 
   it('cannot read a service outside every inject in config', async () => {
@@ -769,5 +769,34 @@ describe('Loader: entry evaluation boundaries', () => {
 
     expect(loader.store.worker.innerFiber?.state).to.equal(FiberState.FAILED)
     expect(worker.mock.calls).to.have.length(0)
+  })
+
+  it('accepts a config update referencing entry inject while the inner fiber is pending', async () => {
+    const needy = Object.assign(loader.mock('needy', (_: Context, config: any) => {
+      seen = { config }
+    }), { inject: ['http'] })
+    await loader.read([settings({ value: 1 }), {
+      id: 'needy',
+      name: 'needy',
+      inject: ['settings'],
+      config: { value: { __jsExpr: 'settings.value' } },
+    }])
+
+    const fiber = loader.store.needy.innerFiber!
+    expect(fiber.state).to.equal(FiberState.PENDING)
+
+    const next = { value: { __jsExpr: 'settings.value + 1' } }
+    await loader.update('needy', { config: next })
+    expect(fiber.config).to.deep.equal(next)
+    expect(needy.mock.calls).to.have.length(0)
+
+    const dispose = root.provide('http', {})
+    try {
+      await loader.await()
+      expect(fiber.state).to.equal(FiberState.ACTIVE)
+      expect(seen.config).to.deep.equal({ value: 2 })
+    } finally {
+      dispose()
+    }
   })
 })
