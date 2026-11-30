@@ -277,10 +277,9 @@ describe('Group: awaited reconciliation', () => {
   })
 
   it('config update settles children', async () => {
-    // The group vetoes its own restart and reconciles children instead, so
-    // that reconciliation is what the caller is really waiting for. A slow
-    // import makes the difference observable: without the awaited chain the
-    // update resolves while the new child is still being imported.
+    // The group vetoes its own restart and reconciles children in its update
+    // chain, which its fiber settles on. A slow import makes the difference
+    // observable: before the chain ends, the new child is still being imported.
     const load = loader.import
     loader.import = async (name: string) => {
       await sleep(20)
@@ -296,6 +295,7 @@ describe('Group: awaited reconciliation', () => {
           name: 'bar',
         }],
       })
+      await loader.store[group].innerFiber!.settle()
     } finally {
       loader.import = load
     }
