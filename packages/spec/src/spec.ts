@@ -174,17 +174,6 @@ export class Spec {
     }
   }
 
-  private _commit(config: SpecConfig) {
-    const commit = this.ctx.fiber.options.commit
-    if (!commit) return
-    try {
-      const result: unknown = commit.call(this.ctx.fiber, config)
-      if (isThenable(result)) Promise.resolve(result).catch(error => this._host.logger.error(error))
-    } catch (error) {
-      this._host.logger.error(error)
-    }
-  }
-
   private _resolveDisabled(disabled: SpecOptions['disabled']) {
     const { getStack } = this.ctx.fiber.options
     try {
@@ -282,7 +271,7 @@ export class Spec {
         const raw = spec.ctx.fiber.config
         const next = isObject(raw) ? { ...raw, config: simplified } : spec.config
         spec.ctx.fiber.config = next
-        spec._commit(next as SpecConfig)
+        return spec.ctx.fiber.options.commit?.call(spec.ctx.fiber, next)
       },
       dispose() {
         spec._report('unload', this)
@@ -306,7 +295,7 @@ export class Spec {
         const raw = spec.ctx.fiber.config
         const next = isObject(raw) ? { ...raw, disabled: true } : spec.config
         spec.ctx.fiber.config = next
-        spec._commit(next as SpecConfig)
+        return spec.ctx.fiber.options.commit?.call(spec.ctx.fiber, next)
       },
     }).ctx.fiber
     this._report('apply', this.innerFiber)
