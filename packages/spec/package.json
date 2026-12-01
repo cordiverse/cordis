@@ -2,6 +2,7 @@
   "name": "@cordisjs/spec",
   "description": "Component spec plugin for Cordis",
   "version": "1.0.0-alpha.0",
+  "private": true,
   "sideEffects": false,
   "type": "module",
   "main": "lib/index.js",
