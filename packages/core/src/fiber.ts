@@ -164,7 +164,7 @@ export class Fiber {
     public config: any,
     public inject: Dict<any>,
     public runtime: Component.Runtime | null,
-    private readonly options: Fiber.Options = {},
+    public readonly options: Fiber.Options = {},
   ) {
     const getStack = options.getStack ?? (() => [])
     const collect = (dispose: Disposable) => {
@@ -218,13 +218,13 @@ export class Fiber {
             update.reject(new CordisError('UPDATE_SUPERSEDED'))
           }
           this.context.emit('internal/plugin', this)
-          this.options.dispose?.call(this)
           const runtime = this.runtime!
           this._remove!()
           if (!runtime.fibers.length) {
             this.ctx.registry['_unregister'](runtime)
           }
           this._setEpoch(INACTIVE)
+          this.options.dispose?.call(this)
           // `_reload`, `_updateActive` and `_unload` log their own work errors
           // instead of rejecting `inertia`.
           while (this.inertia) {
