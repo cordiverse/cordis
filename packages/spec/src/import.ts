@@ -1,5 +1,6 @@
 import { composeError } from 'cordis'
 import { createRequire } from 'node:module'
+import { normalize } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createResolve } from './resolve.ts'
 
@@ -16,9 +17,10 @@ function parseNotFound(error: any) {
   if (match) return { description: match[1], parent: match[2], hints }
 }
 
+// A host such as Vite names the parent with forward slashes on Windows.
 function toPath(url: string) {
   try {
-    return url.startsWith('file:') ? fileURLToPath(url) : url
+    return url.startsWith('file:') ? fileURLToPath(url) : normalize(url)
   } catch {
     return url
   }
@@ -133,7 +135,7 @@ export function importModule(name: string, baseUrl?: string, getStack?: () => st
   }, getStack).catch((error: unknown) => {
     const notFound = parseNotFound(error)
     if (!notFound) throw error
-    if (error !== unresolved && (!parent || notFound.parent !== toPath(parent))) throw error
+    if (error !== unresolved && (!parent || toPath(notFound.parent) !== toPath(parent))) throw error
     const result = new ModuleNotFoundError(name, [notFound.description, ...notFound.hints].join('\n'))
     const frames = getStack?.() ?? []
     // Node's frames are those of its resolver

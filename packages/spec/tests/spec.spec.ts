@@ -37,7 +37,8 @@ describe('Spec', () => {
     setImporter(async (specifier, parentURL) => {
       imported.push({ specifier, parentURL })
       if (specifier in modules) return { default: modules[specifier] }
-      const from = parentURL?.startsWith('file:') ? fileURLToPath(parentURL) : parentURL
+      // a URL without a drive letter has no path on Windows
+      const from = parentURL?.startsWith('file:') && process.platform !== 'win32' ? fileURLToPath(parentURL) : parentURL
       throw Object.assign(
         new Error(`Cannot find module '${specifier}' imported from ${from}`),
         { code: 'ERR_MODULE_NOT_FOUND' },
