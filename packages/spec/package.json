@@ -37,6 +37,7 @@
   ],
   "devDependencies": {
     "@cordisjs/fs": "^2.0.0-rc.1",
+    "@cordisjs/fs-node": "^1.0.0-rc.0",
     "@standard-schema/spec": "^1.1.0",
     "cordis": "^4.0.0-rc.14"
   },

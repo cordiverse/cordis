@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context, Fiber, FiberState, Inject, LoggerLevel, Message, ValidationError } from 'cordis'
 import Fs from '@cordisjs/fs'
-import { getImporter, setImporter, Spec, SpecConfig } from '../src/index.ts'
+import { Spec, SpecConfig } from '../src/index.ts'
+import { getImporter, setImporter } from '../src/import.ts'
 
 describe('Spec', () => {
   const initialImporter = getImporter()
