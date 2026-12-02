@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context, Fiber, FiberState, Inject, LoggerLevel, Message, ValidationError } from 'cordis'
 import Fs from '@cordisjs/fs'
-import { Spec, SpecConfig } from '../src/index.ts'
+import specComponent, { Spec, SpecHost, SpecConfig } from '../src/index.ts'
 import { getImporter, setImporter } from '../src/import.ts'
 
 describe('Spec', () => {
@@ -52,34 +52,32 @@ describe('Spec', () => {
     await root.fiber.dispose()
   })
 
-  async function mount(ctx: Context, config: SpecConfig, options?: Fiber.Options, inject?: string[]) {
-    const effectiveInject: Inject = config.ctx ? (inject ?? []) : (inject ? ['std:fs', ...inject] : Spec.inject)
-    const component = inject === undefined && !config.ctx
-      ? Spec
-      : class HostedSpec extends Spec {
-        static override inject = effectiveInject
-      }
+  async function mount(ctx: Context, config: SpecConfig, options?: Fiber.Options, inject?: Inject) {
+    const component = inject === undefined
+      ? specComponent
+      : { ...specComponent, inject }
     const fiber = await ctx.registry.use(component, config, options)
     return { fiber, spec: fiber.ctx[Spec.key]! }
   }
 
+  function withHost(ctx: Context, host: Omit<SpecHost, 'ctx'> & { ctx?: Context }) {
+    return ctx.extend({ [Spec.hostKey]: { ctx, ...host } })
+  }
+
   describe('config validation', () => {
     it('rejects invalid SpecConfig on creation via fiber.settle() and on specFiber.update()', async () => {
-      await expect(root.use(Spec, { name: 123 as any })).rejects.toBeInstanceOf(ValidationError)
-      await expect(root.use(Spec, { name: 'a', disabled: 'yes' as any })).rejects.toBeInstanceOf(ValidationError)
-      await expect(root.use(Spec, { name: 'a', intercept: [] as any })).rejects.toBeInstanceOf(ValidationError)
-      await expect(root.use(Spec, { name: 'a', ctx: {} as any })).rejects.toBeInstanceOf(ValidationError)
-      await expect(root.use(Spec, { name: 'a', getLocation: 1 as any })).rejects.toBeInstanceOf(ValidationError)
-      await expect(root.use(Spec, { name: 'a', report: 1 as any })).rejects.toBeInstanceOf(ValidationError)
+      await expect(root.use(specComponent, { name: 123 as any })).rejects.toBeInstanceOf(ValidationError)
+      await expect(root.use(specComponent, { name: 'a', disabled: 'yes' as any })).rejects.toBeInstanceOf(ValidationError)
+      await expect(root.use(specComponent, { name: 'a', intercept: [] as any })).rejects.toBeInstanceOf(ValidationError)
 
       modules.ok = () => {}
       const { fiber, spec } = await mount(root, { name: 'ok' })
       await spec.settle()
-      await expect(fiber.update({ name: 'ok', report: 1 as any })).rejects.toBeInstanceOf(ValidationError)
+      await expect(fiber.update({ name: 'ok', disabled: 'yes' as any })).rejects.toBeInstanceOf(ValidationError)
       expect(spec.innerFiber?.state).toBe(FiberState.ACTIVE)
     })
 
-    it('rejects invalid SpecOptions immediately on spec.update() without mutating state', async () => {
+    it('rejects invalid SpecConfig immediately on spec.update() without mutating state', async () => {
       modules.ok = () => {}
       const { spec } = await mount(root, { name: 'ok', config: { a: 1 } })
       await spec.settle()
@@ -102,7 +100,7 @@ describe('Spec', () => {
       const { spec } = await mount(root, {
         name: 'worker',
         disabled: { __jsExpr: '!settings.enabled' },
-      }, undefined, ['settings'])
+      }, undefined, ['std:fs', 'settings'])
       await spec.settle()
 
       expect(spec.disabled).toBe(true)
@@ -128,7 +126,7 @@ describe('Spec', () => {
       const { spec } = await mount(root, {
         name: 'worker',
         intercept: { http: { proxy: { __jsExpr: 'settings.missing.value' } } },
-      }, undefined, ['settings'])
+      }, undefined, ['std:fs', 'settings'])
       await spec.settle()
 
       expect(spec.disabled).toBe(true)
@@ -174,7 +172,7 @@ describe('Spec', () => {
       const { spec } = await mount(root, {
         name: 'needy',
         config: { value: { __jsExpr: 'settings.value' } },
-      }, undefined, ['settings'])
+      }, undefined, ['std:fs', 'settings'])
       await spec.settle()
       expect(spec.innerFiber?.state).toBe(FiberState.PENDING)
 
@@ -220,11 +218,11 @@ describe('Spec', () => {
     })
   })
 
-  describe('std:fs and host ctx option', () => {
-    it('declares std:fs in Spec.inject so standalone ctx.use(Spec) waits for std:fs', async () => {
+  describe('std:fs and host', () => {
+    it('declares std:fs in spec.inject so standalone ctx.use(spec) waits for std:fs', async () => {
       const fresh = new Context()
       modules['./worker'] = () => {}
-      const fiber = fresh.registry.use(Spec, { name: './worker' })
+      const fiber = fresh.registry.use(specComponent, { name: './worker' })
       await new Promise(resolve => setTimeout(resolve, 0))
       expect(fiber.state).toBe(FiberState.PENDING)
 
@@ -236,7 +234,13 @@ describe('Spec', () => {
       await fresh.fiber.dispose()
     })
 
-    it('inherits std:fs baseUrl intercept when config.ctx is omitted', async () => {
+    it('requires a host on the context of the Spec instance', async () => {
+      await expect(root.use((ctx: Context) => {
+        new Spec(ctx, { name: 'worker' })
+      })).rejects.toBeInstanceOf(TypeError)
+    })
+
+    it('inherits std:fs baseUrl intercept when the context provides no host', async () => {
       modules['./worker'] = () => {}
       const scoped = root.intercept('std:fs', { baseUrl: 'file:///app/sub/' })
       const { spec } = await mount(scoped, { name: './worker' })
@@ -245,31 +249,25 @@ describe('Spec', () => {
       expect(imported).toEqual([{ specifier: './worker', parentURL: 'file:///app/sub/' }])
     })
 
-    it('uses host config.ctx for std:fs and logger when container subclasses Spec.inject in an isolated context', async () => {
+    it('uses the inherited host ctx for std:fs and logger in an isolated context without inject', async () => {
       modules['./worker'] = () => {}
       const hostCtx = root
         .intercept('std:fs', { baseUrl: 'file:///config-dir/' })
         .intercept('logger', { name: 'loader' })
-      const isolated = root.isolate('std:fs').intercept('std:fs', { baseUrl: 'file:///other/' })
-      const { fiber, spec } = await mount(isolated, {
-        name: './worker',
+      const isolated = withHost(root.isolate('std:fs').intercept('std:fs', { baseUrl: 'file:///other/' }), {
         ctx: hostCtx,
         report() {
           throw new Error('report boom')
         },
-      }, undefined, [])
+      })
+      const { spec } = await mount(isolated, { name: './worker' }, undefined, [])
       await spec.settle()
 
+      expect(spec.host).toBe(isolated[Spec.hostKey])
       expect(spec.innerFiber?.state).toBe(FiberState.ACTIVE)
       expect(imported).toEqual([{ specifier: './worker', parentURL: 'file:///config-dir/' }])
       expect(errors).toHaveLength(1)
       expect(errors[0].name).toBe('loader')
-
-      // replacing Spec itself does not alter the hosted subclass's inject
-      class NextSpec extends Spec {}
-      root.registry.replace(Spec, NextSpec)
-      expect(fiber.state).toBe(FiberState.ACTIVE)
-      expect(Object.keys(fiber.inject)).toEqual([])
     })
   })
 
@@ -294,7 +292,7 @@ describe('Spec', () => {
         disabled: { __jsExpr: '!settings.enabled' },
         intercept: { http: { tag: 'a' } },
         config: { n: 1 },
-      }, undefined, ['settings'])
+      }, undefined, ['std:fs', 'settings'])
       await spec.settle()
       const inner = spec.innerFiber!
       expect(reads).toBe(1)
@@ -332,7 +330,7 @@ describe('Spec', () => {
       expect(apply.mock.calls).toHaveLength(1)
     })
 
-    it('does not wait for innerFiber.settle(), locates invalid inner config via getLocation, and cancels slow loads without deadlock', async () => {
+    it('does not wait for innerFiber.settle(), locates invalid inner config via locate, and cancels slow loads without deadlock', async () => {
       const gate = Promise.withResolvers<void>()
       const entered = Promise.withResolvers<void>()
       const seen: number[] = []
@@ -345,15 +343,17 @@ describe('Spec', () => {
       }, { Config: numberConfig })
 
       const located: [PropertyKey[], number | undefined][] = []
-      const { spec } = await mount(root, {
-        name: 'worker',
-        config: { value: 1 },
-        getLocation(path, offset) {
+      const hosted = withHost(root, {
+        locate(_spec, path, offset) {
           located.push([path, offset])
           return { filename: '/app/cordis.yml', line: 5, column: 3 }
         },
+      })
+      const { spec } = await mount(hosted, {
+        name: 'worker',
+        config: { value: 1 },
       }, {
-        getStack: () => ['    at worker (/app/cordis.yml:1:3)'],
+        getStack: () => ['    at parent (/app/main.yml:1:3)'],
       })
       await spec.settle()
       const inner = spec.innerFiber!
@@ -367,7 +367,7 @@ describe('Spec', () => {
       expect(errors).toHaveLength(1)
       expect(errors[0].args[0]).toBeInstanceOf(ValidationError)
       expect(errors[0].args[0].message).toContain('/app/cordis.yml:5:3')
-      expect(errors[0].args[0].stack).toContain('    at worker (/app/cordis.yml:1:3)')
+      expect(errors[0].args[0].stack).toContain('    at worker (/app/cordis.yml:5:3)\n    at parent (/app/main.yml:1:3)')
       expect(spec.innerFiber).toBe(inner)
       expect(inner.state).toBe(FiberState.ACTIVE)
       expect(inner.config).toEqual({ value: 1 })
@@ -569,6 +569,7 @@ describe('Spec', () => {
     it('commits component self-update and self-disposal, reports identical Fiber instance, and waits for teardown', async () => {
       const committed: SpecConfig[] = []
       const reports: [string, Fiber][] = []
+      const reporters = new Set<Spec>()
       const release = Promise.withResolvers<void>()
       const disposing = Promise.withResolvers<void>()
       let disposed = false
@@ -580,12 +581,15 @@ describe('Spec', () => {
         return release.promise.then(() => { disposed = true })
       }
 
-      const { spec } = await mount(root, {
+      const hosted = withHost(root, {
+        report(type, fiber, spec) {
+          reports.push([type, fiber])
+          reporters.add(spec)
+        },
+      })
+      const { spec } = await mount(hosted, {
         name: 'worker',
         config: { a: 1 },
-        report(type, fiber) {
-          reports.push([type, fiber])
-        },
       }, {
         commit(config) {
           committed.push(config)
@@ -615,6 +619,7 @@ describe('Spec', () => {
       expect(committed.at(-1)?.disabled).toBe(true)
       expect(reports.map(([type]) => type)).toEqual(['apply', 'reload', 'unload'])
       expect(reports[2][1]).toBe(inner)
+      expect([...reporters]).toEqual([spec])
 
       // spec.settle() must wait for the self-disposing innerFiber to finish unloading
       let settled = false
@@ -664,30 +669,33 @@ describe('Spec', () => {
       })
     })
 
-    it('relocates import and expression errors with getLocation and falls back to spec getStack without it', async () => {
-      const { spec } = await mount(root, {
-        name: './missing',
-        getLocation(path) {
+    it('relocates import and expression errors with locate and falls back to spec getStack without it', async () => {
+      const { spec } = await mount(withHost(root, {
+        locate(_spec, path) {
+          if (!path.length) return { filename: '/app/cordis.yml', line: 1, column: 3 }
           if (path[0] === 'name') return { filename: '/app/cordis.yml', line: 2, column: 9 }
         },
+      }), {
+        name: './missing',
       }, {
-        getStack: () => ['    at a (/app/cordis.yml:1:3)'],
+        getStack: () => ['    at parent (/app/main.yml:1:3)'],
       })
       await spec.settle()
       expect(errors).toHaveLength(1)
       expect(errors[0].args[0].message).toContain('(at name, /app/cordis.yml:2:9)')
-      expect(errors[0].args[0].stack).toContain('    at a (/app/cordis.yml:1:3)')
+      expect(errors[0].args[0].stack).toContain('    at ./missing (/app/cordis.yml:1:3)\n    at parent (/app/main.yml:1:3)')
 
-      // expression error with getLocation relocates using path + offset
+      // expression error with locate relocates using path + offset
       errors.length = 0
       const exprOffsets: [PropertyKey[], number | undefined][] = []
-      const { spec: exprSpec } = await mount(root, {
-        name: './missing',
-        disabled: { __jsExpr: '1 + missingVar' },
-        getLocation(path, offset) {
+      const { spec: exprSpec } = await mount(withHost(root, {
+        locate(_spec, path, offset) {
           exprOffsets.push([path, offset])
           return { filename: '/app/cordis.yml', line: 3, column: 13 + (offset ?? 0) }
         },
+      }), {
+        name: './missing',
+        disabled: { __jsExpr: '1 + missingVar' },
       }, {
         getStack: () => ['    at a (/app/cordis.yml:1:3)'],
       })
@@ -697,7 +705,7 @@ describe('Spec', () => {
       expect(errors[0].args[0].stack).toContain('    at disabled (/app/cordis.yml:3:')
       expect(errors[0].args[0].stack).toContain('    at a (/app/cordis.yml:1:3)')
 
-      // without getLocation, direct Spec usage splices specFiber.options.getStack without synthetic config/location frames
+      // without locate, direct spec usage splices specFiber.options.getStack without synthetic config/location frames
       errors.length = 0
       const { spec: directSpec } = await mount(root, {
         name: './missing',
@@ -713,11 +721,12 @@ describe('Spec', () => {
 
     it('isolates errors thrown by report and commit callbacks during disposal', async () => {
       modules.worker = () => {}
-      const { spec } = await mount(root, {
-        name: 'worker',
+      const { spec } = await mount(withHost(root, {
         report(type) {
           if (type === 'unload') throw new Error('report boom')
         },
+      }), {
+        name: 'worker',
       }, {
         commit() {
           throw new Error('commit boom')
@@ -808,7 +817,7 @@ describe('Spec', () => {
 
     it('propagates child self-update and self-disposal through nested Specs while preserving unrelated expressions', async () => {
       const outerCommits: SpecConfig[] = []
-      modules.spec = Spec
+      modules.spec = specComponent
       modules.leaf = () => {}
 
       const { spec: outer } = await mount(root, {
@@ -849,7 +858,7 @@ describe('Spec', () => {
     it('does not add per-Spec global listeners that break unrelated components at scale', async () => {
       const fibers: Fiber[] = []
       for (let i = 0; i < 2500; i++) {
-        fibers.push(root.registry.use(Spec, { name: 'unused', disabled: true }))
+        fibers.push(root.registry.use(specComponent, { name: 'unused', disabled: true }))
       }
       await Promise.all(fibers.map(f => f.settle()))
 

@@ -1,4 +1,4 @@
-import { Component, composeError, Context, CordisError, Fiber, FiberState, Inject, ValidationError } from 'cordis'
+import { Component, composeError, Context, CordisError, Fiber, FiberState, ValidationError } from 'cordis'
 import type {} from '@cordisjs/fs'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { deepEqual, Dict } from 'cosmokit'
@@ -10,32 +10,33 @@ export * from './expression.ts'
 declare module 'cordis' {
   interface Context {
     [Spec.key]?: Spec
+    [Spec.hostKey]?: SpecHost
   }
 }
 
 /** The declaration of a component. */
-export interface SpecOptions {
+export interface SpecConfig {
   name: string
   config?: any
   disabled?: boolean | JsExpr | null
   intercept?: Dict | null
 }
 
-/** The config of `Spec`. */
-export interface SpecConfig extends SpecOptions {
+/** The capabilities that a container provides to the specs within its context through `ctx[Spec.hostKey]`. */
+export interface SpecHost {
   /** Host context whose `std:fs` resolves relative `name` values and whose `logger` reports errors. */
-  ctx?: Context
-  /** Locate a value (or an offset inside a JS expression) in the source declaration. */
-  getLocation?(path: PropertyKey[], offset?: number): SourceLocation | undefined
-  /** Report a lifecycle step of the inner fiber. */
-  report?(type: 'apply' | 'reload' | 'unload', fiber: Fiber): void
+  ctx: Context
+  /** Locate a value (or an offset inside a JS expression) of the declaration of `spec` in its source. */
+  locate?(spec: Spec, path: PropertyKey[], offset?: number): SourceLocation | undefined
+  /** Report a lifecycle step of the inner fiber of `spec`. */
+  report?(type: 'apply' | 'reload' | 'unload', fiber: Fiber, spec: Spec): void
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
-export function validateSpecOptions(value: unknown): StandardSchemaV1.Issue[] {
+export function validateSpecConfig(value: unknown): StandardSchemaV1.Issue[] {
   if (!isObject(value)) return [{ message: 'spec must be an object', path: [] }]
   const issues: StandardSchemaV1.Issue[] = []
   const check = (key: string, expected: string, valid: (val: any) => boolean, required = false) => {
@@ -52,21 +53,6 @@ export function validateSpecOptions(value: unknown): StandardSchemaV1.Issue[] {
   return issues
 }
 
-export function validateSpecConfig(value: unknown): StandardSchemaV1.Issue[] {
-  const issues = validateSpecOptions(value)
-  if (!isObject(value)) return issues
-  if (value.ctx !== undefined && !Context.is(value.ctx)) {
-    issues.push({ message: 'ctx must be a Context', path: ['ctx'] })
-  }
-  if (value.getLocation !== undefined && typeof value.getLocation !== 'function') {
-    issues.push({ message: 'getLocation must be a function', path: ['getLocation'] })
-  }
-  if (value.report !== undefined && typeof value.report !== 'function') {
-    issues.push({ message: 'report must be a function', path: ['report'] })
-  }
-  return issues
-}
-
 function isThenable(value: unknown): value is PromiseLike<unknown> {
   return !!value && (typeof value === 'object' || typeof value === 'function') && typeof (value as PromiseLike<unknown>).then === 'function'
 }
@@ -77,7 +63,7 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
  */
 export class Spec {
   static readonly key: unique symbol = Symbol.for('cordis.spec')
-  static inject: Inject = ['std:fs']
+  static readonly hostKey: unique symbol = Symbol.for('cordis.spec.host')
 
   static Config: StandardSchemaV1<SpecConfig> = {
     '~standard': {
@@ -90,6 +76,9 @@ export class Spec {
     },
   }
 
+  /** The host of this spec, read from `ctx[Spec.hostKey]` on construction. */
+  public readonly host: SpecHost
+
   /** The fiber of the instantiated component. */
   public innerFiber?: Fiber
 
@@ -98,8 +87,16 @@ export class Spec {
   private _moduleKey?: [name: string, baseUrl: string | undefined]
   private _importTask?: PromiseWithResolvers<void>
   private _unloadTask?: Promise<Fiber>
+  private _locate?: (path: PropertyKey[], offset?: number) => SourceLocation | undefined
 
   constructor(public ctx: Context, public config: SpecConfig) {
+    const host = ctx[Spec.hostKey]
+    if (!host) throw new TypeError('spec host is not available on the context')
+    this.host = host
+    if (host.locate) {
+      this._locate = (path, offset) => host.locate!(this, path, offset)
+    }
+
     ctx[Spec.key] = this
 
     ctx.effect(() => () => {
@@ -127,70 +124,67 @@ export class Spec {
     return evaluate(this.ctx, expr)
   }
 
-  /** Update the declaration through the spec fiber, preserving host options. */
-  update(options: SpecOptions, noCommit = false): Promise<void> {
+  /** Update the declaration through the spec fiber. */
+  update(options: SpecConfig, noCommit = false): Promise<void> {
     if (this.ctx[Spec.key] !== this) {
       return Promise.reject(new CordisError('INACTIVE_EFFECT'))
     }
-    const next = isObject(options) ? { ...options } as SpecConfig : options
-    if (isObject(next)) {
-      const current = this.ctx.fiber.config as SpecConfig
-      if (current.ctx !== undefined) next.ctx = current.ctx
-      if (current.getLocation !== undefined) next.getLocation = current.getLocation
-      if (current.report !== undefined) next.report = current.report
-    }
-    return this.ctx.fiber.update(next, noCommit)
+    return this.ctx.fiber.update(options, noCommit)
   }
 
-  private get _host() {
-    return this.config.ctx ?? this.ctx
+  /**
+   * The frames of this declaration: the frame located by the host, if any,
+   * followed by the frames of the spec fiber.
+   */
+  private _getStack = (): string[] => {
+    const location = this._locate?.([])
+    const frames = location ? [`    at ${this.config.name} (${formatLocation(location)})`] : []
+    return [...frames, ...this.ctx.fiber.options.getStack?.() ?? []]
   }
 
   private _traceValidation(error: ValidationError) {
-    const getLocation = this.config.getLocation
-    const frames = this.ctx.fiber.options.getStack?.()
-    if (!getLocation || !frames?.length) return
+    const locate = this._locate
+    const frames = this._getStack()
+    if (!locate || !frames.length) return
     const issues = error.issues.map(({ message, path }) => ({ message, path: ValidationError.normalizePath(path) }))
-    relocate(error, formatIssues('invalid config', issues, path => getLocation(['config', ...path])), frames)
+    relocate(error, formatIssues('invalid config', issues, path => locate(['config', ...path])), frames)
   }
 
   private _traceImport(error: ModuleNotFoundError) {
-    const location = this.config.getLocation?.(['name'])
+    const location = this._locate?.(['name'])
     if (!location) return
     const [first, ...hints] = error.message.split('\n')
-    relocate(error, [`${first} (at name, ${formatLocation(location)})`, ...hints].join('\n'), this.ctx.fiber.options.getStack?.() ?? [])
+    relocate(error, [`${first} (at name, ${formatLocation(location)})`, ...hints].join('\n'), this._getStack())
   }
 
   private _report(type: 'apply' | 'reload' | 'unload', fiber: Fiber) {
-    const report = this.config.report
+    const report = this.host.report
     if (!report) return
     try {
-      const result: unknown = report(type, fiber)
-      if (isThenable(result)) Promise.resolve(result).catch(error => this._host.logger.error(error))
+      const result: unknown = report.call(this.host, type, fiber, this)
+      if (isThenable(result)) Promise.resolve(result).catch(error => this.host.ctx.logger.error(error))
     } catch (error) {
-      this._host.logger.error(error)
+      this.host.ctx.logger.error(error)
     }
   }
 
-  private _resolveDisabled(disabled: SpecOptions['disabled']) {
-    const { getStack } = this.ctx.fiber.options
+  private _resolveDisabled(disabled: SpecConfig['disabled']) {
     try {
       this._disabled = !!composeError(
-        () => interpolate(this.ctx, disabled, ['disabled'], this.config.getLocation, getStack),
-        getStack,
+        () => interpolate(this.ctx, disabled, ['disabled'], this._locate, this._getStack),
+        this._getStack,
       )
     } catch (error) {
-      this._host.logger.error(error)
+      this.host.ctx.logger.error(error)
       this._disabled = true
     }
   }
 
-  private _applyIntercept(intercept: SpecOptions['intercept']) {
-    const { getStack } = this.ctx.fiber.options
+  private _applyIntercept(intercept: SpecConfig['intercept']) {
     try {
       const value = composeError(
-        () => interpolate(this.ctx, intercept, ['intercept'], this.config.getLocation, getStack),
-        getStack,
+        () => interpolate(this.ctx, intercept, ['intercept'], this._locate, this._getStack),
+        this._getStack,
       )
       const target = this._intercept ?? Object.create(this.ctx[Context.intercept])
       Object.setPrototypeOf(target, this.ctx[Context.intercept])
@@ -198,7 +192,7 @@ export class Spec {
       this._intercept = target
       return true
     } catch (error) {
-      this._host.logger.error(error)
+      this.host.ctx.logger.error(error)
       return false
     }
   }
@@ -220,11 +214,10 @@ export class Spec {
   private _import(name: string, baseUrl: string | undefined) {
     const task = Promise.withResolvers<void>()
     this._importTask = task
-    const getStack = this.ctx.fiber.options.getStack
     ;(async () => {
       try {
         const [exports] = await Promise.all([
-          importModule(name, baseUrl, getStack),
+          importModule(name, baseUrl, this._getStack),
           this._unloadTask,
         ])
         if (this._importTask !== task || this.ctx.fiber.uid === null || this.ctx.fiber.state === FiberState.UNLOADING) return
@@ -233,7 +226,7 @@ export class Spec {
         if (this._importTask !== task || this.ctx.fiber.uid === null || this.ctx.fiber.state === FiberState.UNLOADING) return
         this._moduleKey = undefined
         if (error instanceof ModuleNotFoundError) this._traceImport(error)
-        this._host.logger.error(error)
+        this.host.ctx.logger.error(error)
       } finally {
         if (this._importTask === task) this._importTask = undefined
         task.resolve()
@@ -246,12 +239,12 @@ export class Spec {
     const specCtx = this.ctx
     const innerCtx = specCtx.extend({ [Context.intercept]: this._intercept })
     this.innerFiber = innerCtx.registry.use(component, this.config.config, {
-      getStack: specCtx.fiber.options.getStack,
+      getStack: this._getStack,
       config(config, resolve) {
         const isDeclared = Object.is(config, spec.config.config)
-        const getLocation = isDeclared ? spec.config.getLocation : undefined
+        const locate = isDeclared ? spec._locate : undefined
         try {
-          return resolve(interpolate(specCtx, config, ['config'], getLocation, specCtx.fiber.options.getStack))
+          return resolve(interpolate(specCtx, config, ['config'], locate, spec._getStack))
         } catch (error) {
           if (isDeclared && ValidationError.is(error)) spec._traceValidation(error)
           throw error
@@ -321,7 +314,7 @@ export class Spec {
     }
 
     // step 2: check module key and import if needed
-    const baseUrl = this._host.std.fs.baseUrl?.href
+    const baseUrl = this.host.ctx.get('std:fs')?.baseUrl?.href
     const sameKey = !!(
       this._moduleKey
       && (this._importTask || this.innerFiber?.uid)
@@ -342,7 +335,7 @@ export class Spec {
     this._report('reload', fiber)
     fiber.update(next.config, true).catch((error) => {
       if (!(error instanceof CordisError && error.code === 'UPDATE_SUPERSEDED')) {
-        this._host.logger.error(error)
+        this.host.ctx.logger.error(error)
       }
     })
   }
@@ -373,4 +366,12 @@ export class Spec {
   }
 }
 
-export default Spec
+export default {
+  name: 'spec',
+  inject: ['std:fs'],
+  Config: Spec.Config,
+  apply(ctx: Context, config: SpecConfig) {
+    ctx[Spec.hostKey] ??= { ctx }
+    new Spec(ctx, config)
+  },
+}
