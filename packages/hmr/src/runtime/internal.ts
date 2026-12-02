@@ -47,6 +47,8 @@ export interface ModuleWrap {
   url: string
   getNamespace(): any
   getStatus(): ModuleStatus
+  /** instantiate the graph of a linked module, or throw its instantiation error */
+  instantiate(): void
 }
 
 /** @see https://github.com/nodejs/node/blob/main/lib/internal/modules/esm/module_job.js */
@@ -56,9 +58,18 @@ export interface ModuleJob {
   module?: ModuleWrap
   importAttributes: ImportAttributes
   modulePromise: Promise<ModuleWrap>
-  /** a promise on Node 22 and 23, an array on Node 24 and later */
-  linked: ModuleJob[] | Promise<ModuleJob[]>
-  /** set by the first call to `instantiate()` */
+  /**
+   * The jobs of the dependencies:
+   * - an array if the job was linked synchronously when it was created, as
+   *   every `ModuleJobSync` is, and a `ModuleJob` on the main thread of Node
+   *   24.12, 25.2, 26 and later releases;
+   * - a promise if the job is linked asynchronously, as a `ModuleJob` is on
+   *   Node 22 and 23, and on the hooks thread;
+   * - `undefined` if the job is not linked, as a job imported only in the
+   *   source phase, e.g. through `import.source()`.
+   */
+  linked: ModuleJob[] | Promise<ModuleJob[]> | undefined
+  /** set by the first instantiation of a `ModuleJob`; never set by a `ModuleJobSync` */
   instantiated?: Promise<void>
   instantiate(): Promise<void>
   run(): Promise<{ module: ModuleWrap }>
@@ -82,11 +93,14 @@ export interface ModuleRequest {
   phase?: ModulePhase
 }
 
-/** @see https://github.com/nodejs/node/blob/main/src/module_wrap.h */
-export const enum ModulePhase {
-  Source = 1,
-  Evaluation = 2,
-}
+/**
+ * A module phase of Node, exposed by `internalBinding('module_wrap')`. The
+ * values depend on the version:
+ * - before Node 26.4: `kSourcePhase = 1`, `kEvaluationPhase = 2`;
+ * - since Node 26.4: `kSourcePhase = 1`, `kDeferPhase = 2`, `kEvaluationPhase = 3`.
+ * @see https://github.com/nodejs/node/blob/main/src/module_wrap.h
+ */
+export type ModulePhase = number
 
 export type ModuleRequestType = unknown // internal symbols
 

@@ -66,6 +66,15 @@ describe('ModuleCaches', () => {
     expect(modules.namespace(fixture('namespace-unloaded.mjs', ''))).to.be.undefined
   })
 
+  it('does not read the namespace of a module that is instantiated but not evaluated', async () => {
+    await importModule(fixture('namespace-skipped-dep.mjs', 'export const value = 1'), import.meta.url)
+    fixture('namespace-skipped-before.mjs', 'throw new Error("before")')
+    const skipped = fixture('namespace-skipped.mjs', `export { value } from './namespace-skipped-dep.mjs'`)
+    const root = fixture('namespace-skipped-root.mjs', `import './namespace-skipped-before.mjs'\nimport './namespace-skipped.mjs'`)
+    await expect(importModule(root, import.meta.url)).rejects.toThrow('before')
+    expect(modules.namespace(skipped)).to.be.undefined
+  })
+
   it('reads the exports of a CommonJS module that has finished loading only', () => {
     let early: unknown = 'unread'
     const url = fixture('exports.cjs', 'exports.value = 1\nglobalThis.__hmrReadExports()')
