@@ -87,6 +87,7 @@ export class Spec {
   private _moduleKey?: [name: string, baseUrl: string | undefined]
   private _importTask?: PromiseWithResolvers<void>
   private _unloadTask?: Promise<Fiber>
+  private _failure?: { error: unknown }
   private _locate?: (path: PropertyKey[], offset?: number) => SourceLocation | undefined
 
   constructor(public ctx: Context, public config: SpecConfig) {
@@ -103,6 +104,7 @@ export class Spec {
       if (this.ctx[Spec.key] === this) delete this.ctx[Spec.key]
       this._disabled = undefined
       this._intercept = undefined
+      this._failure = undefined
       this._stop()
       return this._unloadTask
     }, 'spec')
@@ -168,6 +170,11 @@ export class Spec {
     }
   }
 
+  private _fail(error: unknown) {
+    this.host.ctx.logger.error(error)
+    this._failure = { error }
+  }
+
   private _resolveDisabled(disabled: SpecConfig['disabled']) {
     try {
       this._disabled = !!composeError(
@@ -175,12 +182,12 @@ export class Spec {
         this._getStack,
       )
     } catch (error) {
-      this.host.ctx.logger.error(error)
-      this._disabled = true
+      this._fail(error)
+      this._disabled = undefined
     }
   }
 
-  private _applyIntercept(intercept: SpecConfig['intercept']) {
+  private _resolveIntercept(intercept: SpecConfig['intercept']) {
     try {
       const value = composeError(
         () => interpolate(this.ctx, intercept, ['intercept'], this._locate, this._getStack),
@@ -190,10 +197,9 @@ export class Spec {
       Object.setPrototypeOf(target, this.ctx[Context.intercept])
       swap(target, value)
       this._intercept = target
-      return true
     } catch (error) {
-      this.host.ctx.logger.error(error)
-      return false
+      this._fail(error)
+      this._intercept = undefined
     }
   }
 
@@ -226,7 +232,7 @@ export class Spec {
         if (this._importTask !== task || this.ctx.fiber.uid === null || this.ctx.fiber.state === FiberState.UNLOADING) return
         this._moduleKey = undefined
         if (error instanceof ModuleNotFoundError) this._traceImport(error)
-        this.host.ctx.logger.error(error)
+        this._fail(error)
       } finally {
         if (this._importTask === task) this._importTask = undefined
         task.resolve()
@@ -295,22 +301,23 @@ export class Spec {
   private _reconcile(next: SpecConfig, initial = false) {
     const legacy = this.config
     this.config = next
+    this._failure = undefined
 
     // step 1: evaluate disabled and intercept
     if (initial || !deepEqual(next.disabled, legacy.disabled) || this._disabled === undefined) {
       this._resolveDisabled(next.disabled)
     }
-    if (this._disabled) {
+    if (this._disabled !== false) {
       this._intercept = undefined
       this._stop()
       return
     }
     if (initial || !deepEqual(next.intercept, legacy.intercept) || !this._intercept) {
-      if (!this._applyIntercept(next.intercept)) {
-        this._intercept = undefined
-        this._stop()
-        return
-      }
+      this._resolveIntercept(next.intercept)
+    }
+    if (!this._intercept) {
+      this._stop()
+      return
     }
 
     // step 2: check module key and import if needed
@@ -362,6 +369,7 @@ export class Spec {
       break
     }
     await this.ctx.fiber.settle()
+    if (this._failure) throw this._failure.error
     await this.innerFiber?.settle()
   }
 }

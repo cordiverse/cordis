@@ -127,7 +127,7 @@ describe('Spec', () => {
         name: 'worker',
         intercept: { http: { proxy: { __jsExpr: 'settings.missing.value' } } },
       }, undefined, ['std:fs', 'settings'])
-      await spec.settle()
+      await expect(spec.settle()).rejects.toThrow(TypeError)
 
       expect(spec.disabled).toBe(true)
       expect(imported).toHaveLength(0)
@@ -551,7 +551,7 @@ describe('Spec', () => {
     it('clears module key on invalid export so a subsequent update can retry', async () => {
       modules.bad = { notAComponent: true }
       const { spec } = await mount(root, { name: 'bad' })
-      await spec.settle()
+      await expect(spec.settle()).rejects.toThrow(/invalid component/)
 
       expect(spec.innerFiber).toBeUndefined()
       expect(errors).toHaveLength(1)
@@ -562,6 +562,59 @@ describe('Spec', () => {
       await spec.settle()
       expect(spec.innerFiber?.state).toBe(FiberState.ACTIVE)
       expect(fixed.mock.calls).toHaveLength(1)
+    })
+  })
+
+  describe('failures through settle()', () => {
+    it('rejects while the module cannot be imported and resolves once the name is fixed', async () => {
+      const { spec } = await mount(root, { name: 'missing' })
+      await expect(spec.settle()).rejects.toThrow(/Cannot find module 'missing'/)
+
+      // the failure belongs to the current config: an update that imports the same name again fails again
+      await spec.update({ name: 'missing', config: 1 })
+      await expect(spec.settle()).rejects.toThrow(/Cannot find module 'missing'/)
+
+      modules.ok = () => {}
+      await spec.update({ name: 'ok' })
+      await spec.settle()
+      expect(spec.innerFiber?.state).toBe(FiberState.ACTIVE)
+    })
+
+    it('evaluates a failed disabled again on every update, and clears the failure when the spec is disabled', async () => {
+      modules.worker = () => {}
+      const settings: { missing?: { value: boolean } } = {}
+      root.provide('settings', settings)
+      const disabled = { __jsExpr: 'settings.missing.value' }
+      const { spec } = await mount(root, { name: 'worker', disabled }, undefined, ['std:fs', 'settings'])
+      await expect(spec.settle()).rejects.toThrow(TypeError)
+
+      await spec.update({ name: 'worker', disabled, config: 1 })
+      await expect(spec.settle()).rejects.toThrow(TypeError)
+      expect(spec.innerFiber).toBeUndefined()
+
+      // an update that leaves disabled unchanged evaluates it again
+      settings.missing = { value: false }
+      await spec.update({ name: 'worker', disabled, config: 2 })
+      await spec.settle()
+      expect(spec.innerFiber?.config).toBe(2)
+
+      await spec.update({ name: 'worker', disabled: true })
+      await spec.settle()
+      expect(spec.innerFiber).toBeUndefined()
+
+      await spec.update({ name: 'worker', disabled: false })
+      await spec.settle()
+      expect(spec.innerFiber?.state).toBe(FiberState.ACTIVE)
+    })
+
+    it('clears the failure when the spec fiber unloads', async () => {
+      const disposeDep = root.provide('dep', {})
+      const { fiber, spec } = await mount(root, { name: 'missing' }, undefined, ['std:fs', 'dep'])
+      await expect(spec.settle()).rejects.toThrow(/Cannot find module/)
+
+      await disposeDep()
+      expect(fiber.state).toBe(FiberState.PENDING)
+      await spec.settle()
     })
   })
 
@@ -680,7 +733,7 @@ describe('Spec', () => {
       }, {
         getStack: () => ['    at parent (/app/main.yml:1:3)'],
       })
-      await spec.settle()
+      await expect(spec.settle()).rejects.toThrow(/Cannot find module/)
       expect(errors).toHaveLength(1)
       expect(errors[0].args[0].message).toContain('(at name, /app/cordis.yml:2:9)')
       expect(errors[0].args[0].stack).toContain('    at ./missing (/app/cordis.yml:1:3)\n    at parent (/app/main.yml:1:3)')
@@ -699,7 +752,7 @@ describe('Spec', () => {
       }, {
         getStack: () => ['    at a (/app/cordis.yml:1:3)'],
       })
-      await exprSpec.settle()
+      await expect(exprSpec.settle()).rejects.toThrow(/missingVar/)
       expect(exprOffsets.some(([path, offset]) => path[0] === 'disabled' && typeof offset === 'number')).toBe(true)
       expect(errors).toHaveLength(1)
       expect(errors[0].args[0].stack).toContain('    at disabled (/app/cordis.yml:3:')
@@ -713,7 +766,7 @@ describe('Spec', () => {
       }, {
         getStack: () => ['    at callSite (/app/main.ts:10:5)'],
       })
-      await directSpec.settle()
+      await expect(directSpec.settle()).rejects.toThrow(/missingVar/)
       expect(errors).toHaveLength(1)
       expect(errors[0].args[0].stack).toContain('    at callSite (/app/main.ts:10:5)')
       expect(errors[0].args[0].stack).not.toContain('    at disabled (')
