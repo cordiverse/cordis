@@ -1,5 +1,5 @@
 import { Component, composeError, Context, CordisError, Fiber, FiberState, Inject, ValidationError } from 'cordis'
-import type { Fs } from '@cordisjs/fs'
+import type {} from '@cordisjs/fs'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { deepEqual, Dict } from 'cosmokit'
 import { evaluate, formatIssues, formatLocation, interpolate, isJsExpr, JsExpr, relocate, SourceLocation, swap } from './expression.ts'
@@ -217,14 +217,14 @@ export class Spec {
     this._unloadTask = next
   }
 
-  private _import(name: string, fs: Fs) {
+  private _import(name: string, baseUrl: string | undefined) {
     const task = Promise.withResolvers<void>()
     this._importTask = task
     const getStack = this.ctx.fiber.options.getStack
     ;(async () => {
       try {
         const [exports] = await Promise.all([
-          importModule(name, fs, getStack),
+          importModule(name, baseUrl, getStack),
           this._unloadTask,
         ])
         if (this._importTask !== task || this.ctx.fiber.uid === null || this.ctx.fiber.state === FiberState.UNLOADING) return
@@ -321,8 +321,7 @@ export class Spec {
     }
 
     // step 2: check module key and import if needed
-    const fs = this._host.std.fs
-    const baseUrl = fs.baseUrl?.href
+    const baseUrl = this._host.std.fs.baseUrl?.href
     const sameKey = !!(
       this._moduleKey
       && (this._importTask || this.innerFiber?.uid)
@@ -332,7 +331,7 @@ export class Spec {
     if (!sameKey) {
       this._stop()
       this._moduleKey = [next.name, baseUrl]
-      this._import(next.name, fs)
+      this._import(next.name, baseUrl)
       return
     }
     if (this._importTask) return

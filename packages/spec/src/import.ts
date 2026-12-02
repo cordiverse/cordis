@@ -1,6 +1,4 @@
 import { composeError } from 'cordis'
-import type { Fs } from '@cordisjs/fs'
-import { Dict } from 'cosmokit'
 import { createRequire } from 'node:module'
 import { normalize } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -90,84 +88,18 @@ export function unwrapExports(exports: any) {
   return exports.default ?? exports
 }
 
-type Resolve = (specifier: string) => string
-
-// Order matters: the directory ignores itself before the helper appears in it.
-const HELPER_FILES = {
-  '.gitignore': '# created by Cordis automatically\n*\n',
-  // The one-argument form of `import.meta.resolve` anchors on this file, so
-  // resolution happens in the project scope. A resolve call also survives a
-  // bundling host, which transforms modules inside its root and redirects the
-  // `import()` in them to its own resolver.
-  'resolve.mjs': 'export default (specifier) => import.meta.resolve(specifier)\n',
-}
-
-const resolvers: Dict<Promise<Resolve | undefined>> = Object.create(null)
-
-/** Nearest ancestor of the directory of `baseUrl` that owns a `package.json`, if any. */
-async function findScope(fs: Fs, baseUrl: string) {
-  let dir = new URL('.', baseUrl)
-  while (true) {
-    if (await fs.exists(new URL('package.json', dir))) return dir
-    const parent = new URL('..', dir)
-    if (parent.href === dir.href) return
-    dir = parent
-  }
-}
-
-async function write(fs: Fs, url: URL, content: string) {
-  const file = fs.file(url)
-  // The helper content is constant; skipping an identical rewrite avoids
-  // repeating the rename that another process may have blocked.
-  if (await file.text().catch(() => undefined) === content) return
-  // Another process may be writing the same file; an atomic write lets a
-  // concurrent reader observe only the complete helper.
-  await file.write(content, { atomic: true })
-}
-
-async function _createResolve(fs: Fs, scope: URL): Promise<Resolve | undefined> {
-  const dir = new URL('.cordis/', scope)
-  try {
-    await fs.mkdir(dir, { recursive: true })
-    for (const [name, content] of Object.entries(HELPER_FILES)) {
-      await write(fs, new URL(name, dir), content)
-    }
-    // the file system may serve `file:` with a storage that Node cannot import from
-    return (await import(/* @vite-ignore */ new URL('resolve.mjs', dir).href)).default
-  } catch {
-    // Read-only file systems are legitimate; the caller falls back to a native `import()`.
-  }
-}
-
 /**
- * Create a helper inside the project of `baseUrl` that resolves a bare name
- * from that project, or `undefined` if none can be created. Node imports the
- * helper as a local file, so the project is located through a `file:` URL.
+ * Import the module named by a spec. A relative name is resolved against
+ * `baseUrl`, which defaults to the working directory. A bare name is resolved
+ * from `baseUrl` through the importer, and otherwise from this package.
  */
-async function createResolve(fs: Fs, baseUrl: string | undefined) {
-  if (!baseUrl?.startsWith('file:')) return
-  const scope = await findScope(fs, baseUrl).catch(() => undefined)
-  if (!scope) return
-  const resolve = await (resolvers[scope.href] ??= _createResolve(fs, scope))
-  // A scope that cannot be prepared may succeed on a later attempt.
-  if (!resolve) delete resolvers[scope.href]
-  return resolve
-}
-
-/**
- * Import the module named by a spec. A relative name is resolved against the
- * base URL of `fs`, which a bare name also uses to locate the project.
- */
-export function importModule(name: string, fs: Fs, getStack?: () => string[]): Promise<any> {
-  const baseUrl = fs.baseUrl?.href
+export function importModule(name: string, baseUrl?: string, getStack?: () => string[]): Promise<any> {
   // On Windows, a drive-letter path is converted with `pathToFileURL`.
   if (process.platform === 'win32' && driveLetter.test(name)) {
     name = pathToFileURL(name).href
   }
   // to tell `name` apart from a module it imports
   let parent: string | undefined
-  // the helper resolves `name` only
-  let unresolved: unknown
   return composeError(async (info) => {
     // ModuleJob.run
     // onImport.tracePromise.__proto__
@@ -178,30 +110,15 @@ export function importModule(name: string, fs: Fs, getStack?: () => string[]): P
     if (current) {
       parent = anchor
       return await current(name, baseUrl, {})
-    } else if (name.startsWith('.')) {
-      parent = import.meta.url
-      return await import(/* @vite-ignore */ new URL(name, anchor).href)
     } else {
-      // An `import()` written here anchors on this file, reaching this package's
-      // own dependencies. A helper inside the base URL's project supplies that
-      // project as the anchor; the plain import applies when no project can be located.
-      const resolve = await createResolve(fs, anchor)
-      let url = name
-      if (resolve) {
-        try {
-          url = resolve(name)
-        } catch (error) {
-          unresolved = error
-          throw error
-        }
-      }
+      // An `import()` written here resolves a bare name from this file.
       parent = import.meta.url
-      return await import(/* @vite-ignore */ url)
+      return await import(/* @vite-ignore */ name.startsWith('.') ? new URL(name, anchor).href : name)
     }
   }, getStack).catch((error: unknown) => {
     const notFound = parseNotFound(error)
     if (!notFound) throw error
-    if (error !== unresolved && (!parent || toPath(notFound.parent) !== toPath(parent))) throw error
+    if (!parent || toPath(notFound.parent) !== toPath(parent)) throw error
     const result = new ModuleNotFoundError(name, [notFound.description, ...notFound.hints].join('\n'))
     const frames = getStack?.() ?? []
     // Node's frames are those of its resolver

@@ -404,7 +404,6 @@ __metadata:
   resolution: "@cordisjs/spec@workspace:packages/spec"
   dependencies:
     "@cordisjs/fs": "npm:^2.0.0-rc.1"
-    "@cordisjs/fs-node": "npm:^1.0.0-rc.0"
     "@standard-schema/spec": "npm:^1.1.0"
     cordis: "npm:^4.0.0-rc.14"
     cosmokit: "npm:^1.8.1"
