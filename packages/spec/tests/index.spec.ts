@@ -537,7 +537,7 @@ describe('Spec', () => {
       expect(spec.innerFiber?.state).toBe(FiberState.ACTIVE)
       expect(applyB.mock.calls).toHaveLength(1)
 
-      // late rejection of a must neither log nor corrupt b's module key
+      // late rejection of a must neither log nor affect b
       gateA.resolve()
       await new Promise(resolve => setTimeout(resolve, 0))
       expect(errors).toHaveLength(0)
@@ -548,7 +548,7 @@ describe('Spec', () => {
       expect(spec.innerFiber).toBe(innerB)
     })
 
-    it('clears module key on invalid export so a subsequent update can retry', async () => {
+    it('retries an invalid export on a subsequent update', async () => {
       modules.bad = { notAComponent: true }
       const { spec } = await mount(root, { name: 'bad' })
       await expect(spec.settle()).rejects.toThrow(/invalid component/)

@@ -84,7 +84,6 @@ export class Spec {
 
   private _disabled?: boolean
   private _intercept?: Dict
-  private _moduleKey?: [name: string, baseUrl: string | undefined]
   private _importTask?: PromiseWithResolvers<void>
   private _unloadTask?: Promise<Fiber>
   private _failure?: { error: unknown }
@@ -110,10 +109,10 @@ export class Spec {
     }, 'spec')
 
     ctx.on('internal/update', (next: SpecConfig) => {
-      this._reconcile(next)
+      this._update(next)
     })
 
-    this._reconcile(config, true)
+    this._update(config)
   }
 
   /** Whether the component is currently disabled (by `disabled` or a failed `intercept`). */
@@ -206,7 +205,6 @@ export class Spec {
   private _stop() {
     this._importTask?.resolve()
     this._importTask = undefined
-    this._moduleKey = undefined
     const fiber = this.innerFiber
     if (!fiber) return
     this.innerFiber = undefined
@@ -217,7 +215,8 @@ export class Spec {
     this._unloadTask = next
   }
 
-  private _import(name: string, baseUrl: string | undefined) {
+  private _import(name: string) {
+    const baseUrl = this.host.ctx.get('std:fs')?.baseUrl?.href
     const task = Promise.withResolvers<void>()
     this._importTask = task
     ;(async () => {
@@ -230,7 +229,6 @@ export class Spec {
         this._start(unwrapExports(exports))
       } catch (error) {
         if (this._importTask !== task || this.ctx.fiber.uid === null || this.ctx.fiber.state === FiberState.UNLOADING) return
-        this._moduleKey = undefined
         if (error instanceof ModuleNotFoundError) this._traceImport(error)
         this._fail(error)
       } finally {
@@ -298,13 +296,13 @@ export class Spec {
     this._report('apply', this.innerFiber)
   }
 
-  private _reconcile(next: SpecConfig, initial = false) {
-    const legacy = this.config
+  private _update(next: SpecConfig) {
+    const prev = this.config
     this.config = next
     this._failure = undefined
 
     // step 1: evaluate disabled and intercept
-    if (initial || !deepEqual(next.disabled, legacy.disabled) || this._disabled === undefined) {
+    if (!deepEqual(next.disabled, prev.disabled) || this._disabled === undefined) {
       this._resolveDisabled(next.disabled)
     }
     if (this._disabled !== false) {
@@ -312,7 +310,7 @@ export class Spec {
       this._stop()
       return
     }
-    if (initial || !deepEqual(next.intercept, legacy.intercept) || !this._intercept) {
+    if (!deepEqual(next.intercept, prev.intercept) || !this._intercept) {
       this._resolveIntercept(next.intercept)
     }
     if (!this._intercept) {
@@ -320,25 +318,17 @@ export class Spec {
       return
     }
 
-    // step 2: check module key and import if needed
-    const baseUrl = this.host.ctx.get('std:fs')?.baseUrl?.href
-    const sameKey = !!(
-      this._moduleKey
-      && (this._importTask || this.innerFiber?.uid)
-      && this._moduleKey[0] === next.name
-      && this._moduleKey[1] === baseUrl
-    )
-    if (!sameKey) {
+    // step 2: import the component
+    if (next.name !== prev.name || !(this._importTask || this.innerFiber)) {
       this._stop()
-      this._moduleKey = [next.name, baseUrl]
-      this._import(next.name, baseUrl)
+      this._import(next.name)
       return
     }
     if (this._importTask) return
 
     // step 3: update live inner fiber
     const fiber = this.innerFiber!
-    if (deepEqual(next.config, legacy.config)) return
+    if (deepEqual(next.config, prev.config)) return
     this._report('reload', fiber)
     fiber.update(next.config, true).catch((error) => {
       if (!(error instanceof CordisError && error.code === 'UPDATE_SUPERSEDED')) {
