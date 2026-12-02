@@ -216,7 +216,7 @@ export class Spec {
   }
 
   private _import(name: string) {
-    const baseUrl = this.host.ctx.get('std:fs')?.baseUrl?.href
+    const baseUrl = this.host.ctx.std.fs.baseUrl?.href
     const task = Promise.withResolvers<void>()
     this._importTask = task
     ;(async () => {

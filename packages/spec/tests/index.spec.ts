@@ -697,7 +697,7 @@ describe('Spec', () => {
         return release.promise.then(() => { cleanedUp = true })
       }
 
-      const { fiber, spec } = await mount(root, { name: 'worker' }, undefined, ['dep'])
+      const { fiber, spec } = await mount(root, { name: 'worker' }, undefined, ['std:fs', 'dep'])
       await spec.settle()
 
       // proactively disable (detaches innerFiber from specFiber disposables into _disposeTask)
