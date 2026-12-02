@@ -11,6 +11,18 @@ function toPath(url: string) {
   if (url.startsWith('file:')) return fileURLToPath(url)
 }
 
+// whether a linked job has an uninstantiated module that fails to instantiate
+function failsToInstantiate(job: ModuleJob) {
+  if (!Array.isArray(job.linked)) return false
+  if (job.module?.getStatus() !== ModuleStatus.Uninstantiated) return false
+  try {
+    job.module.instantiate()
+    return false
+  } catch {
+    return true
+  }
+}
+
 /**
  * The modules that Node has loaded, in its ESM load cache and its CJS module
  * cache. A module is identified by its URL. A CJS module imported through
@@ -44,17 +56,15 @@ export class ModuleCaches {
 
   /**
    * The namespace of the module job of `url` imported without the `type`
-   * attribute, or `undefined` if there is no such job, it has not been
-   * instantiated, or its evaluation failed.
+   * attribute, if its module is evaluating or evaluated. A module that is
+   * instantiated has a namespace but may never be evaluated, e.g. when the
+   * evaluation of a module before it in the same graph fails.
    */
   namespace(url: string): unknown {
     const module = this._loader.loadCache.get(url)?.module
-    if (!module || module.getStatus() === ModuleStatus.Errored) return
-    try {
-      return module.getNamespace()
-    } catch {
-      // a module that has not been instantiated has no namespace
-    }
+    const status = module?.getStatus()
+    if (status !== ModuleStatus.Evaluating && status !== ModuleStatus.Evaluated) return
+    return module!.getNamespace()
   }
 
   /**
@@ -70,14 +80,14 @@ export class ModuleCaches {
   /**
    * The direct dependencies of a module: the modules linked by its module
    * jobs in every type slot, and the children of its CJS module. A job that
-   * failed to link contributes no dependencies.
+   * is not linked or failed to link contributes no dependencies.
    */
   async edges(url: string) {
     const edges = new Set<string>()
     await Promise.all(getModuleJobs(this._loader.loadCache, url).map(async (job) => {
       let linked: ModuleJob[]
       try {
-        linked = Array.from(await job.linked)
+        linked = Array.from(await job.linked ?? [])
       } catch {
         return
       }
@@ -101,9 +111,32 @@ export class ModuleCaches {
    * kept. The CJS module cache is left alone: Node removes a CJS module whose
    * evaluation failed.
    *
-   * A job has failed if its module is errored, or if its `modulePromise`,
-   * `linked` or `instantiated` promise has been rejected. A promise that has
-   * settled runs its handlers before the next macrotask.
+   * A job has failed if
+   * - its module is errored,
+   * - its `modulePromise`, `linked` or `instantiated` promise has been
+   *   rejected, which runs the handlers before the next macrotask, or
+   * - its `linked` is an array and its module fails to instantiate, which is
+   *   checked only if no job in the load cache is linked asynchronously.
+   *
+   * The last condition detects a failed instantiation of a `ModuleJobSync`,
+   * which sets no `instantiated` promise. V8 returns a module whose
+   * instantiation failed to the uninstantiated status, which is also the
+   * status of a module whose instantiation has not been attempted.
+   *
+   * A job whose `linked` is an array has linked its own module, but the jobs
+   * that it links may be linked asynchronously, with a promise as `linked`:
+   * - if no job in the load cache has such a promise, every module in the
+   *   graph of the job is linked, and its instantiation has a determined
+   *   outcome;
+   * - otherwise, a module in the graph may still be linking, and its
+   *   instantiation may fail only for that reason. This is the case for
+   *   `require(esm)` in a process that has imported a module on Node 22 and 23.
+   *
+   * In the first case, the sweep instantiates every such module that is
+   * uninstantiated:
+   * - if this throws, the job has failed;
+   * - otherwise, the module stays instantiated, which its next import
+   *   accepts. Instantiation runs no user code.
    */
   async sweep() {
     interface ModuleCheck {
@@ -115,6 +148,7 @@ export class ModuleCaches {
     }
     const loadCache = this._loader.loadCache
     const checks: ModuleCheck[] = []
+    let asyncLinked = false
     for (const url of Map.prototype.keys.call(loadCache) as Iterable<string>) {
       if (isBuiltin(url)) continue
       const entry: Record<string, ModuleJob | undefined> = Map.prototype.get.call(loadCache, url)
@@ -122,6 +156,7 @@ export class ModuleCaches {
         const job = entry[type]
         if (!job) continue
         const check = { url, entry, type, job, failed: job.module?.getStatus() === ModuleStatus.Errored }
+        if (job.linked && !Array.isArray(job.linked)) asyncLinked = true
         for (const promise of [job.modulePromise, job.linked, job.instantiated]) {
           if (!promise || Array.isArray(promise)) continue
           promise.then(undefined, () => check.failed = true)
@@ -131,7 +166,8 @@ export class ModuleCaches {
     }
     await new Promise(resolve => setImmediate(resolve))
     for (const { url, entry, type, job, failed } of checks) {
-      if (!failed || entry[type] !== job) continue
+      if (entry[type] !== job) continue
+      if (!failed && (asyncLinked || !failsToInstantiate(job))) continue
       delete entry[type]
       if (!Object.values(entry).some(Boolean)) {
         Map.prototype.delete.call(loadCache, url)
