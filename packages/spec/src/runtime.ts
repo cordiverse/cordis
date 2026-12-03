@@ -2,7 +2,7 @@ import { Component, composeError, Context, CordisError, Fiber, FiberState, Valid
 import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
 import { formatIssues, formatLocation, interpolate, relocate, swap } from './expression.ts'
 import { importModule, ModuleNotFoundError, unwrapExports } from './import.ts'
-import { Spec, SpecConfig } from './index.ts'
+import { Spec, SpecConfig, SpecHost } from './index.ts'
 
 export function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -12,12 +12,10 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
   return !!value && (typeof value === 'object' || typeof value === 'function') && typeof (value as PromiseLike<unknown>).then === 'function'
 }
 
-/** Whether `fiber` is being disposed (`uid` is null) or is unloading on a dependency loss. */
 function isLeaving(fiber: Fiber) {
   return fiber.uid === null || fiber.state === FiberState.UNLOADING
 }
 
-/** Marks an inner fiber detached by `SpecRuntime._stop()`, as opposed to one disposed by its parent or by itself. */
 const kDetached: unique symbol = Symbol('cordis.spec.detached')
 
 declare module 'cordis' {
@@ -88,11 +86,6 @@ export class SpecRuntime {
     })
   }
 
-  /**
-   * Release this instance. Returns the unload of the detached inner fiber
-   * that lives on the fiber of `ctx`, which the outer fiber waits for, since
-   * the inner fiber may access services through it during its teardown.
-   */
   dispose() {
     const spec = this.spec
     if (spec['_runtime'] === this) {
@@ -104,7 +97,6 @@ export class SpecRuntime {
     return fiber.settle().then(noop, noop)
   }
 
-  /** The live inner fiber, which belongs to this instance while it is `spec._runtime`. */
   private _getFiber() {
     const fiber = this.spec['_innerFiber']
     if (fiber?.uid !== null) return fiber
@@ -125,18 +117,20 @@ export class SpecRuntime {
     relocate(error, [`${first} (at name, ${formatLocation(location)})`, ...hints].join('\n'), this.spec['_getStack']())
   }
 
-  private _report(type: 'apply' | 'reload' | 'unload', fiber: Fiber) {
+  private _callHost<A extends any[]>(method: ((this: SpecHost, ...args: A) => unknown) | undefined, ...args: A) {
     const { host } = this.spec
-    if (!host.report) return
     try {
-      const result: unknown = host.report(type, fiber, this.spec)
+      const result = method?.apply(host, args)
       if (isThenable(result)) Promise.resolve(result).catch(error => host.ctx.logger.error(error))
     } catch (error) {
       host.ctx.logger.error(error)
     }
   }
 
-  /** Write back a change made by the component, unless the spec fiber is leaving. */
+  private _report(type: 'apply' | 'reload' | 'unload', fiber: Fiber) {
+    this._callHost(this.spec.host.report, type, fiber, this.spec)
+  }
+
   private _commit(patch: Partial<SpecConfig>) {
     this.config = { ...this.config, ...patch }
     const spec = this.spec
@@ -146,9 +140,8 @@ export class SpecRuntime {
     const raw = fiber.config
     const next = isObject(raw) ? { ...raw, ...patch } : spec.config
     fiber.config = next
-    const result = fiber.options.commit?.call(fiber, next)
-    spec.host.commit?.(spec, patch)
-    return result
+    this._callHost(spec.host.commit, spec, patch)
+    return fiber.options.commit?.call(fiber, next)
   }
 
   private _pending() {
@@ -193,7 +186,6 @@ export class SpecRuntime {
     }
   }
 
-  /** Cancel the import and detach the live inner fiber. Called only while this instance is `spec._runtime`. */
   private _stop() {
     this._importTask?.resolve()
     this._importTask = undefined

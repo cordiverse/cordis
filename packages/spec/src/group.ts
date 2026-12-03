@@ -32,8 +32,8 @@ function validateGroupConfig(value: unknown): StandardSchemaV1.Issue[] {
 }
 
 /**
- * Realizes a list of declarations, each by a child spec fiber identified by its `id`.
- * The host of the children is read from the context, which must provide one.
+ * Realizes a list of declarations, each by a child spec identified by its `id`,
+ * under the spec host provided by the context.
  */
 export class Group {
   static readonly key: unique symbol = Symbol.for('cordis.group')
@@ -53,6 +53,8 @@ export class Group {
   private _children = new Map<string, Fiber>()
   /** The unloading of the spec fibers of the removed children. */
   private _dying = new Set<Promise<unknown>>()
+  /** Incremented on every reconciliation and write-back. */
+  private _revision = 0
 
   constructor(public ctx: Context, public config: SpecConfig[]) {
     if (!ctx[Spec.hostKey]) throw new TypeError('spec host is not available on the context')
@@ -73,6 +75,7 @@ export class Group {
   private _update(next: SpecConfig[]) {
     const prev = new Map(this.config.map(decl => [decl.id!, decl]))
     this.config = next
+    this._revision++
     const ids = new Set<string>()
     for (const decl of next) {
       ids.add(decl.id!)
@@ -105,6 +108,7 @@ export class Group {
         // a child that has been removed or replaced is not written back
         if (group._children.get(id) !== this) return
         group.config = group.config.map(item => item.id === id ? next : item)
+        group._revision++
         // the raw config of the group fiber, read again when it restarts,
         // keeps the form in which it was declared (see `SpecRuntime`)
         const fiber = group.ctx.fiber
@@ -114,9 +118,8 @@ export class Group {
   }
 
   /**
-   * Wait until the pending updates of the group fiber are applied, the removed
-   * children have unloaded, and every child has settled. Rejects with an
-   * `AggregateError` of the failures of the children present at that point.
+   * Wait until the group has realized its current declarations and every child has settled.
+   * Rejects with an `AggregateError` of the failures of the children.
    */
   async settle(): Promise<void> {
     while (true) {
@@ -129,19 +132,17 @@ export class Group {
         await Promise.allSettled(this._dying)
         continue
       }
-      const children = new Map(this._children)
-      const results = await Promise.allSettled([...children.values()].map(async (fiber) => {
+      const revision = this._revision
+      const children = [...this._children.values()]
+      const results = await Promise.allSettled(children.map(async (fiber) => {
         // the spec fiber constructs the `Spec` when it loads
         await fiber.settle()
         await fiber.ctx[Spec.key]!.settle()
       }))
-      // the children changed while waiting: the results of the removed ones are discarded,
-      // and those of the others are taken from the next round
-      if (fiber.inertia || this._dying.size) continue
-      if (children.size !== this._children.size) continue
-      if ([...children].some(([id, fiber]) => this._children.get(id) !== fiber)) continue
+      // the group changed while waiting
+      if (fiber.inertia || this._revision !== revision) continue
       const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : [])
-      if (errors.length) throw new AggregateError(errors, `${errors.length} of ${children.size} children failed`)
+      if (errors.length) throw new AggregateError(errors, `${errors.length} of ${children.length} specs failed`)
       return
     }
   }
