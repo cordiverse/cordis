@@ -227,6 +227,22 @@ describe('Fiber', () => {
     expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['test'])
   })
 
+  it.each(['sync', 'async'])('completes the unload when the dispose option fails (%s)', async (mode) => {
+    const root = new Context()
+    const logs = captureLogs(root)
+    const fiber = root.registry.use(() => {}, {}, {
+      dispose() {
+        if (mode === 'sync') throw new Error('dispose')
+        return Promise.reject(new Error('dispose'))
+      },
+    })
+    await fiber.settle()
+    await expect(fiber.dispose()).resolves.toBeUndefined()
+    await sleep()
+    expect(fiber.state).to.equal(FiberState.DISPOSED)
+    expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['dispose'])
+  })
+
   it('settles a pending fiber to DISPOSED on dispose', async () => {
     const root = new Context()
     const fiber = root.inject(['never-provided'], () => {})

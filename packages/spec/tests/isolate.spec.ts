@@ -1,0 +1,384 @@
+import { Mock, mock } from 'node:test'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { Context, FiberState, Service } from 'cordis'
+import Fs from '@cordisjs/fs'
+import specComponent, { Spec, SpecConfig } from '../src/index.ts'
+import { getImporter, setImporter } from '../src/import.ts'
+
+describe('Spec: isolate', () => {
+  const initialImporter = getImporter()
+  let root!: Context
+  let modules: Record<string, any>
+  let imported: { specifier: string; parentURL: string | undefined }[]
+  let specs: Spec[]
+  let dispose!: Mock<() => void>
+  let foo!: Mock<Function>
+  let values: string[]
+
+  beforeEach(async () => {
+    root = new Context()
+    modules = Object.create(null)
+    imported = []
+    specs = []
+    values = []
+    await root.use(Fs, { baseUrl: 'file:///app/' })
+    setImporter(async (specifier, parentURL) => {
+      imported.push({ specifier, parentURL })
+      if (specifier in modules) return { default: modules[specifier] }
+      throw Object.assign(new Error(`Cannot find module '${specifier}'`), { code: 'ERR_MODULE_NOT_FOUND' })
+    })
+
+    dispose = mock.fn()
+    foo = Object.assign(mock.fn((ctx: Context) => {
+      values.push((ctx as any).bar.value)
+      return dispose
+    }), { inject: ['bar'] })
+    modules.foo = foo
+    modules.bar = (ctx: Context, config: any = {}) => {
+      ctx.provide('bar', config)
+    }
+    // a component that hosts the specs of its config, as a group does
+    modules.group = (ctx: Context, config: SpecConfig[]) => {
+      for (const decl of config) ctx.plugin(specComponent, decl)
+    }
+  })
+
+  afterEach(async () => {
+    setImporter(initialImporter)
+    await root.fiber.dispose()
+  })
+
+  async function mount(config: SpecConfig) {
+    const fiber = await root.registry.use(specComponent, config)
+    const spec = fiber.ctx[Spec.key]!
+    specs.push(spec)
+    return spec
+  }
+
+  async function sleep() {
+    await new Promise(resolve => setTimeout(resolve, 0))
+    for (const spec of specs) await spec.settle()
+    await new Promise(resolve => setTimeout(resolve, 0))
+  }
+
+  function resetCalls() {
+    foo.mock.resetCalls()
+    dispose.mock.resetCalls()
+    values.length = 0
+  }
+
+  describe('injector and provider', () => {
+    let provider!: Spec
+    let injector!: Spec
+
+    beforeEach(async () => {
+      provider = await mount({ name: 'bar' })
+      injector = await mount({ name: 'foo' })
+      await sleep()
+      expect(foo.mock.calls).toHaveLength(1)
+      resetCalls()
+    })
+
+    it('adds and removes isolate on the injector', async () => {
+      // relevant
+      await injector.update({ name: 'foo', isolate: { bar: true } })
+      await sleep()
+      expect(foo.mock.calls).toHaveLength(0)
+      expect(dispose.mock.calls).toHaveLength(1)
+
+      // irrelevant
+      resetCalls()
+      await injector.update({ name: 'foo', isolate: { bar: true, qux: true } })
+      await sleep()
+      expect(foo.mock.calls).toHaveLength(0)
+      expect(dispose.mock.calls).toHaveLength(0)
+
+      // relevant
+      await injector.update({ name: 'foo', isolate: { qux: true } })
+      await sleep()
+      expect(foo.mock.calls).toHaveLength(1)
+      expect(dispose.mock.calls).toHaveLength(0)
+
+      // irrelevant
+      resetCalls()
+      await injector.update({ name: 'foo', isolate: null })
+      await sleep()
+      expect(foo.mock.calls).toHaveLength(0)
+      expect(dispose.mock.calls).toHaveLength(0)
+    })
+
+    it('adds and removes isolate on the provider', async () => {
+      // relevant: the provision moves to the local realm of the provider
+      await provider.update({ name: 'bar', isolate: { bar: true } })
+      await sleep()
+      expect(foo.mock.calls).toHaveLength(0)
+      expect(dispose.mock.calls).toHaveLength(1)
+
+      // irrelevant
+      resetCalls()
+      await provider.update({ name: 'bar', isolate: { bar: true, qux: true } })
+      await sleep()
+      expect(foo.mock.calls).toHaveLength(0)
+      expect(dispose.mock.calls).toHaveLength(0)
+
+      // relevant
+      await provider.update({ name: 'bar', isolate: { qux: true } })
+      await sleep()
+      expect(foo.mock.calls).toHaveLength(1)
+      expect(dispose.mock.calls).toHaveLength(0)
+
+      // irrelevant
+      resetCalls()
+      await provider.update({ name: 'bar', isolate: null })
+      await sleep()
+      expect(foo.mock.calls).toHaveLength(0)
+      expect(dispose.mock.calls).toHaveLength(0)
+    })
+
+    it('computes each change of isolate from the registry left by the previous one', async () => {
+      const active = new Set<string>()
+      modules.tagged = Object.assign((_ctx: Context, config: { tag: string }) => {
+        active.add(config.tag)
+        return () => active.delete(config.tag)
+      }, { inject: ['bar'] })
+      const children = [{ name: 'tagged', config: { tag: 'group' } }]
+      const group = await mount({ name: 'group', config: children })
+      await mount({ name: 'tagged', config: { tag: 'top' } })
+      await sleep()
+      expect([...active].sort()).toEqual(['group', 'top'])
+
+      // the provider and the injectors of the group move to realm `x` through two declarations,
+      // without awaiting in between
+      void provider.update({ name: 'bar', isolate: { bar: 'x' } })
+      void group.update({ name: 'group', config: children, isolate: { bar: 'x' } })
+      await sleep()
+      expect([...active]).toEqual(['group'])
+    })
+  })
+
+  describe('realms', () => {
+    it('resolves services through local and global realms', async () => {
+      await mount({
+        name: 'group',
+        isolate: { bar: 'beta' },
+        config: [{ name: 'bar', config: { value: 'beta' } }],
+      })
+      await mount({
+        name: 'group',
+        isolate: { bar: true },
+        config: [
+          { name: 'bar', config: { value: 'alpha' } },
+          // the local realm of the group
+          { name: 'foo' },
+          // the global realm `beta`
+          { name: 'foo', isolate: { bar: 'beta' } },
+          // a local realm of its own, without a provider
+          { name: 'foo', isolate: { bar: true } },
+        ],
+      })
+      await sleep()
+      expect(foo.mock.calls).toHaveLength(2)
+      expect(values.sort()).toEqual(['alpha', 'beta'])
+    })
+
+    it('keeps the injectors of nested realms when an outer realm changes', async () => {
+      const outer = await mount({
+        name: 'group',
+        config: [{
+          name: 'group',
+          isolate: { bar: 'custom' },
+          config: [
+            { name: 'bar', config: { value: 'custom' } },
+            { name: 'foo' },
+          ],
+        }],
+      })
+      await mount({ name: 'foo', isolate: { bar: 'custom' } })
+      await sleep()
+      expect(values).toEqual(['custom', 'custom'])
+
+      resetCalls()
+      await outer.update({ name: 'group', config: outer.config.config, isolate: { bar: 'custom' } })
+      await sleep()
+      expect(foo.mock.calls).toHaveLength(0)
+      expect(dispose.mock.calls).toHaveLength(0)
+
+      await outer.update({ name: 'group', config: outer.config.config, isolate: {} })
+      await sleep()
+      expect(foo.mock.calls).toHaveLength(0)
+      expect(dispose.mock.calls).toHaveLength(0)
+    })
+
+    it('moves the injectors within a boundary to another provider', async () => {
+      await mount({ name: 'bar', isolate: { bar: 'alpha' }, config: { value: 'alpha' } })
+      await mount({ name: 'bar', isolate: { bar: 'beta' }, config: { value: 'beta' } })
+      const config = [{ name: 'foo' }]
+      const group = await mount({ name: 'group', isolate: { bar: 'alpha' }, config })
+      await sleep()
+      expect(values).toEqual(['alpha'])
+
+      resetCalls()
+      await group.update({ name: 'group', isolate: { bar: 'beta' }, config })
+      await sleep()
+      expect(foo.mock.calls).toHaveLength(1)
+      expect(dispose.mock.calls).toHaveLength(1)
+      expect(values).toEqual(['beta'])
+    })
+
+    it('moves the provider within a boundary to other injectors', async () => {
+      await mount({ name: 'foo', isolate: { bar: 'alpha' } })
+      await mount({ name: 'foo', isolate: { bar: 'beta' } })
+      const config = [{ name: 'bar', config: { value: 'inner' } }]
+      const group = await mount({ name: 'group', isolate: { bar: 'alpha' }, config })
+      await sleep()
+      expect(foo.mock.calls).toHaveLength(1)
+
+      resetCalls()
+      await group.update({ name: 'group', isolate: { bar: 'beta' }, config })
+      await sleep()
+      expect(foo.mock.calls).toHaveLength(1)
+      expect(dispose.mock.calls).toHaveLength(1)
+    })
+  })
+
+  describe('provider migration', () => {
+    it('keeps the provided instance and retains it until its consumers finish cleanup', async () => {
+      const gate = Promise.withResolvers<void>()
+      const timeline: string[] = []
+      const provided: any[] = []
+      modules.provider = (ctx: Context, config: any) => {
+        const value = { tag: config.tag }
+        provided.push(value)
+        ctx.provide('svc', value)
+        return () => { timeline.push(`closed: ${config.tag}`) }
+      }
+      const seen: any[] = []
+      modules.consumer = Object.assign((ctx: Context) => {
+        seen.push((ctx as any).svc)
+        return async () => {
+          await gate.promise
+          timeline.push(`read: ${(ctx as any).svc.tag}`)
+        }
+      }, { inject: ['svc'] })
+
+      const provider = await mount({ name: 'provider', config: { tag: 't' } })
+      await sleep()
+      await provider.update({ name: 'provider', config: { tag: 't' }, isolate: { svc: 'B' } })
+      await mount({ name: 'consumer', isolate: { svc: 'B' } })
+      await sleep()
+      // the provider is not restarted, and the consumer in realm `B` sees the same instance
+      expect(provided).toHaveLength(1)
+      expect(seen).toHaveLength(1)
+      expect(seen[0]).toBe(provided[0])
+
+      const task = provider.update({ name: 'provider', config: { tag: 't' }, isolate: { svc: 'B' }, disabled: true })
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(timeline).toEqual([])
+      gate.resolve()
+      await task
+      await sleep()
+      expect(timeline).toEqual(['read: t', 'closed: t'])
+    })
+
+    it('reports the service of each side when a provider moves to another realm', async () => {
+      modules.provider = (ctx: Context) => {
+        ctx.provide('svc', { tag: 'p' })
+      }
+      const provider = await mount({ name: 'provider' })
+      await sleep()
+
+      const outside: unknown[] = []
+      const inside: unknown[] = []
+      root.on('internal/service', (name, value) => {
+        if (name === 'svc') outside.push(value?.tag)
+      })
+      // the symbol of a global realm is shared with the loader
+      root.isolate('svc', Symbol.for('cordis.isolate.svc@A')).on('internal/service', (name, value) => {
+        if (name === 'svc') inside.push(value?.tag)
+      })
+      await provider.update({ name: 'provider', isolate: { svc: 'A' } })
+      expect(root.get('svc')).toBeUndefined()
+      expect(outside).toEqual([undefined])
+      expect(inside).toEqual(['p'])
+    })
+  })
+
+  describe('boundary', () => {
+    it('keeps the spec fiber and the host std:fs outside the isolation of std:fs', async () => {
+      let read: unknown
+      modules['./worker'] = (ctx: Context) => {
+        try {
+          read = ctx.std.fs
+        } catch (error) {
+          read = error
+        }
+      }
+      const fiber = await root.registry.use(specComponent, { name: './worker', isolate: { 'std:fs': true } })
+      const spec = fiber.ctx[Spec.key]!
+      await spec.settle()
+
+      expect(fiber.state).toBe(FiberState.ACTIVE)
+      expect(imported).toEqual([{ specifier: './worker', parentURL: 'file:///app/' }])
+      // the component cannot reach the std:fs of the spec fiber across the boundary
+      expect(read).toBeInstanceOf(Error)
+    })
+
+    it('evaluates inject values within the isolation boundary', async () => {
+      const seen: unknown[] = []
+      modules.worker = (ctx: Context) => {
+        seen.push((ctx as any).dep.read())
+      }
+      root.provide('env', { ns: 'n1' })
+      await root.use(class Dep extends Service {
+        constructor(ctx: Context) {
+          super(ctx, 'dep')
+        }
+
+        read() {
+          return this[Service.resolveIntercept]()
+        }
+      })
+
+      const specs: Spec[] = []
+      await root.inject(['env'], (ctx) => {
+        ctx[Spec.hostKey] = { ctx: root }
+        for (const isolate of [undefined, { env: true as const }]) {
+          const fiber = ctx.registry.use(specComponent, {
+            name: 'worker',
+            inject: { dep: { ns: { __jsExpr: 'env.ns' } } },
+            isolate,
+          })
+          fiber.then(() => specs.push(fiber.ctx[Spec.key]!))
+        }
+      })
+      await sleep()
+
+      // an unisolated service of the parent is reachable; an isolated one is not
+      await specs[0].settle()
+      expect(seen).toEqual([{ ns: 'n1' }])
+      await expect(specs[1].settle()).rejects.toThrow(/env/)
+    })
+
+    it('reloads the outer fiber with the implementation selected by a change of isolate', async () => {
+      modules.provider = (ctx: Context, config: any) => {
+        ctx.provide('bar', config)
+      }
+      await mount({ name: 'provider', isolate: { bar: 'alpha' }, config: { value: 'alpha', off: false } })
+      await mount({ name: 'provider', isolate: { bar: 'beta' }, config: { value: 'beta', off: true } })
+      const worker = mock.fn()
+      modules.worker = worker
+      const decl = { name: 'worker', disabled: { __jsExpr: 'bar.off' }, inject: ['bar'] }
+      const spec = await mount({ ...decl, isolate: { bar: 'alpha' } })
+      await sleep()
+      expect(worker.mock.calls).toHaveLength(1)
+
+      await spec.update({ ...decl, isolate: { bar: 'beta' } })
+      await sleep()
+      expect(worker.mock.calls).toHaveLength(1)
+
+      await spec.update({ ...decl, isolate: { bar: 'alpha' } })
+      await sleep()
+      expect(worker.mock.calls).toHaveLength(2)
+    })
+  })
+})

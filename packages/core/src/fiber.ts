@@ -164,7 +164,7 @@ export class Fiber {
     public config: any,
     public inject: Dict<any>,
     public runtime: Component.Runtime | null,
-    private readonly options: Fiber.Options = {},
+    public readonly options: Fiber.Options = {},
   ) {
     const getStack = options.getStack ?? (() => [])
     const collect = (dispose: Disposable) => {
@@ -218,13 +218,13 @@ export class Fiber {
             update.reject(new CordisError('UPDATE_SUPERSEDED'))
           }
           this.context.emit('internal/plugin', this)
-          this.options.dispose?.call(this)
           const runtime = this.runtime!
           this._remove!()
           if (!runtime.fibers.length) {
             this.ctx.registry['_unregister'](runtime)
           }
           this._setEpoch(INACTIVE)
+          this._callback(this.options.dispose)
           // `_reload`, `_updateActive` and `_unload` log their own work errors
           // instead of rejecting `inertia`.
           while (this.inertia) {
@@ -313,13 +313,18 @@ export class Fiber {
    */
   private _applyUpdate(update: Update) {
     this.config = update.config
+    this._callback(update.commit, update.config)
+    update.resolve()
+  }
+
+  /** Call a callback of the options whose failure is only logged. */
+  private _callback<A extends any[]>(callback: ((this: Fiber, ...args: A) => void) | undefined, ...args: A) {
     try {
-      const result: unknown = update.commit?.call(this, update.config)
+      const result: unknown = callback?.apply(this, args)
       if (isObject(result)) Promise.resolve(result).catch((error) => this.ctx.logger.error(error))
     } catch (error) {
       this.ctx.logger.error(error)
     }
-    update.resolve()
   }
 
   private _execute<T>(runner: EffectRunner<T>) {
