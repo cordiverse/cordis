@@ -1,9 +1,9 @@
-import { Component, composeError, Context, CordisError, Fiber, FiberState, ValidationError } from 'cordis'
+import { composeError, Context, CordisError, Fiber, Inject } from 'cordis'
 import type {} from '@cordisjs/fs'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
-import { deepEqual, Dict } from 'cosmokit'
-import { evaluate, formatIssues, formatLocation, interpolate, isJsExpr, JsExpr, relocate, SourceLocation, swap } from './expression.ts'
-import { importModule, ModuleNotFoundError, unwrapExports } from './import.ts'
+import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
+import { formatLocation, interpolate, isJsExpr, isRawValue, JsExpr, SourceLocation, swap } from './expression.ts'
+import { isObject, SpecRuntime } from './runtime.ts'
 
 export * from './expression.ts'
 
@@ -14,12 +14,14 @@ declare module 'cordis' {
   }
 }
 
-/** The declaration of a component. */
 export interface SpecConfig {
+  id?: string
   name: string
   config?: any
   disabled?: boolean | JsExpr | null
   intercept?: Dict | null
+  inject?: Inject | JsExpr | null
+  isolate?: Dict<true | string> | null
 }
 
 /** The capabilities that a container provides to the specs within its context through `ctx[Spec.hostKey]`. */
@@ -32,8 +34,8 @@ export interface SpecHost {
   report?(type: 'apply' | 'reload' | 'unload', fiber: Fiber, spec: Spec): void
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return isObject(value) && !isJsExpr(value) && !isRawValue(value)
 }
 
 export function validateSpecConfig(value: unknown): StandardSchemaV1.Issue[] {
@@ -47,19 +49,58 @@ export function validateSpecConfig(value: unknown): StandardSchemaV1.Issue[] {
       issues.push({ message: `${key} must be ${expected}`, path: [key] })
     }
   }
+  check('id', 'a non-empty string', val => typeof val === 'string' && !!val)
   check('name', 'a string', val => typeof val === 'string', true)
   check('disabled', 'a boolean', val => typeof val === 'boolean' || isJsExpr(val))
   check('intercept', 'an object', isObject)
+  check('inject', 'an array or an object', val => Array.isArray(val) || isObject(val))
+  if (Array.isArray(value.inject)) {
+    // indexed, so that the holes of a sparse array are reported
+    for (let index = 0; index < value.inject.length; index++) {
+      if (typeof value.inject[index] === 'string') continue
+      issues.push({ message: `inject.${index} must be a string`, path: ['inject', index] })
+    }
+  }
+  check('isolate', 'an object', isPlainObject)
+  if (isPlainObject(value.isolate)) {
+    for (const [name, label] of Object.entries(value.isolate)) {
+      if (label === true || typeof label === 'string') continue
+      issues.push({ message: `isolate.${name} must be true or a string`, path: ['isolate', name] })
+    }
+  }
   return issues
 }
 
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return !!value && (typeof value === 'object' || typeof value === 'function') && typeof (value as PromiseLike<unknown>).then === 'function'
+function hasSameKeys(a: Dict, b: Dict) {
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key))
+}
+
+function quote(value: string) {
+  return /^\w*$/.test(value) ? value : JSON.stringify(value)
+}
+
+/** The symbol of a service in a global realm, shared by every declaration with the same label. */
+function accessGlobal(key: string, label: string) {
+  return Symbol.for(`cordis.isolate.${quote(key)}@${quote(label)}`)
+}
+
+/**
+ * Whether `table` resolves `name` through `boundary`, that is, `boundary` is
+ * in the prototype chain of `table` and no table between them maps `name`.
+ */
+function within(table: Dict<symbol> | null, boundary: Dict<symbol>, name: string) {
+  while (table) {
+    if (table === boundary) return true
+    if (Object.hasOwn(table, name)) return false
+    table = Object.getPrototypeOf(table)
+  }
+  return false
 }
 
 /**
  * Realizes the declaration of a component within the lifecycle of its spec fiber,
- * and exposes `update()` and `settle()` for reconciling and awaiting the inner fiber.
+ * and exposes `update()` and `settle()` for reconciling and awaiting it.
  */
 export class Spec {
   static readonly key: unique symbol = Symbol.for('cordis.spec')
@@ -79,50 +120,59 @@ export class Spec {
   /** The host of this spec, read from `ctx[Spec.hostKey]` on construction. */
   public readonly host: SpecHost
 
-  /** The fiber of the instantiated component. */
-  public innerFiber?: Fiber
-
-  private _disabled?: boolean
-  private _intercept?: Dict
-  private _importTask?: PromiseWithResolvers<void>
-  private _unloadTask?: Promise<Fiber>
+  /**
+   * The context of this declaration, which is the isolation boundary: it owns
+   * the isolate map of the declaration, and its `fiber` is the spec fiber.
+   */
+  public ctx: Context
+  private _baseUrl?: string
+  /** The local realm: the symbol of each service isolated with `true`. */
+  private _realm: Dict<symbol> = Object.create(null)
+  /** The resolved `inject`. */
+  private _inject?: Dict
+  /**
+   * The current `SpecRuntime`, which is constructed
+   * - by the `apply` of the outer fiber, if there is one, and is absent until then;
+   * - otherwise, on `ctx` by `_start()`.
+   */
+  private _runtime?: SpecRuntime
+  /** The fiber that declares the services of `inject`, present whenever `_inject` is non-empty. */
+  private _outerFiber?: Fiber
+  /**
+   * The inner fiber of this declaration:
+   * - while its `uid` is non-null, it is live and belongs to `_runtime`;
+   * - otherwise, it is unloading, and is cleared once it settles.
+   */
+  private _innerFiber?: Fiber
   private _failure?: { error: unknown }
   private _locate?: (path: PropertyKey[], offset?: number) => SourceLocation | undefined
 
-  constructor(public ctx: Context, public config: SpecConfig) {
+  constructor(ctx: Context, public config: SpecConfig) {
     const host = ctx[Spec.hostKey]
     if (!host) throw new TypeError('spec host is not available on the context')
     this.host = host
+    this._baseUrl = host.ctx.std.fs.baseUrl?.href
     if (host.locate) {
       this._locate = (path, offset) => host.locate!(this, path, offset)
     }
 
+    // on the context of the spec fiber, so that `fiber.ctx[Spec.key]` reads it
     ctx[Spec.key] = this
+    this.ctx = ctx.extend({ [Context.isolate]: Object.create(ctx[Context.isolate]) })
 
     ctx.effect(() => () => {
-      if (this.ctx[Spec.key] === this) delete this.ctx[Spec.key]
-      this._disabled = undefined
-      this._intercept = undefined
+      if (ctx[Spec.key] === this) delete ctx[Spec.key]
       this._failure = undefined
       this._stop()
-      return this._unloadTask
+      return this._innerFiber?.settle().then(noop, noop)
     }, 'spec')
 
     ctx.on('internal/update', (next: SpecConfig) => {
       this._update(next)
     })
 
+    this._updateIsolate()
     this._update(config)
-  }
-
-  /** Whether the component is currently disabled (by `disabled` or a failed `intercept`). */
-  get disabled() {
-    return this._disabled !== false || !this._intercept
-  }
-
-  /** Evaluate an expression in the evaluation context of this spec. */
-  evaluate(expr: string) {
-    return evaluate(this.ctx, expr)
   }
 
   /** Update the declaration through the spec fiber. */
@@ -139,161 +189,9 @@ export class Spec {
    */
   private _getStack = (): string[] => {
     const location = this._locate?.([])
-    const frames = location ? [`    at ${this.config.name} (${formatLocation(location)})`] : []
+    const label = this.config.id ?? this.config.name
+    const frames = location ? [`    at ${label} (${formatLocation(location)})`] : []
     return [...frames, ...this.ctx.fiber.options.getStack?.() ?? []]
-  }
-
-  private _traceValidation(error: ValidationError) {
-    const locate = this._locate
-    const frames = this._getStack()
-    if (!locate || !frames.length) return
-    const issues = error.issues.map(({ message, path }) => ({ message, path: ValidationError.normalizePath(path) }))
-    relocate(error, formatIssues('invalid config', issues, path => locate(['config', ...path])), frames)
-  }
-
-  private _traceImport(error: ModuleNotFoundError) {
-    const location = this._locate?.(['name'])
-    if (!location) return
-    const [first, ...hints] = error.message.split('\n')
-    relocate(error, [`${first} (at name, ${formatLocation(location)})`, ...hints].join('\n'), this._getStack())
-  }
-
-  private _report(type: 'apply' | 'reload' | 'unload', fiber: Fiber) {
-    const report = this.host.report
-    if (!report) return
-    try {
-      const result: unknown = report.call(this.host, type, fiber, this)
-      if (isThenable(result)) Promise.resolve(result).catch(error => this.host.ctx.logger.error(error))
-    } catch (error) {
-      this.host.ctx.logger.error(error)
-    }
-  }
-
-  private _fail(error: unknown) {
-    this.host.ctx.logger.error(error)
-    this._failure = { error }
-  }
-
-  private _resolveDisabled(disabled: SpecConfig['disabled']) {
-    try {
-      this._disabled = !!composeError(
-        () => interpolate(this.ctx, disabled, ['disabled'], this._locate, this._getStack),
-        this._getStack,
-      )
-    } catch (error) {
-      this._fail(error)
-      this._disabled = undefined
-    }
-  }
-
-  private _resolveIntercept(intercept: SpecConfig['intercept']) {
-    try {
-      const value = composeError(
-        () => interpolate(this.ctx, intercept, ['intercept'], this._locate, this._getStack),
-        this._getStack,
-      )
-      const target = this._intercept ?? Object.create(this.ctx[Context.intercept])
-      Object.setPrototypeOf(target, this.ctx[Context.intercept])
-      swap(target, value)
-      this._intercept = target
-    } catch (error) {
-      this._fail(error)
-      this._intercept = undefined
-    }
-  }
-
-  private _stop() {
-    this._importTask?.resolve()
-    this._importTask = undefined
-    const fiber = this.innerFiber
-    if (!fiber) return
-    this.innerFiber = undefined
-    fiber.dispose()
-    const next = fiber.settle().finally(() => {
-      if (this._unloadTask === next) this._unloadTask = undefined
-    })
-    this._unloadTask = next
-  }
-
-  private _import(name: string) {
-    const baseUrl = this.host.ctx.std.fs.baseUrl?.href
-    const task = Promise.withResolvers<void>()
-    this._importTask = task
-    ;(async () => {
-      try {
-        const [exports] = await Promise.all([
-          importModule(name, baseUrl, this._getStack),
-          this._unloadTask,
-        ])
-        if (this._importTask !== task || this.ctx.fiber.uid === null || this.ctx.fiber.state === FiberState.UNLOADING) return
-        this._start(unwrapExports(exports))
-      } catch (error) {
-        if (this._importTask !== task || this.ctx.fiber.uid === null || this.ctx.fiber.state === FiberState.UNLOADING) return
-        if (error instanceof ModuleNotFoundError) this._traceImport(error)
-        this._fail(error)
-      } finally {
-        if (this._importTask === task) this._importTask = undefined
-        task.resolve()
-      }
-    })()
-  }
-
-  private _start(component: Component) {
-    const spec = this
-    const specCtx = this.ctx
-    const innerCtx = specCtx.extend({ [Context.intercept]: this._intercept })
-    this.innerFiber = innerCtx.registry.use(component, this.config.config, {
-      getStack: this._getStack,
-      config(config, resolve) {
-        const isDeclared = Object.is(config, spec.config.config)
-        const locate = isDeclared ? spec._locate : undefined
-        try {
-          return resolve(interpolate(specCtx, config, ['config'], locate, spec._getStack))
-        } catch (error) {
-          if (isDeclared && ValidationError.is(error)) spec._traceValidation(error)
-          throw error
-        }
-      },
-      commit(config) {
-        if (
-          spec.innerFiber !== this
-          || spec.ctx.fiber.uid === null
-          || spec.ctx.fiber.state === FiberState.UNLOADING
-        ) return
-        const unparse = this.runtime?.Config?.['simplify']
-        const simplified = unparse ? unparse(config) : config
-        spec.config = { ...spec.config, config: simplified }
-        const raw = spec.ctx.fiber.config
-        const next = isObject(raw) ? { ...raw, config: simplified } : spec.config
-        spec.ctx.fiber.config = next
-        return spec.ctx.fiber.options.commit?.call(spec.ctx.fiber, next)
-      },
-      dispose() {
-        spec._report('unload', this)
-
-        // case 1: the fiber is detached by `_stop()`, e.g. when the spec is disabled
-        if (spec.innerFiber !== this) return
-
-        // the fiber is no longer a disposable of the spec fiber, so record its unload
-        spec._stop()
-
-        // case 2: the spec fiber is disposed during a load or an update
-        if (spec.ctx.fiber.uid === null) return
-
-        // case 3: the spec fiber is unloading, e.g. on a dependency loss
-        if (spec.ctx.fiber.state === FiberState.UNLOADING) return
-
-        // otherwise, the component disposes itself: disable the declaration
-        spec._disabled = true
-        spec._intercept = undefined
-        spec.config = { ...spec.config, disabled: true }
-        const raw = spec.ctx.fiber.config
-        const next = isObject(raw) ? { ...raw, disabled: true } : spec.config
-        spec.ctx.fiber.config = next
-        return spec.ctx.fiber.options.commit?.call(spec.ctx.fiber, next)
-      },
-    }).ctx.fiber
-    this._report('apply', this.innerFiber)
   }
 
   private _update(next: SpecConfig) {
@@ -301,40 +199,148 @@ export class Spec {
     this.config = next
     this._failure = undefined
 
-    // step 1: evaluate disabled and intercept
-    if (!deepEqual(next.disabled, prev.disabled) || this._disabled === undefined) {
-      this._resolveDisabled(next.disabled)
-    }
-    if (this._disabled !== false) {
-      this._intercept = undefined
+    // step 1: isolate, before anything that evaluates or creates a fiber;
+    // the constructor applies the initial isolation
+    if (!deepEqual(next.isolate, prev.isolate)) this._updateIsolate()
+
+    // step 2: a literal `disabled: true` needs no service
+    if (next.disabled === true) {
       this._stop()
-      return
-    }
-    if (!deepEqual(next.intercept, prev.intercept) || !this._intercept) {
-      this._resolveIntercept(next.intercept)
-    }
-    if (!this._intercept) {
-      this._stop()
+      this._inject = undefined
       return
     }
 
-    // step 2: import the component
-    if (next.name !== prev.name || !(this._importTask || this.innerFiber)) {
-      this._stop()
-      this._import(next.name)
-      return
-    }
-    if (this._importTask) return
-
-    // step 3: update live inner fiber
-    const fiber = this.innerFiber!
-    if (deepEqual(next.config, prev.config)) return
-    this._report('reload', fiber)
-    fiber.update(next.config, true).catch((error) => {
-      if (!(error instanceof CordisError && error.code === 'UPDATE_SUPERSEDED')) {
-        this.host.ctx.logger.error(error)
+    // step 3: inject, rebuilt when the set of names changes
+    if (!this._inject || !deepEqual(next.inject, prev.inject)) {
+      if (!this._resolveInject(next.inject)) {
+        this._stop()
+        if (this._inject) this._start()
+        return
       }
-    })
+      // the outer fiber reads the values of `inject` on each resolution
+      if (this._outerFiber) this._outerFiber.inject = this._inject!
+    }
+
+    // step 4: the rest of the declaration; without a `SpecRuntime`,
+    // the one that the outer fiber constructs later reads `this.config`
+    this._runtime?.update(next)
+  }
+
+  /** Evaluate `inject` into `_inject`, and return whether the set of names is unchanged. */
+  private _resolveInject(inject: SpecConfig['inject']) {
+    const prev = this._inject
+    try {
+      const value = composeError(
+        () => interpolate(this.ctx, inject, ['inject'], this._locate, this._getStack),
+        this._getStack,
+      )
+      if (!isNullable(value) && typeof value !== 'object') {
+        throw new TypeError('inject must evaluate to an array or an object')
+      }
+      this._inject = Inject.resolve(value)
+    } catch (error) {
+      this.host.ctx.logger.error(error)
+      this._failure = { error }
+      this._inject = undefined
+    }
+    return !!prev && !!this._inject && hasSameKeys(prev, this._inject)
+  }
+
+  private _start() {
+    if (!Object.keys(this._inject!).length) {
+      new SpecRuntime(this.ctx)
+      return
+    }
+    this._outerFiber = this.ctx.registry.use({
+      name: 'spec:inner',
+      inject: this._inject,
+      apply: (ctx: Context) => {
+        const runtime = new SpecRuntime(ctx)
+        return () => runtime.dispose()
+      },
+    }, undefined, { getStack: this._getStack }).ctx.fiber
+  }
+
+  private _stop() {
+    // the inner fiber is detached before the outer fiber waits for it
+    this._runtime?.dispose()
+    const fiber = this._outerFiber
+    this._outerFiber = undefined
+    fiber?.dispose()
+  }
+
+  /**
+   * Apply `isolate` to the isolation boundary: swap its isolate map, transfer
+   * the impls that go with the boundary, and notify the affected fibers.
+   * The change is completed synchronously, so that a later change of the
+   * isolation computes its diff from a consistent registry.
+   */
+  private _updateIsolate() {
+    const ctx = this.ctx
+    const parent = this.ctx.fiber.ctx
+
+    // step 1: generate new isolate map
+    const newMap: Dict<symbol> = Object.create(parent[Context.isolate])
+    for (const [name, label] of Object.entries(this.config.isolate ?? {})) {
+      newMap[name] = label === true
+        ? this._realm[name] ??= Symbol(`${name}#${this.config.id ?? this.config.name}`)
+        : accessGlobal(name, label)
+    }
+
+    // step 2: generate service diff
+    // `inside`: whether the provider resolves the name through the boundary
+    const diff: Dict<[symbol, symbol, boolean]> = Object.create(null)
+    const oldMap = ctx[Context.isolate]
+    // `for...in` includes the names inherited from the old and new parents
+    const names = new Set<string>()
+    for (const name in oldMap) names.add(name)
+    for (const name in newMap) names.add(name)
+    for (const name of names) {
+      if (newMap[name] === oldMap[name]) continue
+      for (const symbol of [oldMap[name], newMap[name]]) {
+        const impl = symbol && ctx.reflect.store[symbol]
+        if (!impl) continue
+        if (!impl.ctx.fiber) {
+          this.host.ctx.logger.warn(new Error(`expected service ${name} to be implemented`))
+          continue
+        }
+        // the provision context, which may isolate the name apart from its fiber
+        const inside = within(impl.ctx[Context.isolate], oldMap, name)
+        diff[name] = [oldMap[name], newMap[name], inside]
+        if (!inside) break
+      }
+    }
+
+    // step 3: set prototype for transferred context
+    Object.setPrototypeOf(ctx[Context.isolate], parent[Context.isolate])
+    swap(ctx[Context.isolate], newMap)
+
+    // step 4: replace service impl
+    for (const [symbol1, symbol2, inside] of Object.values(diff)) {
+      const impl = ctx.reflect.store[symbol1]
+      if (inside && impl && !ctx.reflect.store[symbol2]) {
+        ctx.reflect.store[symbol2] = impl
+        delete ctx.reflect.store[symbol1]
+        impl.isolate = symbol2
+      }
+    }
+
+    // step 5: reflect notify
+    // The fibers on each side of the transfer are notified from a context that
+    // resolves the names to that side, which reports the service of that side.
+    // The isolate map is swapped in place, so `oldMap` is still the boundary;
+    // a context is affected if it lies on the other side of it.
+    for (const side of [0, 1] as const) {
+      let notifier = ctx
+      for (const [name, symbols] of Object.entries(diff)) {
+        if (symbols[side]) notifier = notifier.isolate(name, symbols[side])
+      }
+      notifier.reflect.notify(Object.keys(diff), (ctx, name) => {
+        const [, , inside] = diff[name]
+        const symbol = diff[name][side]
+        return !!symbol && ctx[Context.isolate][name] === symbol && within(ctx[Context.isolate], oldMap, name) !== inside
+      })
+    }
   }
 
   /** Wait until all pending work of this spec and its inner fiber have settled. */
@@ -344,23 +350,27 @@ export class Spec {
         await this.ctx.fiber.inertia
         continue
       }
-      if (this._importTask) {
-        await this._importTask.promise
+      if (this._outerFiber?.inertia) {
+        await this._outerFiber.inertia
         continue
       }
-      if (this._unloadTask) {
-        await this._unloadTask
+      if (this._innerFiber?.uid === null) {
+        await this._innerFiber.settle().catch(noop)
         continue
       }
-      if (this.innerFiber?.inertia) {
-        await this.innerFiber.inertia
+      const task = this._runtime?.['_pending']()
+      if (task) {
+        await task
         continue
       }
       break
     }
     await this.ctx.fiber.settle()
     if (this._failure) throw this._failure.error
-    await this.innerFiber?.settle()
+    await this._outerFiber?.settle()
+    const failure = this._runtime?.['_failure']
+    if (failure) throw failure.error
+    await this._innerFiber?.settle()
   }
 }
 
