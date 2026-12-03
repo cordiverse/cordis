@@ -32,6 +32,12 @@ export interface SpecHost {
   locate?(spec: Spec, path: PropertyKey[], offset?: number): SourceLocation | undefined
   /** Report a lifecycle step of the inner fiber of `spec`. */
   report?(type: 'apply' | 'reload' | 'unload', fiber: Fiber, spec: Spec): void
+  /**
+   * Persist a change written back by the component of `spec`:
+   * - `{ config }` for a self-update;
+   * - `{ disabled: true }` for a self-disposal.
+   */
+  commit?(spec: Spec, patch: Partial<SpecConfig>): void
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

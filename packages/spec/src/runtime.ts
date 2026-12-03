@@ -146,7 +146,9 @@ export class SpecRuntime {
     const raw = fiber.config
     const next = isObject(raw) ? { ...raw, ...patch } : spec.config
     fiber.config = next
-    return fiber.options.commit?.call(fiber, next)
+    const result = fiber.options.commit?.call(fiber, next)
+    spec.host.commit?.(spec, patch)
+    return result
   }
 
   private _pending() {
