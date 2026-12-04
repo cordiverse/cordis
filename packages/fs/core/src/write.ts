@@ -99,18 +99,31 @@ async function lstat(url: URL, provider: FsProvider): Promise<Stats | undefined>
 }
 
 /**
- * The file that a write to `url` gives content to, with its metadata if it
- * exists. With `realpath()`, the provider resolves the links, also a dangling
- * one in the last component; without it, `url` is the file. The file has to
- * be a location of the same mount. Unless the mount is the only one and at
- * the empty prefix, a link in a parent directory may lead out of it, so that
- * the whole location is resolved; otherwise, only the last component is.
+ * Find the file that a write to `url` gives content to, with its metadata if
+ * it exists.
+ *
+ * - A location whose path ends with `/` names a directory, which is returned
+ *   without metadata.
+ * - Without `realpath()`, the provider resolves no link, and `url` is the file.
+ * - With `realpath()`, the provider resolves the links, also a dangling one in
+ *   the last component:
+ *   - A location with a parent directory below the root of its mount is
+ *     resolved as a whole, since a link in a parent directory may lead out of
+ *     the mount. The root is the prefix of a mount at a URL, or the root path
+ *     of the location for a mount at a scheme. A mount at the empty prefix is
+ *     excluded, since it serves every location.
+ *   - Otherwise, the last component is queried through `stat()`, and the
+ *     location is resolved only if it is a link. Without `stat()`, the
+ *     location is resolved as a whole.
+ *   - The resolved file has to be a location of the same mount, or the write
+ *     fails with `CrossesDevices`.
+ *
  * A file to be `staged`, with a temporary file beside it, has to be at a
  * location with a hierarchical path.
  */
 export async function fileTarget(
   url: URL, { prefix, provider }: { prefix: string, provider: FsProvider },
-  mounts: number, owns: (url: URL) => boolean, staged: boolean,
+  owns: (url: URL) => boolean, staged: boolean,
 ): Promise<{ url: URL, stats?: Stats }> {
   // checked before the metadata of the file is queried
   function assertStageable(dest: URL) {
@@ -126,7 +139,7 @@ export async function fileTarget(
   const atPath = prefix !== '' && !prefix.endsWith(':')
   const boundary = isHierarchical(url) ? atPath ? prefix : new URL('/', url).href : undefined
   const parents = !!boundary && url.href.slice(boundary.length).includes('/')
-  if (!(parents && (prefix !== '' || mounts > 1)) && provider.stat) {
+  if (!(parents && prefix !== '') && provider.stat) {
     const stats = await lstat(url, provider)
     if (stats?.type !== 'symlink') {
       assertStageable(url)

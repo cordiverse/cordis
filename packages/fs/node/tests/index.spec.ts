@@ -39,6 +39,14 @@ function url(name: string) {
   return pathToFileURL(path(name))
 }
 
+// a provider at the fixture directory, mounted in a context of its own,
+// since its mount overlaps that of `file:`
+async function standalone() {
+  const ctx = new Context()
+  await ctx.use(Fs)
+  return new NodeFs(ctx, { mount: url('.').href + '/' })
+}
+
 async function rejects(promise: Promise<unknown>, code: FsError.Code) {
   const error = await promise.then(() => undefined, error => error)
   expect(error).to.be.instanceOf(FsError)
@@ -244,7 +252,7 @@ describe('NodeFs', () => {
 
     it('requires a directory for a trailing separator of the location it resolves', async () => {
       writeFileSync(path('file'), '')
-      const provider = new NodeFs(ctx, { mount: url('.').href + '/' })
+      const provider = await standalone()
       await rejects(provider.realpath(new URL(url('file').href + '/')), 'NotADirectory')
       expect((await provider.realpath(new URL(url('missing').href + '/'))).url.href).to.match(/\/missing\/$/)
     })
@@ -411,7 +419,7 @@ describe('NodeFs', () => {
 
   describe('copy', () => {
     it.skipIf(process.platform === 'win32')('fails to create a file exclusively at a dangling link, which the provider does not follow', async () => {
-      const provider = new NodeFs(ctx, { mount: url('.').href + '/' })
+      const provider = await standalone()
       writeFileSync(path('src'), 'data')
       symlinkSync('missing', path('link'))
       await rejects(provider.copy(url('src'), url('link'), { exclusive: true }), 'AlreadyExists')
@@ -420,10 +428,15 @@ describe('NodeFs', () => {
       expect(existsSync(path('missing'))).to.be.false
     })
 
-    // `b/` is a second mount of the same disk, to which a copy is a read and a write
-    async function mountB() {
+    // `a/` and `b/` are two mounts of the same disk, between which a copy is a read and a write
+    async function mountTwo() {
+      mkdirSync(path('a'))
       mkdirSync(path('b'))
-      await ctx.use(NodeFs, { mount: pathToFileURL(path('b')).href + '/' })
+      const ctx = new Context()
+      const fiber = await ctx.use(Fs)
+      await ctx.use(NodeFs, { mount: url('a').href + '/' })
+      await ctx.use(NodeFs, { mount: url('b').href + '/' })
+      return { ctx, fiber }
     }
 
     it('creates the file once for two concurrent copies with `exclusive: true`', async () => {
@@ -468,20 +481,24 @@ describe('NodeFs', () => {
 
     // permission bits do not exist on Windows
     it.skipIf(process.platform === 'win32')('gives the destination the permission bits of the source, also from another mount', async () => {
-      await mountB()
-      writeFileSync(path('a.sh'), 'foo')
-      chmodSync(path('a.sh'), 0o751)
-      writeFileSync(path('private.txt'), 'bar')
-      chmodSync(path('private.txt'), 0o600)
-      for (const dest of ['dest.sh', 'b/dest.sh']) {
+      const { ctx, fiber } = await mountTwo()
+      writeFileSync(path('a/a.sh'), 'foo')
+      chmodSync(path('a/a.sh'), 0o751)
+      writeFileSync(path('a/private.txt'), 'bar')
+      chmodSync(path('a/private.txt'), 0o600)
+      for (const dest of ['a/dest.sh', 'b/dest.sh']) {
         writeFileSync(path(dest), '')
         chmodSync(path(dest), 0o600)
       }
       const mode = (name: string) => statSync(path(name)).mode & 0o7777
-      await ctx.std.fs.copy(url('a.sh'), url('dest.sh'))
-      await ctx.std.fs.copy(url('a.sh'), url('b/dest.sh'))
-      await ctx.std.fs.copy(url('private.txt'), url('b/private.txt'))
-      expect([mode('dest.sh'), mode('b/dest.sh'), mode('b/private.txt')]).to.deep.equal([0o751, 0o751, 0o600])
+      try {
+        await ctx.std.fs.copy(url('a/a.sh'), url('a/dest.sh'))
+        await ctx.std.fs.copy(url('a/a.sh'), url('b/dest.sh'))
+        await ctx.std.fs.copy(url('a/private.txt'), url('b/private.txt'))
+      } finally {
+        await fiber.dispose()
+      }
+      expect([mode('a/dest.sh'), mode('b/dest.sh'), mode('b/private.txt')]).to.deep.equal([0o751, 0o751, 0o600])
     })
   })
 
