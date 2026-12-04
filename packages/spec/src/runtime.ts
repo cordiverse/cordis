@@ -12,6 +12,16 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
   return !!value && (typeof value === 'object' || typeof value === 'function') && typeof (value as PromiseLike<unknown>).then === 'function'
 }
 
+/** Call a method of `host`, logging a thrown error or a rejection without waiting for it. */
+export function callHost<A extends any[]>(host: SpecHost, method: ((this: SpecHost, ...args: A) => unknown) | undefined, ...args: A) {
+  try {
+    const result = method?.apply(host, args)
+    if (isThenable(result)) Promise.resolve(result).catch(error => host.ctx.logger.error(error))
+  } catch (error) {
+    host.ctx.logger.error(error)
+  }
+}
+
 function isLeaving(fiber: Fiber) {
   return fiber.uid === null || fiber.state === FiberState.UNLOADING
 }
@@ -117,18 +127,8 @@ export class SpecRuntime {
     relocate(error, [`${first} (at name, ${formatLocation(location)})`, ...hints].join('\n'), this.spec['_getStack']())
   }
 
-  private _callHost<A extends any[]>(method: ((this: SpecHost, ...args: A) => unknown) | undefined, ...args: A) {
-    const { host } = this.spec
-    try {
-      const result = method?.apply(host, args)
-      if (isThenable(result)) Promise.resolve(result).catch(error => host.ctx.logger.error(error))
-    } catch (error) {
-      host.ctx.logger.error(error)
-    }
-  }
-
   private _report(type: 'apply' | 'reload' | 'unload', fiber: Fiber) {
-    this._callHost(this.spec.host.report, type, fiber, this.spec)
+    callHost(this.spec.host, this.spec.host.report, type, fiber, this.spec)
   }
 
   private _commit(patch: Partial<SpecConfig>) {
@@ -140,7 +140,7 @@ export class SpecRuntime {
     const raw = fiber.config
     const next = isObject(raw) ? { ...raw, ...patch } : spec.config
     fiber.config = next
-    this._callHost(spec.host.commit, spec, patch)
+    callHost(spec.host, spec.host.commit, spec, patch)
     return fiber.options.commit?.call(fiber, next)
   }
 

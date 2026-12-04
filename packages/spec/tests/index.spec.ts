@@ -65,6 +65,8 @@ describe('Spec', () => {
     const recorder: SpecHost = {
       ctx: host?.ctx ?? ctx,
       locate: host?.locate && ((spec, path, offset) => host.locate!(spec, path, offset)),
+      attach: host?.attach && (spec => host.attach!(spec)),
+      detach: host?.detach && ((spec, task) => host.detach!(spec, task)),
       report(type, fiber, spec) {
         if (type === 'apply') innerFibers.set(spec, fiber)
         if (type === 'unload' && innerFibers.get(spec) === fiber) innerFibers.delete(spec)
@@ -844,6 +846,22 @@ describe('Spec', () => {
       expect(inner.state).toBe(FiberState.DISPOSED)
       expect(root.registry.get(modules.worker)).toBeUndefined()
       expect(errors.map(m => m.args[0]?.message)).toEqual(['report boom', 'commit boom'])
+    })
+
+    it('isolates errors thrown or rejected by attach and detach', async () => {
+      modules.worker = () => {}
+      for (const fail of [(message: string) => { throw new Error(message) }, async (message: string) => { throw new Error(message) }]) {
+        errors.length = 0
+        const { fiber, spec } = await mount(withHost(root, {
+          attach: () => fail('attach boom'),
+          detach: () => fail('detach boom'),
+        }), { name: 'worker' })
+        await spec.settle()
+        expect(innerOf(spec)).toBeTruthy()
+        await fiber.dispose()
+        await new Promise(resolve => setTimeout(resolve, 0))
+        expect(errors.map(m => m.args[0]?.message)).toEqual(['attach boom', 'detach boom'])
+      }
     })
 
     it('does not commit child self-update or self-disposal after outer dispose starts while UPDATING', async () => {
