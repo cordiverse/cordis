@@ -239,8 +239,8 @@ export class SpecRuntime {
       },
       commit(config) {
         if (spec['_innerFiber'] !== this || this.uid === null || isLeaving(this.parent.fiber)) return
-        const unparse = this.runtime?.Config?.['simplify']
-        const simplified = unparse ? unparse(config) : config
+        const schema = this.runtime?.Config
+        const simplified = typeof schema?.['simplify'] === 'function' ? schema['simplify'](config) : config
         return self._commit({ config: simplified })
       },
       dispose() {

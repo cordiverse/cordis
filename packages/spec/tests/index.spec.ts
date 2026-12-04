@@ -734,6 +734,41 @@ describe('Spec', () => {
       expect(disposed).toBe(true)
     })
 
+    it('invokes Config.simplify with the schema as receiver when committing a self-update', async () => {
+      const committed: SpecConfig[] = []
+      const schema = {
+        defaultTag: 'default',
+        '~standard': {
+          version: 1 as const,
+          vendor: 'test',
+          validate(value: any) {
+            return { value: { tag: schema.defaultTag, ...value } }
+          },
+        },
+        simplify(value: any) {
+          return value.tag === this.defaultTag ? {} : value
+        },
+      }
+      modules.worker = {
+        Config: schema,
+        apply() {},
+      }
+
+      const { spec } = await mount(withHost(root, {}), {
+        name: 'worker',
+        config: { tag: 'custom' },
+      }, {
+        commit(config) {
+          committed.push(config)
+        },
+      })
+      await spec.settle()
+
+      await innerOf(spec)!.update({ tag: 'default' })
+      expect(spec.config.config).toEqual({})
+      expect(committed.at(-1)?.config).toEqual({})
+    })
+
     it('rejects updates on a stale Spec instance after parent dependency loss and waits for detached disposal on unload', async () => {
       const disposeDep = root.provide('dep', {})
       const release = Promise.withResolvers<void>()
