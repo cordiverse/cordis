@@ -136,7 +136,7 @@ export namespace Fiber {
   }
 }
 
-export class Fiber {
+export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   public uid: number | null
   public readonly ctx: Context
   public state = FiberState.PENDING
@@ -152,6 +152,7 @@ export class Fiber {
   protected context: Context
 
   private _failure: { error: unknown } | undefined
+  private _instance: T | undefined
   private _revision = 0
   private _runner: EffectRunner<string>
   private _store: Dict<Impl> = Object.create(null)
@@ -182,9 +183,10 @@ export class Fiber {
           const { callback } = this.runtime!
           const resolved = this._resolveUpdate()
           const config = resolved ? resolved.config : this._resolve(this.config)
+          this._instance = undefined
           if (isConstructor(callback)) {
             // eslint-disable-next-line new-cap
-            const instance = new callback(this.ctx, config)
+            const instance = this._instance = new callback(this.ctx, config)
             for (const hook of instance?.[symbols.initHooks] ?? []) {
               hook()
             }
@@ -249,7 +251,7 @@ export class Fiber {
       }
       this.dispose = async () => {
         this.restart()
-        await this.settle()
+        await this
       }
     }
   }
@@ -634,6 +636,7 @@ export class Fiber {
   }
 
   private async _unload() {
+    this._instance = undefined
     // Dependents are notified when this fiber leaves ACTIVE, but may still
     // access its services during their own teardown, so the effects of this
     // fiber are only disposed after every dependent has unloaded.
@@ -677,17 +680,26 @@ export class Fiber {
     if (this._pendingUpdates.length) this._updateInactive()
   }
 
-  async settle() {
+  /** @deprecated Use `await fiber` or `fiber.then()` instead. */
+  async await(): Promise<T | undefined> {
     while (this.inertia) {
       await this.inertia
     }
     if (this._failure) throw this._failure.error
-    return this
+    if (this.state === FiberState.ACTIVE) return this._instance
   }
 
-  /** @deprecated Use `fiber.settle()` instead. */
-  await() {
-    return this.settle()
+  /**
+   * Wait until the fiber is in a *settled* state, i.e. `ACTIVE`, `PENDING`, `FAILED` or `DISPOSED`. The promise is
+   * - rejected with the failure, if the fiber is `FAILED`;
+   * - resolved with the instance of the current execution, if the fiber is `ACTIVE` and its component is a class;
+   * - resolved with `undefined` otherwise.
+   */
+  then<R1 = T | undefined, R2 = never>(
+    onFulfilled?: ((value: T | undefined) => R1 | PromiseLike<R1>) | null,
+    onRejected?: ((reason: any) => R2 | PromiseLike<R2>) | null,
+  ): Promise<R1 | R2> {
+    return this.await().then(onFulfilled, onRejected)
   }
 
   private _bump() {

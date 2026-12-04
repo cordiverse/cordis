@@ -91,7 +91,7 @@ export class Group {
       this._children.delete(id)
       fiber.dispose()
       // a repeated `dispose()` returns nothing, while `settle()` waits for the unload in either case
-      const task = fiber.settle()
+      const task = fiber.then()
       const remove = () => this._dying.delete(task)
       this._dying.add(task)
       task.then(remove, remove)
@@ -113,7 +113,7 @@ export class Group {
         const fiber = group.ctx.fiber
         fiber.config = isRawValue(fiber.config) ? { __rawValue: group.config } : group.config
       },
-    }).ctx.fiber
+    })
   }
 
   /**
@@ -135,7 +135,7 @@ export class Group {
       const children = [...this._children.values()]
       const results = await Promise.allSettled(children.map(async (fiber) => {
         // the spec fiber constructs the `Spec` when it loads
-        await fiber.settle()
+        await fiber
         await fiber.ctx[Spec.key]!.settle()
       }))
       // the group changed while waiting

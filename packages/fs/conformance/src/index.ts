@@ -73,7 +73,8 @@ export function conformance(name: string, options: ConformanceOptions) {
 
     beforeEach(async () => {
       ctx = new Context()
-      fiber = await ctx.use(Fs)
+      fiber = ctx.use(Fs)
+      await fiber
       base = await options.setup(ctx)
     })
 

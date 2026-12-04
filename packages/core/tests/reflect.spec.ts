@@ -74,13 +74,14 @@ describe('Reflect', () => {
       ctx.bar = 0
     }
 
-    const fiber = await root.inject(['foo'], (ctx) => {
+    const fiber = root.inject(['foo'], (ctx) => {
       for (const [name, callback] of [['getBar', getBar], ['setBar', setBar]] as const) {
         const error = capture(() => callback(ctx))
         expect(types.isNativeError(error)).to.equal(true)
         expect(error.stack!.split('\n')[1]).to.match(new RegExp(`^\\s+at ${name} `))
       }
     })
+    await fiber
     await fiber.dispose()
 
     function getFoo() {
@@ -97,7 +98,8 @@ describe('Reflect', () => {
     const root = new Context()
     root.provide('foo')
     root.set('foo', { bar: 1 })
-    const fiber = await root.inject(['foo'], () => {})
+    const fiber = root.inject(['foo'], () => {})
+    await fiber
     expect(fiber.ctx.foo).to.be.ok
     await fiber.dispose()
     expect(() => fiber.ctx.foo).to.throw('cannot get required service "foo" in inactive context')
@@ -110,7 +112,7 @@ describe('Reflect', () => {
     const fiber1 = root.use(component, { id: 1 })
     const fiber2 = root.use(component, { id: 2 })
     root.on('internal/status', (fiber) => {
-      if (fiber === Object.getPrototypeOf(fiber1) && fiber.state === FiberState.LOADING) {
+      if (fiber === fiber1 && fiber.state === FiberState.LOADING) {
         fiber2.dispose()
       }
     })

@@ -87,11 +87,13 @@ describe('Hmr with fs', () => {
   async function setup(config: Partial<Hmr.WatchConfig> = {}, baseUrl = new URL('.', import.meta.url).href) {
     ctx = new Context()
     await ctx.use(FakeFs, { baseUrl })
-    hmr = await ctx.use(Hmr, { watch: { enabled: true, debounce: 50, ...config } } as Hmr.Config)
+    hmr = ctx.use(Hmr, { watch: { enabled: true, debounce: 50, ...config } } as Hmr.Config)
+    await hmr
   }
 
   async function mount(name: string) {
-    const f = await ctx.use(spec, { name })
+    const f = ctx.use(spec, { name })
+    await f
     specs.push(f)
     await f.ctx[Spec.key]!.settle()
   }
@@ -114,7 +116,8 @@ describe('Hmr with fs', () => {
       ctx = new Context()
       await ctx.use(Fs, { baseUrl })
       const scope = intercept === undefined ? ctx : ctx.intercept('std:fs', { baseUrl: intercept })
-      fiber = await scope.use(Hmr, {} as Hmr.Config)
+      fiber = scope.use(Hmr, {} as Hmr.Config)
+      await fiber
       // a trailing separator does not matter
       return resolve(ctx.std.hmr.baseDir)
     }
@@ -343,7 +346,8 @@ export const apply = ctx => ctx.on('hmr-watch/shadow', () => value)
     ctx = new Context()
     await ctx.use(Fs, { baseUrl: new URL('.', import.meta.url).href })
     await ctx.use(NodeFs)
-    hmr = await ctx.use(Hmr, { watch: { enabled: true, files: ['__watch__'], debounce: 50 } })
+    hmr = ctx.use(Hmr, { watch: { enabled: true, files: ['__watch__'], debounce: 50 } })
+    await hmr
     const path = await load('disk.ts', component('disk', 'v1'))
 
     // some platforms report changes late, so the file is rewritten until one is seen

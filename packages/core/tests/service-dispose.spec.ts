@@ -30,10 +30,12 @@ function fixture() {
 describe('Service disposal', () => {
   it.each(['consumer', 'provider', 'root'])('releases an injected binding after providing the same name in another realm (%s)', async (action) => {
     const root = new Context()
-    const provider = await root.use(ctx => ctx.provide('foo', { value: 1 }))
-    const consumer = await root.inject(['foo'], (ctx) => {
+    const provider = root.use(ctx => ctx.provide('foo', { value: 1 }))
+    await provider
+    const consumer = root.inject(['foo'], (ctx) => {
       ctx.isolate('foo').provide('foo', { outer: ctx.foo })
     })
+    await consumer
     const task = action === 'root' ? root.fiber.dispose()
       : action === 'provider' ? provider.dispose()
         : consumer.dispose().then(() => provider.dispose())
@@ -49,12 +51,14 @@ describe('Service disposal', () => {
     const root = new Context()
     const gate = Promise.withResolvers<void>()
     const timeline: string[] = []
-    const provider = await root.use(() => {})
+    const provider = root.use(() => {})
+    await provider
     const withdraw = provider.ctx.provide('foo', {})
-    const consumer = await root.inject(['foo'], () => async () => {
+    const consumer = root.inject(['foo'], () => async () => {
       await gate.promise
       timeline.push('consumer finished')
     })
+    await consumer
     const disposing = consumer.dispose()
     let withdrawn = false
     const withdrawing = Promise.resolve(withdraw()).then(() => {
@@ -73,13 +77,16 @@ describe('Service disposal', () => {
   it('withdraws one binding without waiting for another binding from the same provider', async () => {
     const root = new Context()
     const gate = Promise.withResolvers<void>()
-    const provider = await root.use(() => {})
+    const provider = root.use(() => {})
+    await provider
     const withdraw = provider.ctx.provide('foo', {})
     provider.ctx.provide('bar', {})
-    const first = await root.inject(['foo'], () => {})
-    const second = await root.inject(['bar'], () => async () => {
+    const first = root.inject(['foo'], () => {})
+    await first
+    const second = root.inject(['bar'], () => async () => {
       await gate.promise
     })
+    await second
     const disposing = second.dispose()
     let withdrawn = false
     const withdrawing = Promise.resolve(withdraw()).then(() => withdrawn = true)
@@ -95,18 +102,20 @@ describe('Service disposal', () => {
   it.each(['provider', 'root', 'provider first', 'consumer first', 'restart'])(
     'retains resources during consumer cleanup (%s)', async (action) => {
       const { root, Provider, gate, timeline, isClosed } = fixture()
-      const provider = await root.use(Provider)
-      const consumer = await root.inject(['foo'], (ctx) => {
+      const provider = root.use(Provider)
+      await provider
+      const consumer = root.inject(['foo'], (ctx) => {
         ctx.effect(() => async () => {
           await gate.promise
           ctx.foo.read()
         })
       })
+      await consumer
       let task: Promise<unknown>
       if (action === 'root') {
         task = root.fiber.dispose()
       } else if (action === 'restart') {
-        task = Promise.resolve(provider.restart()).then(() => provider.settle())
+        task = Promise.resolve(provider.restart()).then(() => provider)
       } else if (action === 'consumer first') {
         task = Promise.all([consumer.dispose(), provider.dispose()])
       } else if (action === 'provider first') {
@@ -121,7 +130,7 @@ describe('Service disposal', () => {
       expect(closedDuringDrain).toBe(false)
       expect(timeline).toEqual(['consumer read: open', 'provider closed'])
       if (action === 'restart') {
-        await consumer.await()
+        await consumer
         expect(consumer.ctx.foo).toBeDefined()
       }
       await root.fiber.dispose()
@@ -131,7 +140,7 @@ describe('Service disposal', () => {
   it('retains transitive dependencies while a consumer providing another service drains', async () => {
     const { root, Provider, gate, timeline, isClosed } = fixture()
     const fibers: Fiber[] = []
-    const owner = await root.use((ctx) => {
+    const owner = root.use((ctx) => {
       fibers.push(ctx.use(Provider))
       fibers.push(ctx.inject(['foo'], (ctx) => {
         ctx.provide('bar', {})
@@ -143,7 +152,8 @@ describe('Service disposal', () => {
         timeline.push('consumer finished')
       }))
     })
-    await Promise.all(fibers.map(fiber => fiber.await()))
+    await owner
+    await Promise.all(fibers)
     const task = owner.dispose()
     await setImmediate()
     const closedDuringDrain = isClosed()
@@ -157,7 +167,8 @@ describe('Service disposal', () => {
     const { root, Provider, gate, timeline, isClosed } = fixture()
     const error = new Error('setup failed')
     const log = vi.spyOn(root.logger, 'error').mockImplementation(() => {})
-    const provider = await root.use(Provider)
+    const provider = root.use(Provider)
+    await provider
     const consumer = root.inject(['foo'], async function* (ctx) {
       timeline.push('setup started')
       yield () => {
@@ -242,7 +253,7 @@ describe('Service disposal', () => {
     let closed = false
     let provider!: Fiber
     let consumer!: Fiber
-    const owner = await root.use((ctx) => {
+    const owner = root.use((ctx) => {
       provider = ctx.use((ctx) => {
         ctx.effect(function* () {
           yield ctx.effect(() => () => {
@@ -257,7 +268,8 @@ describe('Service disposal', () => {
         ctx.foo.read()
       })
     })
-    await Promise.all([provider.await(), consumer.await()])
+    await owner
+    await Promise.all([provider, consumer])
     const task = ownerShutdown ? owner.dispose() : provider.dispose()
     await setImmediate()
     const closedDuringDrain = closed
@@ -272,14 +284,15 @@ describe('Service disposal', () => {
     const root = new Context()
     const read = vi.fn()
     let child!: Fiber
-    const owner = await root.use((ctx) => {
+    const owner = root.use((ctx) => {
       ctx.provide('foo', { read })
       ctx.effect(function* () {
         child = ctx.use(ctx => () => ctx.foo.read())
         yield child.dispose
       })
     })
-    await child.await()
+    await owner
+    await child
     await owner.dispose()
     expect(read).toHaveBeenCalledOnce()
   })
@@ -294,7 +307,7 @@ describe('Service disposal', () => {
         ctx.foo.read()
       })
     })
-    await child.await()
+    await child
     const task = root.fiber.dispose()
     await setImmediate()
     const closedDuringDrain = isClosed()
@@ -306,7 +319,8 @@ describe('Service disposal', () => {
 
   it('waits for a child that explicitly injects its parent service', async () => {
     const { root, Provider, gate, timeline, isClosed } = fixture()
-    const provider = await root.use(Provider)
+    const provider = root.use(Provider)
+    await provider
     await provider.ctx.inject(['foo'], ctx => async () => {
       await gate.promise
       ctx.foo.read()
@@ -327,17 +341,19 @@ describe('Service disposal', () => {
     const second = Symbol('second')
     const closed = vi.fn()
     const read = vi.fn()
-    const provider = await root.use((ctx) => {
+    const provider = root.use((ctx) => {
       ctx.isolate('foo', first).provide('foo', { read })
       ctx.isolate('foo', second).provide('foo', {})
       return closed
     })
+    await provider
     let draining = false
-    const consumer = await root.isolate('foo', first).inject(['foo'], ctx => async () => {
+    const consumer = root.isolate('foo', first).inject(['foo'], ctx => async () => {
       draining = true
       await gate.promise
       ctx.foo.read()
     })
+    await consumer
     const task = rootShutdown ? root.fiber.dispose() : provider.dispose()
     await setImmediate()
     const closedDuringDrain = closed.mock.calls.length
@@ -357,9 +373,10 @@ describe('Service disposal', () => {
     const oldCleanup = Promise.withResolvers<void>()
     const newSetup = Promise.withResolvers<void>()
     const versions: number[] = []
-    const provider = await root.use(() => {})
+    const provider = root.use(() => {})
+    await provider
     const withdraw = provider.ctx.provide('foo', { version: 1 })
-    const consumer = await root.inject(['foo'], async (ctx) => {
+    const consumer = root.inject(['foo'], async (ctx) => {
       versions.push(ctx.foo.version)
       if (ctx.foo.version === 2) await newSetup.promise
       return async () => {
@@ -367,6 +384,7 @@ describe('Service disposal', () => {
         versions.push(ctx.foo.version)
       }
     })
+    await consumer
     let withdrawn = false
     const task = Promise.resolve(withdraw()).then(() => withdrawn = true)
     provider.ctx.provide('foo', { version: 2 })
@@ -376,7 +394,7 @@ describe('Service disposal', () => {
     const currentVersion = provider.ctx.foo?.version
     newSetup.resolve()
     await task
-    await consumer.await()
+    await consumer
     expect(withdrawnBeforeSetup).toBe(true)
     expect(currentVersion).toBe(2)
     expect(versions).toEqual([1, 1, 2])
@@ -386,7 +404,8 @@ describe('Service disposal', () => {
   it.each([false, true])('waits for current and withdrawn bindings during provider disposal (withdrawn first: %s)', async (withdrawnFirst) => {
     const { root, Provider, gate, timeline, isClosed } = fixture()
     const current = Promise.withResolvers<void>()
-    const provider = await root.use(Provider)
+    const provider = root.use(Provider)
+    await provider
     const withdraw = provider.ctx.provide('bar', {})
     await root.inject(['foo'], ctx => async () => {
       await current.promise
@@ -430,7 +449,7 @@ describe('Service disposal', () => {
     const task = Promise.resolve(withdraw()).then(() => withdrawn = true)
     root.provide('foo', { version: 2 })
     setup.resolve()
-    await consumer.await()
+    await consumer
     await setImmediate()
     const withdrawnAfterSetup = withdrawn
     const currentVersion = consumer.ctx.foo.version

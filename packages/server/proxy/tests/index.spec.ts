@@ -415,7 +415,7 @@ describe('@cordisjs/server-proxy', () => {
       ['X-Explicit', 'Cookie', true, /cookie/i],
     ] as const)('rejects the mapping of %s from %s at load time', async (name, source, isolateOrigin, error) => {
       const fiber = proxy.use(Proxy, { target: '', isolateOrigin, requestHeaders: { [name]: source } })
-      await expect(fiber.await()).rejects.toThrow(error)
+      await expect(fiber).rejects.toThrow(error)
     })
 
     it('keeps proxy credentials and fields named by Connection on the incoming hop', async () => {

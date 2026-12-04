@@ -172,7 +172,7 @@ describe('Isolation', () => {
   it('keeps own provisions separate from the injected view', async () => {
     const root = new Context()
     root.provide('foo', { value: 'outer' })
-    const fiber = await root.inject(['foo'], async (ctx) => {
+    const fiber = root.inject(['foo'], async (ctx) => {
       const first = ctx.isolate('foo')
       const second = ctx.isolate('foo')
       const withdraw = first.provide('foo', { value: 'first' })
@@ -196,6 +196,7 @@ describe('Isolation', () => {
         expect(ctx.foo.value).to.equal('outer')
       }
     })
+    await fiber
     await fiber.dispose()
     expect(root.logger.buffer.filter(message => message.type === 'error')).to.have.length(0)
     await root.fiber.dispose()

@@ -19,7 +19,8 @@ describe('Association', () => {
     }
 
     await root.use(Foo)
-    const fiber = await root.use(FooBar)
+    const fiber = root.use(FooBar)
+    await fiber
     expect(root.foo).to.be.instanceof(Foo)
     expect(root.foo.bar).to.be.instanceof(FooBar)
     expect(root.foo.qux).to.equal(1)

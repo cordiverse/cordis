@@ -31,9 +31,15 @@ describe('Fs', () => {
     for (const fiber of fibers.splice(0)) await fiber.dispose()
   })
 
+  // settles a fiber, which is disposed after the test
+  async function settle(fiber: Fiber) {
+    fibers.push(fiber)
+    await fiber
+  }
+
   async function setup(baseUrl?: string) {
     const root = new Context()
-    fibers.push(await root.use(Fs, { baseUrl }))
+    await settle(root.use(Fs, { baseUrl }))
     return root
   }
 
@@ -44,7 +50,7 @@ describe('Fs', () => {
     try {
       const fiber = root.plugin(Fs, config)
       fibers.push(fiber)
-      await fiber.await().catch(() => {})
+      await fiber.then(undefined, () => {})
       return { root, fiber }
     } finally {
       vi.unstubAllGlobals()
@@ -132,9 +138,10 @@ describe('Fs', () => {
       const ctx = await setup()
       const provider = fakeProvider()
       const errors: unknown[] = []
-      const mount = await ctx.inject(['std:fs'], (ctx) => {
+      const mount = ctx.inject(['std:fs'], (ctx) => {
         ctx.std.fs.mount('file:///', provider)
       })
+      await mount
       const watcher = ctx.std.fs.watch('file:///a.txt')
       watcher.on('error', (error) => { errors.push(error) })
 
@@ -148,9 +155,10 @@ describe('Fs', () => {
       const ctx = await setup()
       const first = fakeProvider()
       const second = fakeProvider()
-      const mount = await ctx.inject(['std:fs'], (ctx) => {
+      const mount = ctx.inject(['std:fs'], (ctx) => {
         ctx.std.fs.mount('mem:', first)
       })
+      await mount
       const watcher = ctx.std.fs.watch('mem://bucket/a.txt')
       const ready = vi.fn()
       const changes: string[] = []
@@ -170,9 +178,10 @@ describe('Fs', () => {
 
     it('reports an error of a provider that takes over a watch', async () => {
       const ctx = await setup()
-      const mount = await ctx.inject(['std:fs'], (ctx) => {
+      const mount = ctx.inject(['std:fs'], (ctx) => {
         ctx.std.fs.mount('mem:', fakeProvider())
       })
+      await mount
       const watcher = ctx.std.fs.watch('mem://a.txt')
       const errors: unknown[] = []
       watcher.on('error', (error) => { errors.push(error) })
@@ -186,12 +195,14 @@ describe('Fs', () => {
     it('stops the watch of the provider when the calling fiber ends', async () => {
       const ctx = await setup()
       const provider = fakeProvider()
-      const mount = await ctx.inject(['std:fs'], (ctx) => {
+      const mount = ctx.inject(['std:fs'], (ctx) => {
         ctx.std.fs.mount('mem:', provider)
       })
-      const fiber = await ctx.inject(['std:fs'], (ctx) => {
+      await mount
+      const fiber = ctx.inject(['std:fs'], (ctx) => {
         ctx.std.fs.watch('mem://a.txt')
       })
+      await fiber
       await fiber.dispose()
       expect(provider.calls.map(call => call.stopped)).to.deep.equal([true])
 
@@ -348,7 +359,7 @@ describe('Fs', () => {
       const root = new Context()
       const fiber = root.plugin(Fs, { baseUrl })
       fibers.push(fiber)
-      await fiber.await().catch(() => {})
+      await fiber.then(undefined, () => {})
       expect(fiber.state).to.equal(FiberState.FAILED)
       const ctx = await setup('file:///app/')
       expect(() => ctx.intercept('std:fs', { baseUrl }).std.fs.baseUrl).to.throw(TypeError)
@@ -365,7 +376,7 @@ describe('Fs', () => {
       const root = new Context()
       const fiber = root.use(Fs, { baseUrl: 'mem://bucket/%2F' })
       fibers.push(fiber)
-      await fiber.await().catch(() => {})
+      await fiber.then(undefined, () => {})
       expect(fiber.state).to.equal(FiberState.FAILED)
       const ctx = await setup('mem://bucket/')
       expect(() => ctx.intercept('std:fs', { baseUrl: 'mem://bucket/100%/' }).std.fs.baseUrl).to.throw(TypeError)

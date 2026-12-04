@@ -650,7 +650,8 @@ describe('host settle', () => {
     const root = new Context()
     ;(root as any)[hostKey] = { settle: () => gate.promise }
 
-    const fiber = await root.use(Cli)
+    const fiber = root.use(Cli)
+    await fiber
     expect(spy).not.toHaveBeenCalled()
 
     gate.resolve()
@@ -664,7 +665,8 @@ describe('host settle', () => {
     const root = new Context()
     ;(root as any)[hostKey] = { settle: () => gate.promise }
 
-    const fiber = await root.use(Cli)
+    const fiber = root.use(Cli)
+    await fiber
     await fiber.dispose()
     gate.resolve()
     await Promise.resolve()
@@ -677,11 +679,13 @@ describe('host settle', () => {
     const spy = vi.spyOn(Cli.prototype, 'executeArgv').mockResolvedValue(undefined)
     const root1 = new Context()
     ;(root1 as any)[hostKey] = {}
-    const f1 = await root1.use(Cli)
+    const f1 = root1.use(Cli)
+    await f1
 
     const root2 = new Context()
     ;(root2 as any)[hostKey] = { settle: () => Promise.reject(new Error('failed')) }
-    const f2 = await root2.use(Cli)
+    const f2 = root2.use(Cli)
+    await f2
 
     await Promise.resolve()
     await Promise.resolve()
