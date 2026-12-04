@@ -13,6 +13,7 @@ function sleep(ms = 0) {
 const site: MemoryFs.Tree = {
   '.secret': 'sensitive data\n',
   'errors/404.html': '<h1>Not Found</h1>\n',
+  'empty': '',
   'hello.html': '<h1>Hello</h1>\n',
   'index.html': '<h1>Index</h1>\n',
   'noext': 'plain text\n',
@@ -350,4 +351,120 @@ describe('@cordisjs/server-static', () => {
       expect(active).to.equal(0)
     })
   })
+  describe('content length and range', () => {
+    const hello = '<h1>Hello</h1>\n'
+
+    beforeEach(async () => {
+      ({ ctx, url } = await setup())
+    })
+
+    it('should send the content length and accept ranges for a full response', async () => {
+      const res = await fetch(`${url}/hello.html`)
+      expect(res.status).to.equal(200)
+      expect(res.headers.get('content-length')).to.equal(String(hello.length))
+      expect(res.headers.get('accept-ranges')).to.equal('bytes')
+      expect(await res.text()).to.equal(hello)
+    })
+
+    it('should serve the first bytes of a range', async () => {
+      const res = await fetch(`${url}/hello.html`, { headers: { range: 'bytes=0-3' } })
+      expect(res.status).to.equal(206)
+      expect(res.headers.get('content-range')).to.equal(`bytes 0-3/${hello.length}`)
+      expect(res.headers.get('content-length')).to.equal('4')
+      expect(res.headers.get('accept-ranges')).to.equal('bytes')
+      expect(await res.text()).to.equal('<h1>')
+    })
+
+    it('should serve an open-ended range', async () => {
+      const res = await fetch(`${url}/hello.html`, { headers: { range: 'bytes=5-' } })
+      expect(res.status).to.equal(206)
+      expect(res.headers.get('content-range')).to.equal(`bytes 5-14/${hello.length}`)
+      expect(await res.text()).to.equal('ello</h1>\n')
+    })
+
+    it('should serve a suffix range', async () => {
+      const res = await fetch(`${url}/hello.html`, { headers: { range: 'bytes=-2' } })
+      expect(res.status).to.equal(206)
+      expect(res.headers.get('content-range')).to.equal(`bytes 13-14/${hello.length}`)
+      expect(await res.text()).to.equal('>\n')
+    })
+
+    it('should clamp a range to the size of the file', async () => {
+      const res = await fetch(`${url}/hello.html`, { headers: { range: 'bytes=0-999' } })
+      expect(res.status).to.equal(206)
+      expect(res.headers.get('content-range')).to.equal(`bytes 0-14/${hello.length}`)
+      expect(await res.text()).to.equal(hello)
+    })
+
+    it('should answer an unsatisfiable range with 416', async () => {
+      const res = await fetch(`${url}/hello.html`, { headers: { range: 'bytes=99-' } })
+      expect(res.status).to.equal(416)
+      expect(res.headers.get('content-range')).to.equal(`bytes */${hello.length}`)
+      expect(await res.text()).to.equal('')
+    })
+
+    it('should answer an inverted range with 416', async () => {
+      const res = await fetch(`${url}/hello.html`, { headers: { range: 'bytes=5-3' } })
+      expect(res.status).to.equal(416)
+      expect(res.headers.get('content-range')).to.equal(`bytes */${hello.length}`)
+    })
+
+    it('should ignore a multi-range header', async () => {
+      const res = await fetch(`${url}/hello.html`, { headers: { range: 'bytes=0-1,3-4' } })
+      expect(res.status).to.equal(200)
+      expect(res.headers.get('content-range')).to.equal(null)
+      expect(await res.text()).to.equal(hello)
+    })
+
+    it('should ignore a malformed range header', async () => {
+      const res = await fetch(`${url}/hello.html`, { headers: { range: 'bytes=abc' } })
+      expect(res.status).to.equal(200)
+      expect(await res.text()).to.equal(hello)
+    })
+
+    it('should ignore a range header with another unit', async () => {
+      const res = await fetch(`${url}/hello.html`, { headers: { range: 'items=0-3' } })
+      expect(res.status).to.equal(200)
+      expect(await res.text()).to.equal(hello)
+    })
+
+    it('should send a zero content length for an empty file', async () => {
+      const res = await fetch(`${url}/empty`)
+      expect(res.status).to.equal(200)
+      expect(res.headers.get('content-length')).to.equal('0')
+      expect(await res.text()).to.equal('')
+    })
+
+    it('should answer a range of an empty file with 416', async () => {
+      const res = await fetch(`${url}/empty`, { headers: { range: 'bytes=0-' } })
+      expect(res.status).to.equal(416)
+      expect(res.headers.get('content-range')).to.equal('bytes */0')
+    })
+
+    it('should not serve a range for a missing file', async () => {
+      const res = await fetch(`${url}/missing`, { headers: { range: 'bytes=0-3' } })
+      expect(res.status).to.equal(404)
+      expect(res.headers.get('content-range')).to.equal(null)
+    })
+
+    it('should redirect a directory before applying a range', async () => {
+      const res = await fetch(`${url}/sub`, { headers: { range: 'bytes=0-3' }, redirect: 'manual' })
+      expect(res.status).to.equal(301)
+      expect(res.status).to.not.equal(206)
+    })
+
+    it('should apply a range to an extension fallback', async () => {
+      ({ ctx, url } = await setup({ extensions: ['.html'] }))
+      const res = await fetch(`${url}/hello`, { headers: { range: 'bytes=0-3' } })
+      expect(res.status).to.equal(206)
+      expect(await res.text()).to.equal('<h1>')
+    })
+
+    it('should apply a range to an index file', async () => {
+      const res = await fetch(`${url}/`, { headers: { range: 'bytes=0-3' } })
+      expect(res.status).to.equal(206)
+      expect(await res.text()).to.equal('<h1>')
+    })
+  })
+
 })

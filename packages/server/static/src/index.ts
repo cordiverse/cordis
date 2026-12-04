@@ -55,6 +55,39 @@ function getStatus(error?: FsError): [status: number, statusText: string] {
   }
 }
 
+interface ByteRange {
+  /** the first byte of the range */
+  start: number
+  /** the end of the range, exclusive */
+  end: number
+}
+
+// Parse a single `Range` header against the size of the file. A malformed or
+// multi-range header is ignored, as RFC 9110 permits; an unsatisfiable range
+// is reported so that the caller can answer 416.
+function parseRange(value: string, size: number): ByteRange | 'unsatisfiable' | undefined {
+  if (!value.toLowerCase().startsWith('bytes=')) return
+  const spec = value.slice(6).trim()
+  if (!spec || spec.includes(',')) return
+  const match = /^(\d*)-(\d*)$/.exec(spec)
+  if (!match) return
+  const [, startText, endText] = match
+  if (!startText && !endText) return
+  if (!startText) {
+    const suffix = Number(endText)
+    if (!Number.isSafeInteger(suffix) || suffix < 0) return
+    if (!suffix || !size) return 'unsatisfiable'
+    return { start: Math.max(size - suffix, 0), end: size }
+  }
+  const start = Number(startText)
+  if (!Number.isSafeInteger(start)) return
+  if (start >= size) return 'unsatisfiable'
+  if (!endText) return { start, end: size }
+  const end = Number(endText)
+  if (!Number.isSafeInteger(end) || end < start) return 'unsatisfiable'
+  return { start, end: Math.min(end + 1, size) }
+}
+
 export function apply(ctx: Context, config: Config) {
   // the root as a base URL of `ctx.std.fs`, which names the directory that contains every location served
   // set by the intercept, which fails on a path without an outer base URL
@@ -95,67 +128,97 @@ export function apply(ctx: Context, config: Config) {
     }
   }
 
-  // The response of a file, or the error that prevents reading it. The status is
-  // known only after the first chunk, since a provider reports a failure through
-  // the stream. `disposition` sets the content disposition when it is given.
-  async function read(url: URL, disposition?: Config['disposition']): Promise<Response | FsError> {
-    let reader: ReadableStreamDefaultReader<Uint8Array>
-    let first: ReadableStreamReadResult<Uint8Array>
-    try {
-      reader = ctx.std.fs.file(url).stream().getReader()
-      first = await reader.read()
-    } catch (error) {
-      if (!(error instanceof FsError)) throw error
-      if (getStatus(error)[0] === 500) ctx.logger?.warn(error)
-      return error
+  // The response of a file, or the error that prevents reading it. A provider
+  // reports a failure through the stream, so the first chunk is read before the
+  // status is chosen. `disposition` sets the content disposition when it is given,
+  // and `rangeHeader` selects a single byte range when it is satisfiable.
+  async function read(url: URL, disposition?: Config['disposition'], rangeHeader?: string | null): Promise<Response | FsError> {
+    for (let attempt = 0; ; attempt++) {
+      let stats
+      try {
+        stats = await ctx.std.fs.stat(url)
+      } catch (error) {
+        if (!(error instanceof FsError)) throw error
+        if (getStatus(error)[0] === 500) ctx.logger?.warn(error)
+        return error
+      }
+      if (stats.type !== 'file') {
+        return new FsError('IsADirectory', url, `cannot read ${url.href} as a file`)
+      }
+      const range = rangeHeader ? parseRange(rangeHeader, stats.size) : undefined
+      if (range === 'unsatisfiable') {
+        return new Response(null, {
+          status: 416,
+          statusText: 'Range Not Satisfiable',
+          headers: { 'content-range': `bytes */${stats.size}` },
+        })
+      }
+      let reader: ReadableStreamDefaultReader<Uint8Array>
+      let first: ReadableStreamReadResult<Uint8Array>
+      try {
+        const file = range ? ctx.std.fs.file(url).slice(range.start, range.end) : ctx.std.fs.file(url)
+        const options = stats.version ? { ifMatch: stats.version } : {}
+        reader = file.stream(options).getReader()
+        first = await reader.read()
+      } catch (error) {
+        if (error instanceof FsError && error.code === 'VersionMismatch' && attempt === 0) continue
+        if (!(error instanceof FsError)) throw error
+        if (getStatus(error)[0] === 500) ctx.logger?.warn(error)
+        return error
+      }
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          if (first.done) return controller.close()
+          controller.enqueue(first.value)
+        },
+        async pull(controller) {
+          const { done, value } = await reader.read()
+          if (done) return controller.close()
+          controller.enqueue(value)
+        },
+        cancel(reason) {
+          return reader.cancel(reason)
+        },
+      })
+      const filename = decodeURIComponent(url.pathname.slice(url.pathname.lastIndexOf('/') + 1))
+      const mime = first.done ? undefined : await detectType(url)
+      const length = range ? range.end - range.start : stats.size
+      const headers = new Headers({
+        'content-type': mime || contentType(filename) || 'application/octet-stream',
+        'content-length': String(length),
+        'accept-ranges': 'bytes',
+      })
+      if (range) headers.set('content-range', `bytes ${range.start}-${range.end - 1}/${stats.size}`)
+      if (disposition === 'attachment') {
+        headers.set('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`)
+      } else if (disposition === 'inline') {
+        headers.set('content-disposition', 'inline')
+      }
+      return new Response(body, { status: range ? 206 : 200, statusText: range ? 'Partial Content' : 'OK', headers })
     }
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        if (first.done) return controller.close()
-        controller.enqueue(first.value)
-      },
-      async pull(controller) {
-        const { done, value } = await reader.read()
-        if (done) return controller.close()
-        controller.enqueue(value)
-      },
-      cancel(reason) {
-        return reader.cancel(reason)
-      },
-    })
-    const filename = decodeURIComponent(url.pathname.slice(url.pathname.lastIndexOf('/') + 1))
-    const mime = first.done ? undefined : await detectType(url)
-    const headers = new Headers({
-      'content-type': mime || contentType(filename) || 'application/octet-stream',
-    })
-    if (disposition === 'attachment') {
-      headers.set('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`)
-    } else if (disposition === 'inline') {
-      headers.set('content-disposition', 'inline')
-    }
-    return new Response(body, { status: 200, statusText: 'OK', headers })
   }
 
   // A file and its alternatives with the configured extensions, which apply to
   // a missing file but not to a directory. The error is that of the file
   // itself, and absent if it is excluded.
-  async function tryFile(url: URL): Promise<Response | FsError | undefined> {
+  async function tryFile(url: URL, rangeHeader?: string | null): Promise<Response | FsError | undefined> {
     let result: Response | FsError | undefined
     if (!isExcluded(relativePath(url))) {
-      result = await read(url, config.disposition)
+      result = await read(url, config.disposition, rangeHeader)
       if (result instanceof Response) return result
       if (result?.code === 'IsADirectory') return result
     }
     for (const ext of config.extensions) {
       const candidate = new URL(url.href + encodeURIComponent(ext))
       if (isExcluded(relativePath(candidate))) continue
-      const response = await read(candidate, config.disposition)
+      const response = await read(candidate, config.disposition, rangeHeader)
       if (response instanceof Response) return response
     }
     return result
   }
 
   ctx.std.server.get('{/*path}', async (req, res, next) => {
+    const rangeHeader = req.headers.get('range')
     const url = locate(req.params.path?.replace(/^\/+/, '') ?? '')
     let status: number, statusText: string
     if (!url) {
@@ -165,11 +228,11 @@ export function apply(ctx: Context, config: Config) {
       ;[status, statusText] = getStatus()
       for (const index of config.index) {
         const location = locate(index, url)
-        const response = location && await tryFile(location)
+        const response = location && await tryFile(location, rangeHeader)
         if (response instanceof Response) return response
       }
     } else {
-      const result = await tryFile(url)
+      const result = await tryFile(url, rangeHeader)
       if (result instanceof Response) return result
       ;[status, statusText] = getStatus(result)
       if (result?.code === 'IsADirectory' && config.redirect && !req.path.endsWith('/')) {
