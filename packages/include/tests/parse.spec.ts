@@ -27,7 +27,7 @@ describe('Include parse', () => {
     const app = await setup('tmp-parse-expr.yml', '- id: a\n  name: ./config-component\n  config:\n    tag: a\n    value: !!js "\'#\' + 1"\n')
     expect(app.config('a').value).toBe('#1')
 
-    await app.update('a', { config: { tag: 'a', value: { __jsExpr: "'#' + 2" } } })
+    app.update('a', { config: { tag: 'a', value: { __jsExpr: "'#' + 2" } } })
     await app.include().flush()
     const text = await app.text()
     expect(text).toContain(`    value: !!js "'#' + 2"\n`)

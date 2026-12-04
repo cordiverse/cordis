@@ -1,5 +1,11 @@
 import { Context } from 'cordis'
 
+declare module 'cordis' {
+  interface Events {
+    'exit'(signal: NodeJS.Signals): Promise<void>
+  }
+}
+
 export interface Config {
   enabled?: boolean
   autoRestart?: boolean

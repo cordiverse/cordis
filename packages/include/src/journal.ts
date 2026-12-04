@@ -1,7 +1,17 @@
-import { EntryChange, EntryOptions } from '@cordisjs/loader'
-import { deepEqual, Dict, omit } from 'cosmokit'
+import { deepEqual, Dict } from 'cosmokit'
+import { isRawValue, SpecConfig } from '@cordisjs/spec'
 
-/** One tree-side mutation that has not reached the file yet, keyed by entry id. */
+/** The name of the component by which an entry is a group. */
+export const GROUP_NAME = '@cordisjs/group'
+
+/** The members of a group entry, or `undefined` for any other entry. */
+export function members(options: SpecConfig): SpecConfig[] | undefined {
+  if (options?.name !== GROUP_NAME) return
+  const config = options.config
+  if (isRawValue(config) && Array.isArray(config.__rawValue)) return config.__rawValue
+}
+
+/** One change that has not reached the file yet, keyed by entry id. */
 export type JournalRecord = JournalRecord.Remove | JournalRecord.Upsert
 
 export namespace JournalRecord {
@@ -11,27 +21,21 @@ export namespace JournalRecord {
 
   export interface Upsert {
     kind: 'upsert'
-    /** The entry did not exist when the tree first reported it. */
+    /** The entry was created at runtime and is not in the file yet. */
     created: boolean
-    /**
-     * The group the tree placed the entry in (`null` for the root), or
-     * `undefined` when the tree did not relocate it.
-     */
+    /** The group to place the entry in (`null` for the root list), or `undefined` when it stays in place. */
     parent: string | null | undefined
-    /** Index within `parent`; only meaningful alongside a `parent`. */
+    /** The index within `parent`, used on creation and transfer. */
     position: number
-    /**
-     * Per-key delta relative to the options the entry had when the change
-     * was reported; `undefined` deletes a key. Collected at report time: the
-     * live tree is reconciled asynchronously and may lag behind the file.
-     */
+    /** The changed keys; a key whose value is `undefined` is deleted. */
     changes: Dict
   }
 }
 
 export type Journal = Map<string, JournalRecord>
 
-export function diffOptions(legacy: EntryOptions, options: EntryOptions) {
+/** The changed keys of `options` relative to `legacy`, without `id`. */
+export function diffOptions(legacy: SpecConfig, options: SpecConfig) {
   const changes: Dict = {}
   for (const key of new Set([...Object.keys(legacy), ...Object.keys(options)])) {
     if (key === 'id') continue
@@ -70,54 +74,49 @@ export function merge(journal: Journal, id: string, record: JournalRecord) {
   }
 }
 
-export function record(journal: Journal, change: EntryChange, parent: string | null) {
-  const { id, options, legacy } = change
-  if (!options) {
-    return merge(journal, id, { kind: 'remove' })
-  }
-  const position = change.group.data.indexOf(options)
-  if (!legacy) {
-    return merge(journal, id, { kind: 'upsert', created: true, parent, position, changes: omit(options, ['id']) })
-  }
-  merge(journal, id, {
-    kind: 'upsert',
-    created: false,
-    parent: change.from ? parent : undefined,
-    position,
-    changes: diffOptions(legacy, options),
-  })
-}
-
 export interface FlatEntry {
+  /** The id of the parent group, or `null` for the root list. */
   parent: string | null
   position: number
-  options: EntryOptions
-  list: EntryOptions[]
+  options: SpecConfig
+  /** The list that holds the entry. */
+  list: SpecConfig[]
 }
 
-/** Index every entry (including nested group members) by id. */
-export function flatten(data: EntryOptions[], parent: string | null = null, result = new Map<string, FlatEntry>()) {
+/** Index every entry, members included, by id. */
+export function flatten(data: SpecConfig[], parent: string | null = null, result = new Map<string, FlatEntry>()) {
   data.forEach((options, position) => {
-    if (options.id) result.set(options.id, { parent, position, options, list: data })
-    if (options.group && Array.isArray(options.config)) {
-      flatten(options.config, options.id ?? null, result)
-    }
+    if (options?.id) result.set(options.id, { parent, position, options, list: data })
+    const list = members(options)
+    if (list) flatten(list, options.id ?? null, result)
   })
   return result
 }
 
-export function applyChanges(options: EntryOptions, changes: Dict, filter?: (key: string) => boolean) {
+/** The index path of an entry in a list, entering group entries only. */
+export function findEntry(list: SpecConfig[], id: string): PropertyKey[] | undefined {
+  for (const [index, options] of list.entries()) {
+    if (options?.id === id) return [index]
+    const children = members(options)
+    if (!children) continue
+    const path = findEntry(children, id)
+    if (path) return [index, 'config', ...path]
+  }
+}
+
+export function applyChanges(options: SpecConfig, changes: Dict, filter?: (key: string) => boolean) {
   for (const [key, value] of Object.entries(changes)) {
     if (filter && !filter(key)) continue
     if (value === undefined) {
       delete options[key]
     } else {
-      options[key] = value
+      // the journal keeps its own copy, apart from every tree it is applied to
+      options[key] = structuredClone(value)
     }
   }
 }
 
-export function detach(data: EntryOptions[], id: string) {
+export function detach(data: SpecConfig[], id: string) {
   const flat = flatten(data).get(id)
   if (!flat) return
   flat.list.splice(flat.list.indexOf(flat.options), 1)
@@ -125,16 +124,16 @@ export function detach(data: EntryOptions[], id: string) {
 }
 
 /**
- * Insert `options` under `parent` (a group id, or `null` for the root) at
- * `position`, clamped to the group's length. Returns false when the parent
- * group does not exist.
+ * Insert `options` under `parent` (a group id, or `null` for the root list)
+ * at `position`, clamped to the length of the list. Returns `false` when the
+ * parent group does not exist.
  */
-export function place(data: EntryOptions[], options: EntryOptions, parent: string | null, position: number) {
-  let list = data
+export function place(data: SpecConfig[], options: SpecConfig, parent: string | null, position: number) {
+  let list: SpecConfig[] | undefined = data
   if (parent !== null) {
     const group = flatten(data).get(parent)
-    if (!group?.options.group) return false
-    list = group.options.config ??= []
+    list = group && members(group.options)
+    if (!list) return false
   }
   list.splice(Math.min(position, list.length), 0, options)
   return true
@@ -143,10 +142,10 @@ export function place(data: EntryOptions[], options: EntryOptions, parent: strin
 /**
  * Overlay a journal onto `data` in place. `filter(id, key)` restricts which
  * changes apply; `key` is `null` when asking about the entry as a whole
- * (creation, removal, relocation).
+ * (creation, removal, transfer).
  */
 export function applyJournal(
-  data: EntryOptions[],
+  data: SpecConfig[],
   journal: Journal,
   filter: (id: string, key: string | null) => boolean = () => true,
   warn: (format: string, ...args: any[]) => void = () => {},
@@ -159,7 +158,7 @@ export function applyJournal(
     }
     const flat = flatten(data).get(id)
     if (!flat) {
-      const options = { id } as EntryOptions
+      const options = { id } as SpecConfig
       applyChanges(options, record.changes, key => filter(id, key))
       const parent = record.parent ?? null
       if (!place(data, options, parent, record.position)) {

@@ -1,11 +1,12 @@
 import { Context, Fiber, FiberState } from 'cordis'
-import Loader from '@cordisjs/loader'
 import Fs from '@cordisjs/fs'
 import NodeFs from '@cordisjs/fs-node'
+import Include from '@cordisjs/include'
 import Logger from '@cordisjs/logger-console'
+import { Spec } from '@cordisjs/spec'
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import { expect, describe, it, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest'
+import { expect, describe, it, beforeAll, afterAll, afterEach, beforeEach } from 'vitest'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import Hmr from '../src/index.ts'
 import { ModuleLoader } from '../src/runtime/index.ts'
@@ -58,21 +59,19 @@ function waitFor(condFn: () => boolean | any, timeout = 8000, interval = 100): P
   })
 }
 
-async function createContext(group: string, configFile: string): Promise<{ ctx: Context; fiber: Fiber }> {
+async function createContext(group: string, configFile: string): Promise<{ ctx: Context; fiber: Fiber; include: Include }> {
   const dir = copyFixtures(group)
   const ctx = new Context()
   await ctx.use(Logger)
   await ctx.use(Fs)
   await ctx.use(NodeFs)
-  const fiber = await ctx.use(Loader)
-  await ctx.loader.create({
-    name: '@cordisjs/include',
-    config: {
-      path: pathToFileURL(resolve(dir, configFile)).href,
-    },
+  const fiber = await ctx.use(Include, {
+    path: pathToFileURL(resolve(dir, configFile)).href,
   })
+  const include = fiber.ctx[Spec.hostKey] as Include
+  await include.settle()
   await waitFor(() => ctx.get('std:hmr'), 5000)
-  return { ctx, fiber }
+  return { ctx, fiber, include }
 }
 
 interface Gate {
@@ -83,21 +82,6 @@ interface Gate {
   entered?: () => void
   release?: () => void
   timer?: NodeJS.Timeout
-}
-
-function configTree(ctx: Context) {
-  for (const entry of ctx.loader.entries()) {
-    if (entry.subtree) return entry.subtree
-  }
-  throw new Error('config tree missing')
-}
-
-function findEntry(ctx: Context, id: string) {
-  for (const entry of ctx.loader.entries()) {
-    if (entry.options.id === id) return entry
-  }
-  const ids = [...ctx.loader.entries()].map(entry => entry.options.id)
-  throw new Error(`entry ${id} not found in ${ids.join(', ')}`)
 }
 
 function installGate(): Gate {
@@ -316,6 +300,7 @@ describe('HMR', () => {
     const component = fixture('disabled', 'component-disabled-hmr.ts')
     let ctx: Context
     let root: Fiber
+    let include: Include
     let gate: Gate
 
     beforeAll(async () => {
@@ -323,6 +308,7 @@ describe('HMR', () => {
       const started = await createContext('disabled', 'cordis-disabled.yml')
       ctx = started.ctx
       root = started.fiber
+      include = started.include
       await waitFor(() => gate.acquired === 1 && ctx.bail('hmr-test/get-value') === 'initial')
     }, 20000)
 
@@ -337,22 +323,18 @@ describe('HMR', () => {
     afterEach(async () => {
       // The next reload must not stop on this test's barrier.
       disarm(gate)
-      let entry: ReturnType<typeof findEntry> | undefined
-      try {
-        entry = findEntry(ctx, 'live')
-      } catch {
-        entry = undefined
-      }
+      const spec = include.resolve('live')
       component.restore()
       const reloaded = ctx.std.hmr.reconcile(() => [component.path])
       await reloaded
-      if (!entry) {
-        // The reload above does not reimport a component that is no longer an entry.
+      if (!spec) {
+        // The reload above does not reimport a component that is no longer mounted.
         dropCached('component-disabled-hmr')
-        await configTree(ctx).create({ id: 'live', name: './component-disabled-hmr' })
-      } else if (entry.disabled) {
-        await entry.update({ disabled: false })
+        include.create({ id: 'live', name: './component-disabled-hmr' })
+      } else if (spec.config.disabled) {
+        include.update('live', { disabled: false })
       }
+      await include.settle()
       await waitFor(() => ctx.bail('hmr-test/get-value') === 'initial')
     }, 20000)
 
@@ -363,19 +345,19 @@ describe('HMR', () => {
     })
 
     it('does not rebuild an entry disabled during unload', async () => {
-      const entry = findEntry(ctx, 'live')
-      const previous = entry.innerFiber!
+      const spec = include.resolve('live')!
+      const previous = spec['_innerFiber']!
       const inside = arm(gate)
       component.modify(content => content.replace("value = 'initial'", "value = 'should-not-live'"))
       const reloaded = ctx.std.hmr.reconcile(() => [component.path])
       await inside
 
-      await entry.update({ disabled: true })
+      include.update('live', { disabled: true })
       gate.release?.()
       await reloaded
+      await include.settle()
 
-      expect(entry.disabled).to.equal(true)
-      expect(entry.innerFiber).to.equal(previous)
+      expect(spec.config.disabled).to.equal(true)
       expect(previous.uid).to.equal(null)
       expect(ctx.bail('hmr-test/get-value')).to.equal(undefined)
       expect(gate.applies).to.equal(0)
@@ -383,119 +365,79 @@ describe('HMR', () => {
     }, 15000)
 
     it('does not rebuild an entry removed during unload', async () => {
-      const entry = findEntry(ctx, 'live')
-      const previous = entry.innerFiber!
+      const spec = include.resolve('live')!
+      const previous = spec['_innerFiber']!
       const inside = arm(gate)
       component.modify(content => content.replace("value = 'initial'", "value = 'removed-value'"))
       const reloaded = ctx.std.hmr.reconcile(() => [component.path])
       await inside
 
-      entry.parent.remove(entry.options.id)
-      // removal does not set `disabled`
-      expect(entry.disabled).to.equal(false)
+      include.remove('live')
       gate.release?.()
       await reloaded
+      await include.settle()
 
-      expect(entry.innerFiber).to.equal(previous)
       expect(previous.uid).to.equal(null)
       expect(ctx.bail('hmr-test/get-value')).to.equal(undefined)
       expect(gate.applies).to.equal(0)
       expect(liveUids(gate)).to.deep.equal([])
     }, 15000)
 
-    it('waits for a second re-enable init before deciding whether to rebuild', async () => {
-      const entry = findEntry(ctx, 'live')
-      const previous = entry.innerFiber!
+    it('does not duplicate an entry disabled and re-enabled during unload', async () => {
+      const spec = include.resolve('live')!
+      const previous = spec['_innerFiber']!
       const inside = arm(gate)
       component.modify(content => content.replace("value = 'initial'", "value = 'second-init'"))
       const reloaded = ctx.std.hmr.reconcile(() => [component.path])
       await inside
 
-      let releaseFirst!: () => void
-      let releaseSecond!: () => void
-      const firstHold = new Promise<void>((resolve) => { releaseFirst = resolve })
-      const secondHold = new Promise<void>((resolve) => { releaseSecond = resolve })
-      let patches = 0
-      let firstInstalled: Fiber | undefined
-      let updating: Promise<void> | undefined
-      let reenabled: Promise<void> | undefined
-      const patch = entry['_patchContext']
-      const spy = vi.spyOn(entry as unknown as { _patchContext: typeof patch }, '_patchContext').mockImplementation(async (diff) => {
-        if (++patches === 1) {
-          await firstHold
-        } else if (patches === 2) {
-          await secondHold
-        }
-        return patch.call(entry, diff)
-      })
-      const stop = () => spy.mockRestore()
-      try {
-        await entry.update({ disabled: true })
-        updating = entry.update({ disabled: false })
-        await waitFor(() => patches === 1)
-        // Joining through init() observes its completion before the outer update().
-        reenabled = entry.init().then(() => {
-          firstInstalled = entry.innerFiber
-          void entry.update({ disabled: true })
-          return entry.update({ disabled: false })
-        })
+      include.update('live', { disabled: true })
+      include.update('live', { disabled: false })
+      gate.release?.()
+      await reloaded
+      await include.settle()
 
-        gate.release?.()
-        // HMR was already awaiting this unload before the test joins it.
-        await previous.await()
-        releaseFirst()
-        await waitFor(() => patches === 2)
-        releaseSecond()
-        await Promise.all([updating, reenabled, reloaded])
-        await firstInstalled?.await()
-        await ctx.loader.await()
-
-        expect(patches).to.equal(2)
-        expect(ctx.bail('hmr-test/get-value')).to.equal('second-init')
-        // one per re-enable, none from HMR
-        expect(gate.applies).to.equal(2)
-        expect(liveUids(gate)).to.deep.equal([entry.innerFiber!.uid])
-      } finally {
-        releaseFirst()
-        releaseSecond()
-        disarm(gate)
-        stop()
-        await Promise.allSettled([updating, reenabled, reloaded])
-        // Remove any duplicate produced by a failing implementation before cleanup reloads.
-        const current = entry.innerFiber && Object.getPrototypeOf(entry.innerFiber)
-        await Promise.all(gate.fibers.filter(fiber => fiber !== current).map(fiber => fiber.dispose()))
-      }
+      expect(previous.uid).to.equal(null)
+      expect(ctx.bail('hmr-test/get-value')).to.equal('second-init')
+      expect(gate.applies).to.equal(1)
+      expect(liveUids(gate)).to.deep.equal([spec['_innerFiber']!.uid])
     }, 15000)
 
     it('rebuilds a child of an active host that reused the component', async () => {
-      const entry = findEntry(ctx, 'live')
-      const previous = entry.innerFiber!
-      await configTree(ctx).create({ id: 'host', name: './component-host' })
-      const host = findEntry(ctx, 'host')
-      const hostRoot = host.innerFiber!
-      await waitFor(() => liveUids(gate).length === 2)
-      const appliesBefore = gate.applies
+      const spec = include.resolve('live')!
+      const previous = spec['_innerFiber']!
+      include.create({ id: 'host', name: './component-host' })
+      await include.settle()
+      const host = include.resolve('host')!
+      const hostRoot = host['_innerFiber']!
+      try {
+        await waitFor(() => liveUids(gate).length === 2)
+        const appliesBefore = gate.applies
 
-      const inside = arm(gate)
-      component.modify(content => content.replace("value = 'initial'", "value = 'from-host'"))
-      const reloaded = ctx.std.hmr.reconcile(() => [component.path])
-      await inside
-      await waitFor(() => gate.acquired === 0)
-      gate.release?.()
-      await reloaded
-      await waitFor(() => ctx.bail('hmr-test/get-value') === 'from-host')
+        const inside = arm(gate)
+        component.modify(content => content.replace("value = 'initial'", "value = 'from-host'"))
+        const reloaded = ctx.std.hmr.reconcile(() => [component.path])
+        await inside
+        await waitFor(() => gate.acquired === 0)
+        gate.release?.()
+        await reloaded
+        await waitFor(() => ctx.bail('hmr-test/get-value') === 'from-host')
 
-      // both the entry root and the child of the host are rebuilt in place
-      expect(gate.applies - appliesBefore).to.equal(2)
-      expect(entry.innerFiber).to.equal(previous)
-      expect(liveUids(gate)).to.have.length(2)
-      // rebuilding the child does not take over the host's entry root
-      expect(host.innerFiber).to.equal(hostRoot)
+        // both the spec root and the child of the host are rebuilt in place
+        expect(gate.applies - appliesBefore).to.equal(2)
+        expect(spec['_innerFiber']).to.equal(previous)
+        expect(liveUids(gate)).to.have.length(2)
+        // rebuilding the child does not take over the host's spec root
+        expect(host['_innerFiber']).to.equal(hostRoot)
 
-      await host.update({ disabled: true })
-      await hostRoot.await()
-      expect(hostRoot.uid).to.equal(null)
-      expect(liveUids(gate)).to.deep.equal([entry.innerFiber!.uid])
+        include.update('host', { disabled: true })
+        await include.settle()
+        expect(hostRoot.uid).to.equal(null)
+        expect(liveUids(gate)).to.deep.equal([spec['_innerFiber']!.uid])
+      } finally {
+        include.remove('host')
+        await include.settle()
+      }
     }, 15000)
 
     it('skips a child whose host is replaced during unload', async () => {
@@ -505,11 +447,11 @@ describe('HMR', () => {
           if (message.type === 'warn') warnings.push(message.args[0])
         },
       })
-      let host: ReturnType<typeof findEntry> | undefined
       try {
-        await configTree(ctx).create({ id: 'host', name: './component-host' })
-        host = findEntry(ctx, 'host')
-        const hostRoot = host.innerFiber!
+        include.create({ id: 'host', name: './component-host' })
+        await include.settle()
+        const host = include.resolve('host')!
+        const hostRoot = host['_innerFiber']!
         await waitFor(() => liveUids(gate).length === 2)
 
         const inside = arm(gate)
@@ -518,21 +460,22 @@ describe('HMR', () => {
         await inside
         await waitFor(() => gate.acquired === 0)
 
-        await host.update({ disabled: true })
-        await host.update({ disabled: false })
-        expect(hostRoot.uid).to.equal(null)
-        expect(host.innerFiber?.uid ?? null).to.not.equal(null)
+        include.update('host', { disabled: true })
+        await waitFor(() => hostRoot.uid === null)
+        include.update('host', { disabled: false })
 
         gate.release?.()
         await reloaded
+        await include.settle()
 
         // the stale child would be rebuilt under the disposed host and throw
         expect(warnings.filter(w => w.includes('failed to reload'))).to.deep.equal([])
-        // the entry root and the child mounted by the new host
+        // the spec root and the child mounted by the new host
         expect(liveUids(gate).length).to.equal(2)
       } finally {
         dispose()
-        host?.parent.remove(host.options.id)
+        include.remove('host')
+        await include.settle()
       }
     }, 15000)
   })

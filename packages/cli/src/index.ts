@@ -1,6 +1,5 @@
 import { Context, DisposableList, Service } from 'cordis'
 import { Dict, hyphenate, Time } from 'cosmokit'
-import type {} from '@cordisjs/loader'
 import { CliSyntaxError, Command, CommandConfig, ParseArgument } from './command.ts'
 import { Input } from './parser.ts'
 import * as help from './help.ts'
@@ -125,10 +124,15 @@ export class Cli extends Service {
 
     help.apply(ctx)
 
-    if (ctx[Symbol.for('cordis.entry')]) {
-      ctx.inject({
-        loader: { await: true },
-      }, () => this.executeArgv())
+    const host = (ctx as any)[Symbol.for('cordis.spec.host')] as { settle?: () => Promise<void> } | undefined
+    if (host?.settle) {
+      ctx.effect(() => {
+        let active = true
+        host.settle!().then(() => {
+          if (active) return this.executeArgv()
+        }, () => {})
+        return () => { active = false }
+      })
     }
   }
 

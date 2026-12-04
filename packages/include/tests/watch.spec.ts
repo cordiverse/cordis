@@ -2,8 +2,7 @@ import MemoryFs from '@cordisjs/fs-memory'
 import { Watcher } from '@cordisjs/fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fileURLToPath } from 'node:url'
-import * as yaml from 'yaml'
-import { harness, component } from './utils.ts'
+import { harness, component, dump } from './utils.ts'
 
 // records the watches that it serves
 class WatchedFs extends MemoryFs {
@@ -34,8 +33,8 @@ describe('Include watch', () => {
 
   it('restarts when `watch` is toggled', async () => {
     const app = await setup('watch.yml', '[]\n')
-    await app.ctx.loader.update(app.id, { config: { path: './fixtures/watch.yml', watch: true } })
-    await app.ctx.loader.store[app.id]!.innerFiber!.await()
+    await app.fiber.update({ path: './fixtures/watch.yml', watch: true })
+    await app.fiber.settle()
     expect(WatchedFs.paths).to.deep.equal([app.filename])
   })
 
@@ -45,21 +44,22 @@ describe('Include watch', () => {
 
     // two runtime writes, each replacing the file through a rename
     for (const value of [1, 2]) {
-      await app.update('a', { config: { tag: 'a', value } })
+      app.update('a', { config: { tag: 'a', value } })
       await app.include().refresh()
     }
     expect(await app.text()).toContain('value: 2')
-    const settled = refresh.mock.calls.length
 
     // an external edit reaches the tree through the watch alone
-    const external = yaml.stringify([component('a', 3)])
+    const external = dump([component('a', 3)])
     await app.write(external)
     await app.include().flush()
-    await app.ctx.loader.await()
+    await app.include().settle()
     expect(app.config('a')?.value).toBe(3)
 
     // and the writes of the include itself do not start a feedback loop
-    expect(refresh.mock.calls.length - settled).toBeLessThanOrEqual(3)
+    const calls = refresh.mock.calls.length
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(refresh.mock.calls.length).toBe(calls)
     expect(await app.text()).toBe(external)
   }, 10000)
 })

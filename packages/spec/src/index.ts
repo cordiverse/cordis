@@ -3,9 +3,11 @@ import type {} from '@cordisjs/fs'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
 import { formatLocation, interpolate, isJsExpr, isRawValue, JsExpr, SourceLocation, swap } from './expression.ts'
-import { isObject, SpecRuntime } from './runtime.ts'
+import { callHost, isObject, SpecRuntime } from './runtime.ts'
 
 export * from './expression.ts'
+export { getImporter, setImporter, unwrapExports } from './import.ts'
+export type { Importer } from './import.ts'
 
 declare module 'cordis' {
   interface Context {
@@ -32,6 +34,18 @@ export interface SpecHost {
   locate?(spec: Spec, path: PropertyKey[], offset?: number): SourceLocation | undefined
   /** Report a lifecycle step of the inner fiber of `spec`. */
   report?(type: 'apply' | 'reload' | 'unload', fiber: Fiber, spec: Spec): void
+  /**
+   * Persist a change written back by the component of `spec`:
+   * - `{ config }` for a self-update;
+   * - `{ disabled: true }` for a self-disposal.
+   */
+  commit?(spec: Spec, patch: Partial<SpecConfig>): void
+  /** Register `spec`, called on its construction. */
+  attach?(spec: Spec): void
+  /** Notify that `spec` is unloading, where `task` settles once it has unloaded. */
+  detach?(spec: Spec, task: Promise<void>): void
+  /** Wait until every declaration of the host has settled. */
+  settle?(): Promise<void>
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -159,12 +173,16 @@ export class Spec {
     // on the context of the spec fiber, so that `fiber.ctx[Spec.key]` reads it
     ctx[Spec.key] = this
     this.ctx = ctx.extend({ [Context.isolate]: Object.create(ctx[Context.isolate]) })
+    // before the first evaluation, whose errors the host may locate
+    callHost(host, host.attach, this)
 
     ctx.effect(() => () => {
       if (ctx[Spec.key] === this) delete ctx[Spec.key]
       this._failure = undefined
       this._stop()
-      return this._innerFiber?.settle().then(noop, noop)
+      const task = this._innerFiber?.settle().then(noop, noop) ?? Promise.resolve()
+      callHost(host, host.detach, this, task)
+      return task
     }, 'spec')
 
     ctx.on('internal/update', (next: SpecConfig) => {
@@ -343,28 +361,17 @@ export class Spec {
     }
   }
 
+  /** The pending work of this declaration, or `undefined` when it is idle. */
+  get inertia(): Promise<unknown> | undefined {
+    return this.ctx.fiber.inertia
+      ?? this._outerFiber?.inertia
+      ?? (this._innerFiber?.uid === null ? this._innerFiber.settle().catch(noop) : undefined)
+      ?? this._runtime?.['_pending']()
+  }
+
   /** Wait until all pending work of this spec and its inner fiber have settled. */
   async settle(): Promise<void> {
-    while (true) {
-      if (this.ctx.fiber.inertia) {
-        await this.ctx.fiber.inertia
-        continue
-      }
-      if (this._outerFiber?.inertia) {
-        await this._outerFiber.inertia
-        continue
-      }
-      if (this._innerFiber?.uid === null) {
-        await this._innerFiber.settle().catch(noop)
-        continue
-      }
-      const task = this._runtime?.['_pending']()
-      if (task) {
-        await task
-        continue
-      }
-      break
-    }
+    for (let task = this.inertia; task; task = this.inertia) await task
     await this.ctx.fiber.settle()
     if (this._failure) throw this._failure.error
     await this._outerFiber?.settle()
