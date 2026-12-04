@@ -24,10 +24,11 @@ export const name = 'component-tree'
 export async function apply(ctx: Context) {
   ctx.on('hmr-test/get-tree', () => version)
   await ctx.use(async (ctx: Context) => {
-    const fiber = await ctx.use(Group, [{
+    const fiber = ctx.use(Group, [{
       id: 'nested',
       name: './component-nested',
     }])
+    await fiber
     await fiber.ctx[Group.key]!.settle()
   })
 

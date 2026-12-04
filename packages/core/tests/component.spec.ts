@@ -30,7 +30,8 @@ describe('Component', () => {
     const root = new Context()
     const callback = mock.fn()
     const options = { foo: 'bar' }
-    const fiber = await root.plugin(callback, options)
+    const fiber = root.plugin(callback, options)
+    await fiber
 
     expect(callback.mock.calls).to.have.length(1)
     expect(callback.mock.calls[0].arguments[1]).to.deep.equal(options)
@@ -108,7 +109,8 @@ describe('Component', () => {
     const root = new Context()
     const callback = mock.fn()
     root.on(event, callback)
-    const fiber = await root.use(component)
+    const fiber = root.use(component)
+    await fiber
 
     // 4 handlers by now
     expect(callback.mock.calls).to.have.length(0)
@@ -144,7 +146,8 @@ describe('Component', () => {
 
     const root = new Context()
     const before = getHookSnapshot(root)
-    const fiber = await root.use(component)
+    const fiber = root.use(component)
+    await fiber
     const after = getHookSnapshot(root)
     await fiber.dispose()
     expect(before).to.deep.equal(getHookSnapshot(root))
@@ -184,7 +187,8 @@ describe('Component', () => {
     }
 
     const root = new Context()
-    const fiber = await root.use(Foo)
+    const fiber = root.use(Foo)
+    await fiber
     expect(start.mock.calls).to.have.length(1)
     expect(stop.mock.calls).to.have.length(0)
     await fiber.dispose()

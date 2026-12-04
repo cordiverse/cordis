@@ -38,7 +38,8 @@ export async function start(config: Config) {
   await ctx.use(Fs, { baseUrl: config.baseUrl })
   await ctx.use(NodeFs)
   for (const item of config.prelude ?? []) {
-    const fiber = await ctx.use(spec, item)
+    const fiber = ctx.use(spec, item)
+    await fiber
     await fiber.ctx[Spec.key]?.settle().catch(noop)
   }
   await ctx.use(Include, {

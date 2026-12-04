@@ -7,9 +7,10 @@ describe('Effects', () => {
   it('dispose by component', async () => {
     const root = new Context()
     const dispose = mock.fn()
-    const fiber = await root.use((ctx) => {
+    const fiber = root.use((ctx) => {
       ctx.effect(() => dispose, 'test')
     })
+    await fiber
     expect(fiber.getEffects()).to.deep.equal([
       { label: 'test', children: [] },
     ])

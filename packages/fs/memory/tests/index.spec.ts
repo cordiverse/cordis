@@ -65,16 +65,22 @@ describe('MemoryFs', () => {
     for (const fiber of fibers.splice(0)) await fiber.dispose()
   })
 
+  // settles a fiber, which is disposed after the test
+  async function settle(fiber: Fiber) {
+    fibers.push(fiber)
+    await fiber
+  }
+
   // a context with `std:fs` and no provider
   async function context() {
     const ctx = new Context()
-    fibers.push(await ctx.use(Fs, { baseUrl: 'memory:///' }))
+    await settle(ctx.use(Fs, { baseUrl: 'memory:///' }))
     return ctx
   }
 
   async function setup(files: MemoryFs.Tree = {}) {
     const ctx = await context()
-    fibers.push(await ctx.use(MemoryFs, { files }))
+    await settle(ctx.use(MemoryFs, { files }))
     return ctx
   }
 
@@ -82,7 +88,7 @@ describe('MemoryFs', () => {
   async function start(ctx: Context, config: MemoryFs.Config) {
     const fiber = ctx.use(MemoryFs, config)
     fibers.push(fiber)
-    await fiber.await().catch(() => {})
+    await fiber.then(undefined, () => {})
     return fiber.state
   }
 
@@ -118,8 +124,8 @@ describe('MemoryFs', () => {
   describe('mount', () => {
     it('mounts at `memory:` by default, or at `config.mount`', async () => {
       const ctx = await setup({ 'a.txt': 'foo' })
-      fibers.push(await ctx.use(MemoryFs, { mount: 'other:', files: { 'a.txt': 'bar' } }))
-      fibers.push(await ctx.use(MemoryFs, { mount: 'mem://data', files: { 'a.txt': 'baz' } }))
+      await settle(ctx.use(MemoryFs, { mount: 'other:', files: { 'a.txt': 'bar' } }))
+      await settle(ctx.use(MemoryFs, { mount: 'mem://data', files: { 'a.txt': 'baz' } }))
       expect(await ctx.std.fs.file('memory:///a.txt').text()).to.equal('foo')
       expect(await ctx.std.fs.file('other:///a.txt').text()).to.equal('bar')
       expect(await ctx.std.fs.file('mem://data/a.txt').text()).to.equal('baz')
@@ -128,13 +134,13 @@ describe('MemoryFs', () => {
     it('takes absolute keys for a mount at a scheme whose URLs require a host', async () => {
       const ctx = await setup()
       expect(await start(ctx, { mount: 'https:' })).to.equal(FiberState.ACTIVE)
-      fibers.push(await ctx.use(MemoryFs, { mount: 'wss:', files: { 'wss://app/a.txt': 'foo' } }))
+      await settle(ctx.use(MemoryFs, { mount: 'wss:', files: { 'wss://app/a.txt': 'foo' } }))
       expect(await ctx.std.fs.file('wss://app/a.txt').text()).to.equal('foo')
     })
 
     it('takes absolute keys of any scheme for a mount at the empty string', async () => {
       const ctx = await context()
-      fibers.push(await ctx.use(MemoryFs, { mount: '', files: { 'https://app/a.txt': 'foo', 'file:///b.txt': 'bar' } }))
+      await settle(ctx.use(MemoryFs, { mount: '', files: { 'https://app/a.txt': 'foo', 'file:///b.txt': 'bar' } }))
       expect(await ctx.std.fs.file('https://app/a.txt').text()).to.equal('foo')
       expect(await ctx.std.fs.file('file:///b.txt').text()).to.equal('bar')
     })
@@ -291,8 +297,8 @@ describe('MemoryFs', () => {
         }
       }
       const ctx = await context()
-      fibers.push(await ctx.use(RecordingFs, { mount: 'memory://one/', files: { 'src/a.txt': 'foo', 'src/sub/b.txt': 'bar' } }))
-      fibers.push(await ctx.use(RecordingFs, { mount: 'memory://two/' }))
+      await settle(ctx.use(RecordingFs, { mount: 'memory://one/', files: { 'src/a.txt': 'foo', 'src/sub/b.txt': 'bar' } }))
+      await settle(ctx.use(RecordingFs, { mount: 'memory://two/' }))
 
       await ctx.std.fs.copy('memory://one/src', 'memory://two/dest', { recursive: true })
       expect(await ctx.std.fs.file('memory://two/dest/a.txt').text()).to.equal('foo')

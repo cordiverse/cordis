@@ -270,7 +270,7 @@ describe('Events', () => {
     await child
 
     await child.update({ n: 1 })
-    await child.settle()
+    await child
     expect(removed.mock.calls).to.have.length(0)
     expect(remaining.mock.calls).to.have.length(1)
     expect(loaded).to.deep.equal([0, 1])
@@ -363,11 +363,12 @@ describe('Events', () => {
     const { root } = setup()
     const logs = captureLogs(root)
     const reason = new Error('async')
-    const fiber = await root.plugin((ctx) => {
+    const fiber = root.plugin((ctx) => {
       ctx.on(event, async () => {
         throw reason
       })
     })
+    await fiber
     const unhandled = mock.fn()
     process.on('unhandledRejection', unhandled)
     try {
@@ -541,11 +542,11 @@ describe('Events', () => {
 
       await fiber
       await fiber.update({ n: 1 })
-      await fiber.settle()
+      await fiber
       await fiber.update({ n: 2 })
-      await fiber.settle()
+      await fiber
       await fiber.update({ n: 3 })
-      await fiber.settle()
+      await fiber
       expect(calls).to.deep.equal([1, 2, 3])
     })
 
@@ -585,13 +586,13 @@ describe('Events', () => {
 
       await fiber
       await fiber.update({ n: 1 })
-      await fiber.settle()
+      await fiber
       expect(order).to.deep.equal(['d', 'b', 'a', 'c'])
 
       order.length = 0
       dispose()
       await fiber.update({ n: 2 })
-      await fiber.settle()
+      await fiber
       expect(order).to.deep.equal(['d', 'a', 'c'])
     })
 
@@ -613,9 +614,9 @@ describe('Events', () => {
 
       await fiber
       await fiber.update({ n: 1 })
-      await fiber.settle()
+      await fiber
       await fiber.update({ n: 2 })
-      await fiber.settle()
+      await fiber
       expect(globalCalls).to.deep.equal([1, 2])
       expect(localCalls).to.deep.equal([1, 2])
     })

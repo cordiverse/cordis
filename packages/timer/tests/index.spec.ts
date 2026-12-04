@@ -211,12 +211,13 @@ describe('ctx.std.timer', () => {
     it('async iterator (context dispose)', withContext(async (ctx) => {
       const callback = mock.fn()
       let iterator!: AsyncIterableIterator<void>
-      const fiber = await ctx.use({
+      const fiber = ctx.use({
         inject: ['std:timer'],
         apply: (ctx) => {
           iterator = ctx.interval(1000)
         },
       })
+      await fiber
       async function iterate() {
         for await (const _ of iterator) {
           callback()
@@ -239,12 +240,13 @@ describe('ctx.std.timer', () => {
 
     it('async iterator (context dispose with concurrent reads)', withContext(async (ctx) => {
       let iterator!: AsyncIterableIterator<void>
-      const fiber = await ctx.use({
+      const fiber = ctx.use({
         inject: ['std:timer'],
         apply: (ctx) => {
           iterator = ctx.interval(1000)
         },
       })
+      await fiber
       const reads = [iterator.next(), iterator.next(), iterator.next()]
       await fiber.dispose()
       for (const read of reads) {
@@ -323,12 +325,13 @@ describe('ctx.std.timer', () => {
     it('context dispose', withContext(async (ctx) => {
       const callback = mock.fn()
       let throttled!: () => void
-      const fiber = await ctx.use({
+      const fiber = ctx.use({
         inject: ['std:timer'],
         apply: (ctx) => {
           throttled = ctx.throttle(callback, 1000)
         },
       })
+      await fiber
       throttled()
       assert.strictEqual(callback.mock.calls.length, 1)
       await vi.advanceTimersByTimeAsync(500)
@@ -366,7 +369,7 @@ describe('ctx.std.timer', () => {
     it('context dispose with re-entrant callback', withContext(async (ctx) => {
       const callback = mock.fn()
       let throttled!: () => void
-      const fiber = await ctx.use({
+      const fiber = ctx.use({
         inject: ['std:timer'],
         apply: (ctx) => {
           throttled = ctx.throttle(() => {
@@ -375,6 +378,7 @@ describe('ctx.std.timer', () => {
           }, 1000)
         },
       })
+      await fiber
       throttled()
       assert.strictEqual(callback.mock.calls.length, 1)
       await fiber.dispose()
@@ -412,12 +416,13 @@ describe('ctx.std.timer', () => {
     it('context dispose', withContext(async (ctx) => {
       const callback = mock.fn()
       let debounced!: () => void
-      const fiber = await ctx.use({
+      const fiber = ctx.use({
         inject: ['std:timer'],
         apply: (ctx) => {
           debounced = ctx.debounce(callback, 1000)
         },
       })
+      await fiber
       debounced()
       await fiber.dispose()
       await vi.advanceTimersByTimeAsync(2000)

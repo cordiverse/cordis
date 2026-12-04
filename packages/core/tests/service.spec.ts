@@ -60,11 +60,12 @@ describe('Service', () => {
     expect(root.foo.value).to.equal(1)
     expect(logs.warn).to.have.length(0)
 
-    const fiber = await root.inject(['foo'], (ctx) => {
+    const fiber = root.inject(['foo'], (ctx) => {
       root.foo.increase()
       expect(ctx.foo.value).to.equal(2)
       expect(logs.warn).to.have.length(0)
     })
+    await fiber
 
     await fiber.dispose()
     root.foo.increase()
@@ -95,10 +96,11 @@ describe('Service', () => {
     root.foo.increase()
     expect(root.foo.value).to.equal(1)
 
-    const fiber = await root.inject(['foo'], (ctx) => {
+    const fiber = root.inject(['foo'], (ctx) => {
       root.foo.increase()
       expect(root.foo.value).to.equal(2)
     })
+    await fiber
 
     await fiber.dispose()
     root.foo.increase()
@@ -115,7 +117,8 @@ describe('Service', () => {
 
     const root = new Context()
     const before = getHookSnapshot(root)
-    const fiber = await root.use(Test)
+    const fiber = root.use(Test)
+    await fiber
     const after = getHookSnapshot(root)
     await fiber.dispose()
     expect(before).to.deep.equal(getHookSnapshot(root))
@@ -207,7 +210,7 @@ describe('Service', () => {
     await sleep()
     expect(callback.mock.calls).to.have.length(1)
     fiber.restart()
-    await fiber.settle()
+    await fiber
     expect(seq).to.deep.equal(['dependent', 'foo'])
     await sleep()
     expect(callback.mock.calls).to.have.length(2)
@@ -217,7 +220,7 @@ describe('Service', () => {
     const root = new Context()
     const started = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
-    const provider = await root.use({
+    const provider = root.use({
       apply(ctx: Context) {
         ctx.provide('foo', { value: 1 })
         ctx.on('internal/update', async () => {
@@ -226,6 +229,7 @@ describe('Service', () => {
         })
       },
     })
+    await provider
     const consumer = mock.fn((_ctx: Context) => {})
     const updating = provider.update({})
     await started.promise
@@ -239,7 +243,7 @@ describe('Service', () => {
 
     release.resolve()
     await updating
-    await provider.settle()
+    await provider
     expect(provider.state).to.equal(FiberState.ACTIVE)
     expect(child.ctx.foo.value).to.equal(1)
     await root.fiber.dispose()

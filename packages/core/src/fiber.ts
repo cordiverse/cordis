@@ -136,7 +136,7 @@ export namespace Fiber {
   }
 }
 
-export class Fiber {
+export class Fiber implements PromiseLike<void> {
   public uid: number | null
   public readonly ctx: Context
   public state = FiberState.PENDING
@@ -249,7 +249,7 @@ export class Fiber {
       }
       this.dispose = async () => {
         this.restart()
-        await this.settle()
+        await this
       }
     }
   }
@@ -677,17 +677,19 @@ export class Fiber {
     if (this._pendingUpdates.length) this._updateInactive()
   }
 
-  async settle() {
+  /** @deprecated Use `await fiber` or `fiber.then()` instead. */
+  async await() {
     while (this.inertia) {
       await this.inertia
     }
     if (this._failure) throw this._failure.error
-    return this
   }
 
-  /** @deprecated Use `fiber.settle()` instead. */
-  await() {
-    return this.settle()
+  then<T = void, U = never>(
+    onFulfilled?: ((value: void) => T | PromiseLike<T>) | null,
+    onRejected?: ((reason: any) => U | PromiseLike<U>) | null,
+  ): Promise<T | U> {
+    return this.await().then(onFulfilled, onRejected)
   }
 
   private _bump() {

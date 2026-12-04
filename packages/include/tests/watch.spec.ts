@@ -34,7 +34,7 @@ describe('Include watch', () => {
   it('restarts when `watch` is toggled', async () => {
     const app = await setup('watch.yml', '[]\n')
     await app.fiber.update({ path: './fixtures/watch.yml', watch: true })
-    await app.fiber.settle()
+    await app.fiber
     expect(WatchedFs.paths).to.deep.equal([app.filename])
   })
 

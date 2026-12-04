@@ -104,7 +104,7 @@ export class SpecRuntime {
     }
     const fiber = spec['_innerFiber']
     if (!fiber || fiber.uid !== null || fiber.parent.fiber !== this.ctx.fiber) return
-    return fiber.settle().then(noop, noop)
+    return fiber.then(noop, noop)
   }
 
   private _getFiber() {
@@ -205,7 +205,7 @@ export class SpecRuntime {
         const [exports] = await Promise.all([
           importModule(name, spec['_baseUrl'], spec['_getStack']),
           // the previous inner fiber, if any, is unloading
-          spec['_innerFiber']?.settle().catch(noop),
+          spec['_innerFiber']?.then(noop, noop),
         ])
         if (cancelled()) return
         this._start(unwrapExports(exports))
@@ -247,7 +247,7 @@ export class SpecRuntime {
         self._report('unload', this)
 
         // the fiber stays in `spec._innerFiber` until it settles
-        this.settle().catch(noop).then(() => {
+        this.then(noop, noop).then(() => {
           if (spec['_innerFiber'] === this) spec['_innerFiber'] = undefined
         })
 
@@ -262,7 +262,7 @@ export class SpecRuntime {
         self._intercept = undefined
         return self._commit({ disabled: true })
       },
-    }).ctx.fiber
+    })
     this._report('apply', fiber)
   }
 }

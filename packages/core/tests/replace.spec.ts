@@ -9,11 +9,12 @@ describe('registry.replace()', () => {
     const disposeOld = mock.fn()
     const old = mock.fn((ctx: Context, config: any) => () => disposeOld())
     const next = mock.fn()
-    const fiber = await root.use(old, { foo: 1 })
+    const fiber = root.use(old, { foo: 1 })
+    await fiber
     const { uid } = fiber
 
     const replaced = root.registry.replace(old, next)
-    await Promise.all(replaced.map(fiber => fiber.await()))
+    await Promise.all(replaced)
 
     expect(replaced).to.have.length(1)
     expect(disposeOld.mock.calls).to.have.length(1)
@@ -34,8 +35,10 @@ describe('registry.replace()', () => {
     root.on('internal/replace', (fiber) => {
       runtimes.push(fiber.runtime)
     })
-    const a = await root.use(old)
-    const b = await root.use(old)
+    const a = root.use(old)
+    await a
+    const b = root.use(old)
+    await b
 
     const replaced = root.registry.replace(old, next)
     expect(replaced).to.have.members([a, b])
@@ -53,7 +56,7 @@ describe('registry.replace()', () => {
     const next = { Config: schema(value => ({ ...value, version: 2 })), apply }
     await root.use(old, { foo: 1 })
 
-    await Promise.all(root.registry.replace(old, next).map(fiber => fiber.await()))
+    await Promise.all(root.registry.replace(old, next))
     expect(apply.mock.calls[0].arguments[1]).to.deep.equal({ foo: 1, version: 2 })
   })
 
@@ -62,16 +65,17 @@ describe('registry.replace()', () => {
     const old = { apply() {} }
     const apply = mock.fn()
     const next = { inject: ['dep'], apply }
-    const fiber = await root.use(old)
+    const fiber = root.use(old)
+    await fiber
 
     root.registry.replace(old, next)
-    await fiber.await()
+    await fiber
     expect(Object.keys(fiber.inject)).to.deep.equal(['dep'])
     expect(fiber.state).to.equal(FiberState.PENDING)
     expect(apply.mock.calls).to.have.length(0)
 
     root.provide('dep', {})
-    await fiber.await()
+    await fiber
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     expect(apply.mock.calls).to.have.length(1)
   })
@@ -80,11 +84,12 @@ describe('registry.replace()', () => {
     const root = new Context()
     const old = { inject: ['missing'], apply() {} }
     const next = mock.fn()
-    const fiber = await root.use(old)
+    const fiber = root.use(old)
+    await fiber
     expect(fiber.state).to.equal(FiberState.PENDING)
 
     root.registry.replace(old, next)
-    await fiber.await()
+    await fiber
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     expect(next.mock.calls).to.have.length(1)
   })
@@ -94,24 +99,27 @@ describe('registry.replace()', () => {
     root.provide('available', {})
     const old = { inject: ['missing'], apply() {} }
     const apply = mock.fn()
-    const fiber = await root.use(old)
+    const fiber = root.use(old)
+    await fiber
     expect(fiber.state).to.equal(FiberState.PENDING)
 
     root.registry.replace(old, { inject: ['available'], apply })
-    await fiber.await()
+    await fiber
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     expect(apply.mock.calls).to.have.length(1)
   })
 
   it('stops depending on a dependency that the new component drops', async () => {
     const root = new Context()
-    const provider = await root.use(ctx => ctx.provide('dep', {}))
+    const provider = root.use(ctx => ctx.provide('dep', {}))
+    await provider
     const old = { inject: ['dep'], apply() {} }
     const next = mock.fn()
-    const fiber = await root.use(old)
+    const fiber = root.use(old)
+    await fiber
 
     root.registry.replace(old, next)
-    await fiber.await()
+    await fiber
     // the provider does not wait for the fiber to unload, nor is the fiber reloaded
     await Promise.race([provider.restart(), sleep(1000).then(() => { throw new Error('not settled') })])
     expect(fiber.state).to.equal(FiberState.ACTIVE)
@@ -128,16 +136,17 @@ describe('registry.replace()', () => {
     }
     const values: string[] = []
     await root.use(old)
-    const consumer = await root.use({
+    const consumer = root.use({
       inject: ['replaced'],
       apply: (ctx: Context) => {
         values.push(ctx.get('replaced' as any).value)
       },
     })
+    await consumer
 
     const [fiber] = root.registry.replace(old, next)
-    await fiber.await()
-    await consumer.await()
+    await fiber
+    await consumer
     expect(values).to.deep.equal(['old', 'next'])
     expect(consumer.state).to.equal(FiberState.ACTIVE)
   })
@@ -146,11 +155,13 @@ describe('registry.replace()', () => {
     const root = new Context()
     const old = mock.fn()
     const next = mock.fn()
-    const a = await root.use(old, 'a')
-    const b = await root.use(next, 'b')
+    const a = root.use(old, 'a')
+    await a
+    const b = root.use(next, 'b')
+    await b
 
     root.registry.replace(old, next)
-    await a.await()
+    await a
 
     expect(root.registry.size).to.equal(1)
     expect(a.runtime).to.equal(b.runtime)
@@ -164,11 +175,11 @@ describe('registry.replace()', () => {
     const old = () => { throw new Error('failed') }
     const next = mock.fn()
     const fiber = root.use(old)
-    await fiber.await().catch(() => {})
+    await fiber.then(undefined, () => {})
     expect(fiber.state).to.equal(FiberState.FAILED)
 
     root.registry.replace(old, next)
-    await fiber.await()
+    await fiber
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     expect(next.mock.calls).to.have.length(1)
   })
@@ -176,10 +187,11 @@ describe('registry.replace()', () => {
   it('leaves a fiber failed when the new component fails to apply', async () => {
     const root = new Context()
     const old = () => {}
-    const fiber = await root.use(old)
+    const fiber = root.use(old)
+    await fiber
 
     root.registry.replace(old, () => { throw new Error('failed') })
-    await expect(fiber.await()).rejects.toThrow('failed')
+    await expect(fiber).rejects.toThrow('failed')
     expect(fiber.state).to.equal(FiberState.FAILED)
   })
 
@@ -222,10 +234,11 @@ describe('registry.replace()', () => {
     const a = mock.fn()
     const b = mock.fn()
     const c = mock.fn()
-    const fiber = await root.use(a)
+    const fiber = root.use(a)
+    await fiber
     root.registry.replace(a, b)
     root.registry.replace(a, c)
-    await fiber.await()
+    await fiber
 
     expect(fiber.runtime).to.equal(root.registry.get(c))
     expect([...root.registry.keys()]).to.deep.equal([c])
@@ -235,10 +248,11 @@ describe('registry.replace()', () => {
     const root = new Context()
     const a = mock.fn()
     const b = mock.fn()
-    const fiber = await root.use(a)
+    const fiber = root.use(a)
+    await fiber
     root.registry.replace(a, b)
     root.registry.replace(b, a)
-    await fiber.await()
+    await fiber
 
     expect(fiber.runtime).to.equal(root.registry.get(a))
     expect([...root.registry.keys()]).to.deep.equal([a])
@@ -249,9 +263,10 @@ describe('registry.replace()', () => {
     const root = new Context()
     const old = () => {}
     const next = () => {}
-    const fiber = await root.use(old)
+    const fiber = root.use(old)
+    await fiber
     root.registry.replace(old, next)
-    await fiber.await()
+    await fiber
 
     await fiber.dispose()
     expect(root.registry.size).to.equal(0)

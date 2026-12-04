@@ -117,10 +117,10 @@ type GetComponentConfig<P> =
 
 declare module './context.ts' {
   export interface Context {
-    inject(deps: Inject, callback: Component.Function<void>): Fiber & PromiseLike<Fiber>
-    use<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber & PromiseLike<Fiber>
+    inject(deps: Inject, callback: Component.Function<void>): Fiber
+    use<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber
     /** @deprecated Use `ctx.use()` instead. */
-    plugin<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber & PromiseLike<Fiber>
+    plugin<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber
   }
 }
 
@@ -245,11 +245,6 @@ export class RegistryService {
 
     const [callback, target] = forwarded
     const runtime = this._internal.get(callback) ?? this._create(callback, target)
-    const fiber = new Fiber(this.ctx, config, Inject.resolve(target.inject), runtime, { ...options, getStack })
-    const wrapped = Object.create(fiber) as Fiber & PromiseLike<Fiber>
-    wrapped.then = (onFulfilled, onRejected) => {
-      return fiber.settle().then(onFulfilled, onRejected)
-    }
-    return wrapped
+    return new Fiber(this.ctx, config, Inject.resolve(target.inject), runtime, { ...options, getStack })
   }
 }

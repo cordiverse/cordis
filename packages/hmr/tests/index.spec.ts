@@ -65,9 +65,10 @@ async function createContext(group: string, configFile: string): Promise<{ ctx: 
   await ctx.use(Logger)
   await ctx.use(Fs)
   await ctx.use(NodeFs)
-  const fiber = await ctx.use(Include, {
+  const fiber = ctx.use(Include, {
     path: pathToFileURL(resolve(dir, configFile)).href,
   })
+  await fiber
   const include = fiber.ctx[Spec.hostKey] as Include
   await include.settle()
   await waitFor(() => ctx.get('std:hmr'), 5000)

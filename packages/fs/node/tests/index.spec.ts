@@ -62,7 +62,8 @@ describe('NodeFs', () => {
     rmSync(fixture, { recursive: true, force: true })
     mkdirSync(fixture, { recursive: true })
     const root = new Context()
-    fiber = await root.use(Fs)
+    fiber = root.use(Fs)
+    await fiber
     await root.use(NodeFs)
     ctx = root
   })
@@ -433,7 +434,8 @@ describe('NodeFs', () => {
       mkdirSync(path('a'))
       mkdirSync(path('b'))
       const ctx = new Context()
-      const fiber = await ctx.use(Fs)
+      const fiber = ctx.use(Fs)
+      await fiber
       await ctx.use(NodeFs, { mount: url('a').href + '/' })
       await ctx.use(NodeFs, { mount: url('b').href + '/' })
       return { ctx, fiber }

@@ -16,10 +16,16 @@ describe('env', () => {
     keys.clear()
   })
 
+  // settles a fiber, which is disposed after the test
+  async function settle(fiber: Fiber) {
+    fibers.push(fiber)
+    await fiber
+  }
+
   async function setup(files: MemoryFs.Tree, Provider = MemoryFs) {
     const root = new Context()
-    fibers.push(await root.use(Fs, { baseUrl: 'mem:///' }))
-    fibers.push(await root.use(Provider, { mount: 'mem:', files }))
+    await settle(root.use(Fs, { baseUrl: 'mem:///' }))
+    await settle(root.use(Provider, { mount: 'mem:', files }))
     return root
   }
 
@@ -35,7 +41,7 @@ describe('env', () => {
       '.env.local': 'CORDIS_ENV_B=local\nCORDIS_ENV_C=local\n',
       [`.env.${mode}.local`]: 'CORDIS_ENV_C=mode-local\n',
     })
-    fibers.push(await ctx.plugin(env))
+    await settle(ctx.plugin(env))
     expect(ctx.get('std:env')).to.include({
       CORDIS_ENV_A: 'env',
       CORDIS_ENV_B: 'local',
@@ -48,7 +54,7 @@ describe('env', () => {
       '.env': 'CORDIS_ENV_A=env\nCORDIS_ENV_B=env\n',
     })
     stub('CORDIS_ENV_A', 'process')
-    fibers.push(await ctx.plugin(env))
+    await settle(ctx.plugin(env))
     expect(ctx.get('std:env')).to.include({ CORDIS_ENV_A: 'process', CORDIS_ENV_B: 'env' })
   })
 
@@ -57,7 +63,7 @@ describe('env', () => {
       '.env': 'CORDIS_ENV_A=env\nCORDIS_ENV_B=env\n',
     })
     stub('CORDIS_ENV_A', '')
-    fibers.push(await ctx.plugin(env))
+    await settle(ctx.plugin(env))
     expect(ctx.get('std:env')).to.include({ CORDIS_ENV_A: '', CORDIS_ENV_B: 'env' })
   })
 
@@ -67,7 +73,7 @@ describe('env', () => {
     })
     stub('CORDIS_ENV_B', 'process')
     const before = { ...process.env }
-    fibers.push(await ctx.plugin(env))
+    await settle(ctx.plugin(env))
     expect(ctx.get('std:env')?.CORDIS_ENV_A).to.equal('env')
     expect(process.env).to.deep.equal(before)
   })
@@ -77,7 +83,7 @@ describe('env', () => {
       // the referenced variable sorts after the one that references it
       '.env': 'CORDIS_ENV_Z_HOST=localhost\nCORDIS_ENV_A_URL=http://${CORDIS_ENV_Z_HOST}/\n',
     })
-    fibers.push(await ctx.plugin(env))
+    await settle(ctx.plugin(env))
     expect(ctx.get('std:env')?.CORDIS_ENV_A_URL).to.equal('http://localhost/')
   })
 
@@ -86,7 +92,7 @@ describe('env', () => {
       '.env': 'CORDIS_ENV_URL=http://${CORDIS_ENV_HOST}/\n',
     })
     stub('CORDIS_ENV_HOST', 'localhost')
-    fibers.push(await ctx.plugin(env))
+    await settle(ctx.plugin(env))
     expect(ctx.get('std:env')?.CORDIS_ENV_URL).to.equal('http://localhost/')
   })
 
@@ -94,11 +100,12 @@ describe('env', () => {
     const ctx = await setup({
       '.env': 'CORDIS_ENV_A=old\nCORDIS_ENV_B=old\n',
     })
-    const fiber = await ctx.plugin(env)
+    const fiber = ctx.plugin(env)
+    await fiber
     fibers.push(fiber)
     await ctx.std.fs.file('.env').write('CORDIS_ENV_A=new\n')
     fiber.restart()
-    await fiber.settle()
+    await fiber
     expect(ctx.get('std:env')?.CORDIS_ENV_A).to.equal('new')
     expect(ctx.get('std:env')).not.to.have.property('CORDIS_ENV_B')
   })
@@ -108,7 +115,7 @@ describe('env', () => {
       'mem://other/.env': 'CORDIS_ENV_A=other\n',
     })
     const scoped = ctx.intercept('std:fs', { baseUrl: 'mem://other/' })
-    fibers.push(await scoped.plugin(env))
+    await settle(scoped.plugin(env))
     expect(ctx.get('std:env')?.CORDIS_ENV_A).to.equal('other')
   })
 
@@ -121,7 +128,7 @@ describe('env', () => {
       value = ctx.std.env.CORDIS_ENV_A
     })
     fibers.push(consumer)
-    fibers.push(await ctx.plugin(env))
+    await settle(ctx.plugin(env))
     await consumer
     expect(value).to.equal('env')
   })
@@ -130,7 +137,7 @@ describe('env', () => {
     const ctx = await setup({
       '.env': 'CORDIS_ENV_A=env\n',
     })
-    fibers.push(await ctx.plugin(env))
+    await settle(ctx.plugin(env))
     expect(Object.isFrozen(ctx.get('std:env'))).to.equal(true)
   })
 
@@ -141,7 +148,8 @@ describe('env', () => {
       })
       keys.add('CORDIS_ENV_A')
       stub('CORDIS_ENV_B', 'process')
-      const fiber = await ctx.plugin(env, { populate: true })
+      const fiber = ctx.plugin(env, { populate: true })
+      await fiber
       fibers.push(fiber)
       expect(process.env.CORDIS_ENV_A).to.equal('env')
       expect(process.env.CORDIS_ENV_B).to.equal('process')
@@ -155,7 +163,8 @@ describe('env', () => {
         '.env': 'CORDIS_ENV_A=env\n',
       })
       keys.add('CORDIS_ENV_A')
-      const fiber = await ctx.plugin(env, { populate: true })
+      const fiber = ctx.plugin(env, { populate: true })
+      await fiber
       fibers.push(fiber)
       process.env.CORDIS_ENV_A = 'other'
       await fiber.dispose()
@@ -173,7 +182,7 @@ describe('env', () => {
     const ctx = await setup({}, DeniedFs)
     const fiber = ctx.plugin(env)
     fibers.push(fiber)
-    await fiber.await().catch(() => {})
+    await fiber.then(undefined, () => {})
     expect(fiber.state).to.equal(FiberState.FAILED)
     expect(ctx.get('std:env')).to.be.undefined
   })

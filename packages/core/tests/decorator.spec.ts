@@ -30,7 +30,8 @@ describe('Decorator', () => {
     await root.use(Bar)
     expect(callback.mock.calls).to.have.length(0)
     expect(dispose.mock.calls).to.have.length(0)
-    const fiber = await root.use(Foo)
+    const fiber = root.use(Foo)
+    await fiber
     expect(callback.mock.calls).to.have.length(1)
     expect(dispose.mock.calls).to.have.length(0)
     await fiber.dispose()

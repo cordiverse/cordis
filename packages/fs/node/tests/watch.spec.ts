@@ -107,7 +107,8 @@ describe('Fs', () => {
 
   async function setup() {
     const root = new Context()
-    fiber = await root.use(Fs, { baseUrl: new URL('.', import.meta.url).href })
+    fiber = root.use(Fs, { baseUrl: new URL('.', import.meta.url).href })
+    await fiber
     await root.use(NodeFs)
     let ctx!: Context
     await root.inject(['std:fs'], (inner) => { ctx = inner })
@@ -398,12 +399,13 @@ describe('Fs', () => {
       const ctx = await setup()
       let calls = 0
       let others = 0
-      const inner = await ctx.use({
+      const inner = ctx.use({
         inject: ['std:fs'],
         apply: (ctx: Context) => {
           ctx.std.fs.watch(pathToFileURL(path)).on('change', () => { calls++ })
         },
       })
+      await inner
       await watch(ctx, path, () => { others++ })
       await inner.dispose()
       const before = calls

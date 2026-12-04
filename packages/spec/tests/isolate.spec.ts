@@ -49,7 +49,8 @@ describe('Spec: isolate', () => {
   })
 
   async function mount(config: SpecConfig) {
-    const fiber = await root.registry.use(specComponent, config)
+    const fiber = root.registry.use(specComponent, config)
+    await fiber
     const spec = fiber.ctx[Spec.key]!
     specs.push(spec)
     return spec
@@ -313,7 +314,8 @@ describe('Spec: isolate', () => {
           read = error
         }
       }
-      const fiber = await root.registry.use(specComponent, { name: './worker', isolate: { 'std:fs': true } })
+      const fiber = root.registry.use(specComponent, { name: './worker', isolate: { 'std:fs': true } })
+      await fiber
       const spec = fiber.ctx[Spec.key]!
       await spec.settle()
 

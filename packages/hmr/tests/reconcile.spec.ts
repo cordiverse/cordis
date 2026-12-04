@@ -68,7 +68,8 @@ describe('Hmr.reconcile', () => {
   async function setup(baseUrl = new URL('.', import.meta.url).href) {
     ctx = new Context()
     await ctx.use(Fs, { baseUrl })
-    hmr = await ctx.use(Hmr)
+    hmr = ctx.use(Hmr)
+    await hmr
     return ctx
   }
 
@@ -80,7 +81,8 @@ describe('Hmr.reconcile', () => {
   }
 
   async function mount(config: { name: string; inject?: string[] }) {
-    const f = await ctx.use(spec, config)
+    const f = ctx.use(spec, config)
+    await f
     specs.push(f)
     const instance = f.ctx[Spec.key]!
     await instance.settle().catch(() => {})
@@ -99,7 +101,7 @@ describe('Hmr.reconcile', () => {
     const spy = vi.spyOn(ModuleLoader, 'fromInternal').mockReturnValue(undefined)
     try {
       fiber = ctx.use(Hmr)
-      await fiber.await().catch(() => {})
+      await fiber.then(undefined, () => {})
     } finally {
       spy.mockRestore()
     }
@@ -110,14 +112,14 @@ describe('Hmr.reconcile', () => {
   it('starts one instance at a time in a thread', async () => {
     await setup()
     const second = (await standalone()).use(Hmr)
-    await second.await().catch(() => {})
+    await second.then(undefined, () => {})
     expect(second.state).to.equal(FiberState.FAILED)
 
     await hmr!.dispose()
     hmr = undefined
     const third = (await standalone()).use(Hmr)
     try {
-      await third.await()
+      await third
       expect(third.state).to.equal(FiberState.ACTIVE)
     } finally {
       await third.dispose()
@@ -420,7 +422,7 @@ export function apply(ctx: Context) {
 
     expect(result.settled).to.have.length(1)
     // the fiber returned by `ctx.use()` stays valid
-    expect(Object.getPrototypeOf(direct)).to.equal(result.settled[0])
+    expect(direct).to.equal(result.settled[0])
     expect(direct.state).to.equal(FiberState.ACTIVE)
     expect(ctx.bail('reconcile/direct' as any)).to.equal('v2')
   })
@@ -692,7 +694,7 @@ export const derived = value + extra
 
     expect(result.settled).to.have.length(1)
     expect(result.settled[0].state).to.equal(FiberState.FAILED)
-    await expect(result.settled[0].await()).rejects.toThrow('apply failed')
+    await expect(result.settled[0]).rejects.toThrow('apply failed')
 
     // the next change retries it
     writeFileSync(path, component('failed', 'v3'))
@@ -885,7 +887,8 @@ exports.apply = (ctx) => ctx.on('reconcile/hoisted', () => value)
       expect(ctx.bail('reconcile/moved' as any)).to.equal('a1')
 
       await hmr!.dispose()
-      hmr = await ctx.use(Hmr)
+      hmr = ctx.use(Hmr)
+      await hmr
       install('node_modules/reconcile-retry', { 'b.mjs': name('b') })
       // the retry includes the change that moved the entry
       const result = await ctx.std.hmr.reconcile(() => [resolve(dir, 'package.json'), resolve(dir, 'b.mjs')])

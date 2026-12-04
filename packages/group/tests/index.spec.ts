@@ -161,7 +161,7 @@ describe('Group', () => {
       await fiber
       await fiber.update([{ id: 'c', name: 'c' }, { id: 'b', name: 'b' }])
       // the update is fulfilled before `internal/update`, so the group fiber is awaited
-      await fiber.settle()
+      await fiber
       expect(applied('c')).toEqual([])
       await tick()
       expect(applied('b')).toEqual([undefined])
@@ -328,7 +328,8 @@ describe('Group', () => {
       const releaseC = Promise.withResolvers<void>()
       blocked.a = releaseA.promise
       blocked.c = releaseC.promise
-      const fiber = await hosted.registry.use(Group, [{ id: 'a', name: 'a' }])
+      const fiber = hosted.registry.use(Group, [{ id: 'a', name: 'a' }])
+      await fiber
       const settled = track(fiber.ctx[Group.key]!.settle())
 
       await fiber.update([{ id: 'a', name: 'a' }, { id: 'c', name: 'c' }])
@@ -345,7 +346,8 @@ describe('Group', () => {
     it('waits for the removed children to unload', async () => {
       const { unload, component } = holding()
       modules.a = component
-      const fiber = await hosted.registry.use(Group, [{ id: 'a', name: 'a' }])
+      const fiber = hosted.registry.use(Group, [{ id: 'a', name: 'a' }])
+      await fiber
       await tick()
 
       await fiber.update([])
@@ -362,11 +364,12 @@ describe('Group', () => {
       modules.y = () => { throw new Error('y') }
       const release = Promise.withResolvers<void>()
       blocked.c = release.promise
-      const fiber = await hosted.registry.use(Group, [
+      const fiber = hosted.registry.use(Group, [
         { id: 'a', name: 'a' },
         { id: 'x', name: 'x' },
         { id: 'y', name: 'y' },
       ])
+      await fiber
       const group = fiber.ctx[Group.key]!
       const error = await group.settle().catch(error => error)
       expect(error).toBeInstanceOf(AggregateError)
@@ -389,7 +392,8 @@ describe('Group', () => {
       modules.bad = () => { throw new Error('bad') }
       const release = Promise.withResolvers<void>()
       blocked.c = release.promise
-      const fiber = await hosted.registry.use(Group, [{ id: 'a', name: 'bad' }, { id: 'c', name: 'c' }])
+      const fiber = hosted.registry.use(Group, [{ id: 'a', name: 'bad' }, { id: 'c', name: 'c' }])
+      await fiber
       const settled = fiber.ctx[Group.key]!.settle()
       await tick()
 
@@ -406,7 +410,8 @@ describe('Group', () => {
       }
       const release = Promise.withResolvers<void>()
       blocked.c = release.promise
-      const fiber = await hosted.registry.use(Group, [{ id: 'a', name: 'a' }, { id: 'c', name: 'c' }])
+      const fiber = hosted.registry.use(Group, [{ id: 'a', name: 'a' }, { id: 'c', name: 'c' }])
+      await fiber
       await tick()
       const settled = fiber.ctx[Group.key]!.settle().catch(error => error)
       // the round has observed `a` and waits for `c`
@@ -427,7 +432,8 @@ describe('Group', () => {
       const release = Promise.withResolvers<void>()
       blocked.c = release.promise
       const first = [{ id: 'a', name: 'a' }, { id: 'c', name: 'c' }]
-      const fiber = await hosted.registry.use(Group, first)
+      const fiber = hosted.registry.use(Group, first)
+      await fiber
       await tick()
       const settled = track(fiber.ctx[Group.key]!.settle())
       // the round has observed `a` and waits for `c`
@@ -447,7 +453,8 @@ describe('Group', () => {
     it('waits for the removed children when the group is disposed', async () => {
       const { unload, component } = holding()
       modules.a = component
-      const fiber = await hosted.registry.use(Group, [{ id: 'a', name: 'a' }])
+      const fiber = hosted.registry.use(Group, [{ id: 'a', name: 'a' }])
+      await fiber
       await tick()
 
       await fiber.update([])
