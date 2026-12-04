@@ -6,8 +6,7 @@ const base = [
   '  name: \'@cordisjs/timer\'',
   '- id: group',
   '  name: \'@cordisjs/group\'',
-  '  group: true',
-  '  config:',
+  '  config: !!raw',
   '    - id: inner',
   '      name: ./test-component',
   '',
@@ -32,13 +31,12 @@ describe('Include patches', () => {
   }, 10000)
 
   it('should override config via patch', async () => {
-    const app = await setup('base.yml', base, {
+    const app = await setup('override.yml', '- id: a\n  name: ./config-component\n  config: { tag: a, value: 1 }\n', {
       patches: [
-        { id: 'inner', config: { custom: true } },
+        { id: 'a', config: { tag: 'a', value: 2 } },
       ],
     })
-    // Component should still load (config override doesn't break it)
-    expect(app.ctx.bail('test/get-value')).to.equal('default')
+    expect(app.config('a').value).to.equal(2)
   }, 10000)
 
   it('should warn on name mismatch and skip patch', async () => {
@@ -49,6 +47,16 @@ describe('Include patches', () => {
     })
     expect(app.logs('warn').some(line => line.includes('name mismatch'))).to.be.true
     // Component should still be active (patch was skipped due to name mismatch)
+    expect(app.ctx.bail('test/get-value')).to.equal('default')
+  }, 10000)
+
+  it('should skip a patch with an empty name', async () => {
+    const app = await setup('base.yml', base, {
+      patches: [
+        { id: 'inner', name: '', disabled: true },
+      ],
+    })
+    expect(app.logs('warn').some(line => line.includes('name mismatch'))).to.be.true
     expect(app.ctx.bail('test/get-value')).to.equal('default')
   }, 10000)
 
@@ -68,7 +76,7 @@ describe('Include patches', () => {
       patches: [
         {
           insert: [
-            { name: './extra-component' },
+            { id: 'extra', name: './extra-component' },
           ],
         },
       ],
@@ -84,7 +92,7 @@ describe('Include patches', () => {
         {
           id: 'group',
           insert: [
-            { name: './extra-component' },
+            { id: 'extra', name: './extra-component' },
           ],
         },
       ],
@@ -98,7 +106,7 @@ describe('Include patches', () => {
         {
           id: 'timer',
           insert: [
-            { name: './extra-component' },
+            { id: 'extra', name: './extra-component' },
           ],
         },
       ],
@@ -115,7 +123,7 @@ describe('Include patches', () => {
         { id: 'inner', disabled: true },
         {
           insert: [
-            { name: './extra-component' },
+            { id: 'extra', name: './extra-component' },
           ],
         },
       ],

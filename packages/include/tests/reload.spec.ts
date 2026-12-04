@@ -47,11 +47,7 @@ describe('Include reload', () => {
     expect(app.ctx.bail('test/get-value')).to.be.undefined
 
     // patches apply to a clone of the cached parse, so dropping one reverts the entry
-    await app.ctx.loader.update(app.id, {
-      config: {
-        path: './fixtures/tmp-reload-revert.yml',
-      },
-    })
+    await app.fiber.update({ path: './fixtures/tmp-reload-revert.yml' })
     await app.settle()
 
     expect(app.ctx.bail('test/get-value')).to.equal('default')

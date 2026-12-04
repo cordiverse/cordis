@@ -2,7 +2,8 @@ import { Context } from 'cordis'
 import { noop } from 'cosmokit'
 import Fs from '@cordisjs/fs'
 import NodeFs from '@cordisjs/fs-node'
-import { EntryOptions, Loader } from '@cordisjs/loader'
+import Include from '@cordisjs/include'
+import spec, { Spec, SpecConfig } from '@cordisjs/spec'
 import * as daemon from './daemon.ts'
 
 export interface Config {
@@ -10,7 +11,7 @@ export interface Config {
   execArgv?: string[]
   path: string
   daemon: daemon.Config
-  prelude?: EntryOptions[]
+  prelude?: SpecConfig[]
 }
 
 export async function start(config: Config) {
@@ -36,15 +37,12 @@ export async function start(config: Config) {
   }
   await ctx.use(Fs, { baseUrl: config.baseUrl })
   await ctx.use(NodeFs)
-  await ctx.use(Loader)
-  for (const options of config.prelude ?? []) {
-    await ctx.loader.create(options)
+  for (const item of config.prelude ?? []) {
+    const fiber = await ctx.use(spec, item)
+    await fiber.ctx[Spec.key]?.settle().catch(noop)
   }
-  await ctx.loader.create({
-    name: '@cordisjs/include',
-    config: {
-      path: config.path,
-      enableLogs: true,
-    },
+  await ctx.use(Include, {
+    path: config.path,
+    logger: true,
   })
 }

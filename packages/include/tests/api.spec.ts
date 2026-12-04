@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { ValidationError } from 'cordis'
-import { Spec } from '../src/index.ts'
-import Include from '../src/include/index.ts'
-import { component, dump, GatedFs, group, harness, holdRenames, include } from './include/utils.ts'
+import { Spec } from '@cordisjs/spec'
+import Include from '../src/index.ts'
+import { component, dump, GatedFs, group, harness, holdRenames, include } from './utils.ts'
 
 const raw = (value: any) => ({ __rawValue: value })
 
@@ -178,7 +178,7 @@ describe('Include', () => {
 
     it('evaluates the expressions of members in their own context', async () => {
       const app = await setup('tmp-api-raw-group.yml', [group('g', [member('a')])])
-      expect(app.config('a').value).toBe(new URL('./include/fixtures/', import.meta.url).href)
+      expect(app.config('a').value).toBe(new URL('./fixtures/', import.meta.url).href)
 
       app.update('a', { disabled: false })
       await app.settle()
@@ -191,7 +191,7 @@ describe('Include', () => {
       const app = await setup('tmp-api-raw-outer.yml', [include('inc', `./${inner}`, [{ insert: [member('a')] }])], {}, {
         files: { [inner]: '[]\n' },
       })
-      expect(app.config('a').value).toBe(new URL('./include/fixtures/', import.meta.url).href)
+      expect(app.config('a').value).toBe(new URL('./fixtures/', import.meta.url).href)
 
       app.nested('inc').update('a', { disabled: false })
       await app.nested('inc').refresh()
@@ -408,7 +408,7 @@ describe('Include', () => {
 
   describe('logger', () => {
     it('logs the lifecycle of components when enabled', async () => {
-      const app = await setup('tmp-api-logger.yml', [group('g', [{ id: 'a', name: './test-component' }])], { logger: { enabled: true } })
+      const app = await setup('tmp-api-logger.yml', [group('g', [{ id: 'a', name: './test-component' }])], { logger: true })
       const infos = app.messages.filter(message => message.type === 'info').map(message => message.args)
       expect(infos).toEqual([['%s component %C', 'apply', './test-component']])
     }, 10000)

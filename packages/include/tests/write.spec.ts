@@ -1,8 +1,7 @@
 import { expect, describe, it, afterEach } from 'vitest'
 import { FsError } from '@cordisjs/fs'
 import MemoryFs from '@cordisjs/fs-memory'
-import * as yaml from 'yaml'
-import { harness, component } from './utils.ts'
+import { harness, component, dump } from './utils.ts'
 
 /**
  * Failure injection for `rename`. Every scheduled failure rejects with the
@@ -40,7 +39,7 @@ describe('Include write', () => {
     renames.calls = 0
     renames.failures = 2
 
-    await app.update('a', { config: { tag: 'a', value: 2 } })
+    app.update('a', { config: { tag: 'a', value: 2 } })
     await app.settle()
 
     expect(renames.calls).toBe(3)
@@ -53,9 +52,9 @@ describe('Include write', () => {
     const app = await setup('tmp-write-race.yml', [component('a', 1), component('b', 1)])
     renames.calls = 0
     renames.failures = 1
-    renames.beforeFail = () => app.write(yaml.stringify([component('a', 1), component('b', 2)]))
+    renames.beforeFail = () => app.write(dump([component('a', 1), component('b', 2)]))
 
-    await app.update('a', { config: { tag: 'a', value: 2 } })
+    app.update('a', { config: { tag: 'a', value: 2 } })
     await app.settle()
 
     // the stale check before the retry sees the external edit, and the
@@ -75,7 +74,7 @@ describe('Include write', () => {
     renames.failures = 1
     renames.code = 'PermissionDenied'
 
-    await app.update('a', { config: { tag: 'a', value: 2 } })
+    app.update('a', { config: { tag: 'a', value: 2 } })
     await app.settle()
 
     expect(renames.calls).toBe(1)
@@ -93,7 +92,7 @@ describe('Include write', () => {
     renames.calls = 0
     renames.failures = Infinity
 
-    await app.update('a', { config: { tag: 'a', value: 2 } })
+    app.update('a', { config: { tag: 'a', value: 2 } })
     await app.settle()
 
     expect(renames.calls).toBe(11)

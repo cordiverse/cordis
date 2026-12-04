@@ -1,7 +1,7 @@
 import { Context, Fiber } from 'cordis'
-import Loader from '@cordisjs/loader'
 import Fs, { WatchOptions } from '@cordisjs/fs'
 import NodeFs from '@cordisjs/fs-node'
+import spec, { Spec } from '@cordisjs/spec'
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, resolve, sep } from 'node:path'
 import { format } from 'node:util'
@@ -56,7 +56,8 @@ function change(filename: string) {
 describe('Hmr with fs', () => {
   let ctx: Context
   let fiber: Fiber | undefined
-  // HMR is a sibling of the loader, and at most one instance is active at a time
+  let specs: Fiber[] = []
+  // at most one HMR instance is active at a time
   let hmr: Fiber | undefined
   let reconcile: MockInstance<Hmr['reconcile']>
 
@@ -76,6 +77,7 @@ describe('Hmr with fs', () => {
   afterEach(async () => {
     await hmr?.dispose()
     hmr = undefined
+    await Promise.all(specs.splice(0).map(f => f.dispose()))
     await fiber?.dispose()
     fiber = undefined
     FakeFs.watches = []
@@ -85,15 +87,19 @@ describe('Hmr with fs', () => {
   async function setup(config: Partial<Hmr.WatchConfig> = {}, baseUrl = new URL('.', import.meta.url).href) {
     ctx = new Context()
     await ctx.use(FakeFs, { baseUrl })
-    fiber = await ctx.use(Loader)
     hmr = await ctx.use(Hmr, { watch: { enabled: true, debounce: 50, ...config } } as Hmr.Config)
+  }
+
+  async function mount(name: string) {
+    const f = await ctx.use(spec, { name })
+    specs.push(f)
+    await f.ctx[Spec.key]!.settle()
   }
 
   async function load(name: string, content: string) {
     const path = resolve(fixtureDir, name)
     writeFileSync(path, content)
-    const id = await ctx.loader.create({ name: `./__watch__/${name}` })
-    await ctx.loader.store[id]!.innerFiber!.await()
+    await mount(`./__watch__/${name}`)
     return path
   }
 
@@ -245,8 +251,7 @@ export const apply = 'not a function'`))
     const apply = (value: string) => `export const apply = ctx => ctx.on('hmr-watch/entry', () => '${value}')\n`
     writeFileSync(manifest, exports('a.mjs'))
     writeFileSync(resolve(dir, 'a.mjs'), apply('a'))
-    const id = await ctx.loader.create({ name: 'hmr-watch-entry' })
-    await ctx.loader.store[id]!.innerFiber!.await()
+    await mount('hmr-watch-entry')
 
     // one window: the manifest moves the entry to a module that fails
     writeFileSync(manifest, exports('b.mjs'))
@@ -280,8 +285,7 @@ export const apply = 'not a function'`))
 import { value } from 'hmr-watch-dep'
 export const apply = ctx => ctx.on('hmr-watch/shadow', () => value)
 `)
-    const id = await ctx.loader.create({ name: './shadow/component.mjs' })
-    await ctx.loader.store[id]!.innerFiber!.await()
+    await mount('./shadow/component.mjs')
     expect(ctx.bail('hmr-watch/shadow' as any)).to.equal('hoisted')
 
     // one window: a nearer package is added, whose entry fails
@@ -338,7 +342,6 @@ export const apply = ctx => ctx.on('hmr-watch/shadow', () => value)
   it('reloads a component when its file changes on disk', async () => {
     ctx = new Context()
     await ctx.use(Fs, { baseUrl: new URL('.', import.meta.url).href })
-    fiber = await ctx.use(Loader)
     await ctx.use(NodeFs)
     hmr = await ctx.use(Hmr, { watch: { enabled: true, files: ['__watch__'], debounce: 50 } })
     const path = await load('disk.ts', component('disk', 'v1'))

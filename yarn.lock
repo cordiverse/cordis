@@ -72,8 +72,9 @@ __metadata:
     "@cordisjs/cli": "npm:^5.0.0-rc.0"
     "@cordisjs/fs": "npm:^2.0.0-rc.1"
     "@cordisjs/fs-node": "npm:^1.0.0-rc.0"
-    "@cordisjs/loader": "npm:^1.0.0-rc.11"
+    "@cordisjs/include": "npm:^2.0.0-rc.1"
     "@cordisjs/logger-console": "npm:^1.0.2"
+    "@cordisjs/spec": "npm:^1.0.0-alpha.0"
     cordis: "npm:^4.0.0-rc.14"
     cosmokit: "npm:^1.8.1"
     kleur: "npm:^4.1.5"
@@ -81,7 +82,8 @@ __metadata:
     "@cordisjs/cli": ^5.0.0-rc.0
     "@cordisjs/fs": ^2.0.0-rc.1
     "@cordisjs/fs-node": ^1.0.0-rc.0
-    "@cordisjs/loader": ^1.0.0-rc.11
+    "@cordisjs/include": ^2.0.0-rc.1
+    "@cordisjs/spec": ^1.0.0-alpha.0
     cordis: ^4.0.0-rc.14
   languageName: unknown
   linkType: soft
@@ -90,12 +92,10 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@cordisjs/cli@workspace:packages/cli"
   dependencies:
-    "@cordisjs/loader": "npm:^1.0.0-rc.11"
     cordis: "npm:^4.0.0-rc.14"
     cosmokit: "npm:^1.8.1"
     kleur: "npm:^4.1.5"
   peerDependencies:
-    "@cordisjs/loader": ^1.0.0-rc.11
     cordis: ^4.0.0-rc.14
   languageName: unknown
   linkType: soft
@@ -178,14 +178,16 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@cordisjs/group@workspace:packages/group":
+"@cordisjs/group@npm:^1.0.1, @cordisjs/group@workspace:packages/group":
   version: 0.0.0-use.local
   resolution: "@cordisjs/group@workspace:packages/group"
   dependencies:
-    "@cordisjs/loader": "npm:^1.0.0-rc.10"
+    "@cordisjs/fs": "npm:^2.0.0-rc.1"
+    "@cordisjs/spec": "npm:^1.0.0-alpha.0"
+    "@standard-schema/spec": "npm:^1.1.0"
     cordis: "npm:^4.0.0-rc.13"
+    cosmokit: "npm:^1.8.1"
   peerDependencies:
-    "@cordisjs/loader": ^1.0.0-rc.10
     cordis: ^4.0.0-rc.13
   languageName: unknown
   linkType: soft
@@ -197,9 +199,10 @@ __metadata:
     "@babel/code-frame": "npm:^7.29.0"
     "@cordisjs/fs": "npm:^2.0.0-rc.1"
     "@cordisjs/fs-node": "npm:^1.0.0-rc.0"
+    "@cordisjs/group": "npm:^1.0.1"
     "@cordisjs/include": "npm:^2.0.0-rc.1"
-    "@cordisjs/loader": "npm:^1.0.0-rc.11"
     "@cordisjs/logger-console": "npm:^1.0.2"
+    "@cordisjs/spec": "npm:^1.0.0-alpha.0"
     "@types/babel__code-frame": "npm:^7.27.0"
     cordis: "npm:^4.0.0-rc.14"
     esbuild: "npm:^0.27.3"
@@ -253,24 +256,21 @@ __metadata:
   dependencies:
     "@cordisjs/fs": "npm:^2.0.0-rc.1"
     "@cordisjs/fs-memory": "npm:^1.0.0-rc.0"
-    "@cordisjs/loader": "npm:^1.0.0-rc.11"
+    "@cordisjs/group": "npm:^1.0.1"
+    "@cordisjs/spec": "npm:^1.0.0-alpha.0"
     cordis: "npm:^4.0.0-rc.14"
     cosmokit: "npm:^1.8.1"
     yaml: "npm:^2.9.1"
   peerDependencies:
     "@cordisjs/fs": ^2.0.0-rc.1
-    "@cordisjs/loader": ^1.0.0-rc.11
     cordis: ^4.0.0-rc.14
   languageName: unknown
   linkType: soft
 
-"@cordisjs/loader@npm:^1.0.0-rc.10, @cordisjs/loader@npm:^1.0.0-rc.11, @cordisjs/loader@workspace:packages/loader":
-  version: 0.0.0-use.local
-  resolution: "@cordisjs/loader@workspace:packages/loader"
+"@cordisjs/loader@npm:^1.0.0-rc.11":
+  version: 1.0.0-rc.11
+  resolution: "@cordisjs/loader@npm:1.0.0-rc.11"
   dependencies:
-    "@cordisjs/fs": "npm:^2.0.0-rc.1"
-    "@cordisjs/logger-console": "npm:^1.0.2"
-    cordis: "npm:^4.0.0-rc.14"
     cosmokit: "npm:^1.8.1"
   peerDependencies:
     "@cordisjs/fs": ^2.0.0-rc.1
@@ -281,8 +281,9 @@ __metadata:
       optional: true
     node-addon-require-builtin:
       optional: true
-  languageName: unknown
-  linkType: soft
+  checksum: 10c0/782722ee133b549c04f39b7cb061438a6c646506b42fbaee90a6d5555b399b633b65c88dcad3c85fc8103820c2b5bc92e22cc99c5995801f5d701a805269e58a
+  languageName: node
+  linkType: hard
 
 "@cordisjs/logger-console@npm:^1.0.2, @cordisjs/logger-console@workspace:packages/logger-console":
   version: 0.0.0-use.local
@@ -399,16 +400,14 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@cordisjs/spec@workspace:packages/spec":
+"@cordisjs/spec@npm:^1.0.0-alpha.0, @cordisjs/spec@workspace:packages/spec":
   version: 0.0.0-use.local
   resolution: "@cordisjs/spec@workspace:packages/spec"
   dependencies:
     "@cordisjs/fs": "npm:^2.0.0-rc.1"
-    "@cordisjs/fs-memory": "npm:^1.0.0-rc.0"
     "@standard-schema/spec": "npm:^1.1.0"
     cordis: "npm:^4.0.0-rc.14"
     cosmokit: "npm:^1.8.1"
-    yaml: "npm:^2.9.1"
   peerDependencies:
     "@cordisjs/fs": ^2.0.0-rc.1
     cordis: ^4.0.0-rc.14
@@ -1320,7 +1319,7 @@ __metadata:
     typescript: "npm:^5.9.3"
     vite: "npm:^7.3.2"
     vitest: "npm:^4.1.5"
-    yakumo: "npm:^4.0.0"
+    yakumo: "patch:yakumo@npm%3A4.0.0#~/.yarn/patches/yakumo-npm-4.0.0-b31f41beff.patch"
     yakumo-esbuild: "npm:^4.0.0"
     yakumo-tsc: "npm:^4.0.0"
     yakumo-vitest: "npm:^2.0.0"
@@ -1740,7 +1739,7 @@ __metadata:
     "@cordisjs/fs": ^2.0.0-rc.1
     "@cordisjs/fs-node": ^1.0.0-rc.0
     "@cordisjs/include": ^2.0.0-rc.1
-    "@cordisjs/loader": ^1.0.0-rc.11
+    "@cordisjs/spec": ^1.0.0-alpha.0
   peerDependenciesMeta:
     "@cordisjs/fs":
       optional: true
@@ -1748,7 +1747,7 @@ __metadata:
       optional: true
     "@cordisjs/include":
       optional: true
-    "@cordisjs/loader":
+    "@cordisjs/spec":
       optional: true
   bin:
     cordis: bin.js
@@ -3983,7 +3982,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"yakumo@npm:^4.0.0":
+"yakumo@npm:4.0.0":
   version: 4.0.0
   resolution: "yakumo@npm:4.0.0"
   dependencies:
@@ -4008,6 +4007,34 @@ __metadata:
   bin:
     yakumo: lib/cli.js
   checksum: 10c0/9d906da052b537ea3632074ab05cd87d8dbc05a4eee4f0b3c1cef010887848ace4aec82e3f7b2c5242ab90a685096682f217aacb13aaa72879e47f6aa42847bc
+  languageName: node
+  linkType: hard
+
+"yakumo@patch:yakumo@npm%3A4.0.0#~/.yarn/patches/yakumo-npm-4.0.0-b31f41beff.patch":
+  version: 4.0.0
+  resolution: "yakumo@patch:yakumo@npm%3A4.0.0#~/.yarn/patches/yakumo-npm-4.0.0-b31f41beff.patch::version=4.0.0&hash=273598"
+  dependencies:
+    "@cordisjs/cli": "npm:^5.0.0-rc.0"
+    "@cordisjs/fs": "npm:^2.0.0-rc.1"
+    "@cordisjs/fs-node": "npm:^1.0.0-rc.0"
+    "@cordisjs/include": "npm:^2.0.0-rc.1"
+    "@cordisjs/loader": "npm:^1.0.0-rc.11"
+    "@npm/types": "npm:^2.1.0"
+    "@yarnpkg/parsers": "npm:^3.1.0"
+    cordis: "npm:^4.0.0-rc.14"
+    cosmokit: "npm:^1.8.1"
+    detect-indent: "npm:^7.0.2"
+    globby: "npm:^14.1.0"
+    kleur: "npm:^4.1.5"
+    ora: "npm:^8.2.0"
+    p-map: "npm:^7.1.1"
+    picomatch: "npm:^4.0.7"
+    prompts: "npm:^2.4.2"
+    semver: "npm:^7.8.6"
+    yaml: "npm:^2.9.1"
+  bin:
+    yakumo: lib/cli.js
+  checksum: 10c0/6d0877cbf89dded93769277d63449c756c5c6ec7e5d9b2bb0e63034978ce7b363a02c2c0a7e609d9855e322ed696bb8dc669c2044c64908fa7a96d01ed4451c8
   languageName: node
   linkType: hard
 

@@ -3,7 +3,7 @@ import {
   Scalar, ScalarTag, Schema, SchemaOptions, stringify, visit, YAMLMap, YAMLParseError, YAMLSeq,
 } from 'yaml'
 import { stringifyString } from 'yaml/util'
-import { isJsExpr, isRawValue } from '../expression.ts'
+import { isJsExpr, isRawValue } from '@cordisjs/spec'
 
 const RAW = 'tag:yaml.org,2002:raw'
 

@@ -1,11 +1,12 @@
 import { Context, Fiber, Message } from 'cordis'
-import Loader from '@cordisjs/loader'
 import Fs from '@cordisjs/fs'
 import MemoryFs from '@cordisjs/fs-memory'
 import { afterEach } from 'vitest'
 import { fileURLToPath } from 'node:url'
-import * as yaml from 'yaml'
-import Include from '../src/index.ts'
+import { getImporter, setImporter, Spec } from '@cordisjs/spec'
+import { Group } from '@cordisjs/group'
+import Include, { GROUP_NAME } from '../src/index.ts'
+import { dumpYaml, parseSyntax } from '../src/yaml.ts'
 
 /**
  * The directory of the config files and of the components they load. The
@@ -25,10 +26,66 @@ export const component = (id: string, value: number, extra: any = {}) => ({
 
 export const group = (id: string, config: any[]) => ({
   id,
-  name: '@cordisjs/group',
-  group: true,
-  config,
+  name: GROUP_NAME,
+  config: { __rawValue: config },
 })
+
+/** The declaration of a nested include, with `patches` written as `!!raw`. */
+export const include = (id: string, path: string, patches?: any[]) => ({
+  id,
+  name: '@cordisjs/include',
+  config: { path, ...patches && { patches: { __rawValue: patches } } },
+})
+
+export const dump = dumpYaml
+
+export const parse = (text: string) => parseSyntax(text).document.toJS()
+
+/** The include of the declaration `id`, created by `host`. */
+export const nested = (host: Include, id: string) => {
+  return host.resolve(id)?.['_innerFiber']?.ctx[Spec.hostKey] as Include
+}
+
+/** Wait for the declarations of `host` and of the includes nested in it, ignoring their failures. */
+export async function settleAll(host: Include) {
+  await host.settle().catch(() => {})
+  for (const spec of host['_specs'].values()) {
+    const child = spec['_innerFiber']?.ctx[Spec.hostKey]
+    if (child instanceof Include && child !== host) await settleAll(child)
+  }
+}
+
+/** A file system whose renames wait while held by `holdRenames()`. */
+export class GatedFs extends MemoryFs {
+  static gate?: Promise<void>
+  static onEnter?: () => void
+
+  async rename(src: URL, dest: URL) {
+    if (GatedFs.gate) {
+      GatedFs.onEnter?.()
+      await GatedFs.gate
+    }
+    return super.rename(src, dest)
+  }
+}
+
+/**
+ * Hold the renames of `GatedFs` until `open()` is called. `entered` resolves
+ * once a rename is held.
+ */
+export function holdRenames() {
+  let open!: () => void
+  const entered = new Promise<void>(resolve => GatedFs.onEnter = resolve)
+  GatedFs.gate = new Promise<void>(resolve => open = resolve)
+  return {
+    entered,
+    open: () => {
+      open()
+      GatedFs.gate = undefined
+      GatedFs.onEnter = undefined
+    },
+  }
+}
 
 export interface Options {
   /** other files that exist before the include starts, by their names in `fixtures` */
@@ -36,10 +93,12 @@ export interface Options {
   Provider?: typeof MemoryFs
 }
 
+const initialImporter = getImporter()
+
 /**
- * Per-suite harness: `setup` boots a loader with one include over a config
- * file in memory; everything it created is disposed after each test.
- * `defaults` applies to every `setup` of the suite.
+ * Per-suite harness: `setup` starts an include over a config file in memory;
+ * everything it created is disposed after each test. `defaults` applies to
+ * every `setup` of the suite.
  */
 export function harness(defaults: Options = {}) {
   let fiber: Fiber | undefined
@@ -47,30 +106,35 @@ export function harness(defaults: Options = {}) {
   afterEach(async () => {
     await fiber?.dispose()
     fiber = undefined
+    setImporter(initialImporter)
   })
 
   async function setup(name: string, data: any[] | string, config: any = {}, options: Options = {}) {
     const { files, Provider = MemoryFs } = { ...defaults, ...options }
+    // the components of this branch, in place of the published packages
+    setImporter(async (specifier, parent, attributes) => {
+      if (specifier === GROUP_NAME) return { default: Group }
+      if (specifier === '@cordisjs/include') return { default: Include }
+      return initialImporter!(specifier, parent, attributes)
+    })
     const ctx = new Context()
     const messages: Message[] = []
     ctx.logger.exporter({ export: message => messages.push(message) })
     await ctx.use(Fs, { baseUrl: new URL('.', import.meta.url).href })
     await ctx.use(Provider, {
       mount: fixtures.href,
-      files: { ...files, [name]: typeof data === 'string' ? data : yaml.stringify(data) },
+      files: { ...files, [name]: typeof data === 'string' ? data : dump(data) },
     })
-    fiber = await ctx.use(Loader)
-    const id = await ctx.loader.create({
-      name: '@cordisjs/include',
-      config: { path: `./fixtures/${name}`, ...config },
-    })
-    await ctx.loader.await()
+    // a failure to load is asserted by the tests through the file and the components
+    // without the frames of this call, which would follow the frames of every declaration
+    const current = fiber = ctx.registry.use(Include, { path: `./fixtures/${name}`, ...config }, { getStack: () => [] }).ctx.fiber
+    await current.settle().then(() => {}, () => {})
 
-    const include = () => ctx.loader.store[id]!.subtree as Include
+    const include = () => current.ctx[Spec.hostKey] as Include
     // what `ctx.std.fs.watch()` triggers on a change; `refresh` also waits for any write
     const settle = async () => {
       await include().refresh()
-      await ctx.loader.await()
+      await settleAll(include())
     }
     await settle()
 
@@ -80,19 +144,20 @@ export function harness(defaults: Options = {}) {
 
     return {
       ctx,
-      id,
+      fiber: current,
       url: new URL(name, fixtures),
       filename: fixture(name),
       include,
+      nested: (id: string) => nested(include(), id),
       settle,
       messages,
-      dispose: () => fiber!.dispose(),
+      dispose: () => current.dispose(),
       text,
-      read: async (path?: string) => yaml.parse(await text(path)) as any[],
+      read: async (path?: string) => parse(await text(path)) as any[],
       write: (content: string, path?: string) => file(path).write(content),
       config: (tag: string) => ctx.bail('test/config', tag),
       logs: (type: Message['type']) => messages.filter(m => m.type === type).map(m => m.args.join(' ')),
-      update: (local: string, options: any) => ctx.loader.update(`${id}:${local}`, options),
+      update: (id: string, patch: any, parent?: string | null) => include().update(id, patch, parent),
     }
   }
 

@@ -1,5 +1,5 @@
 import { Context } from 'cordis'
-import spec from '../../../src/index.ts'
+import spec from '@cordisjs/spec'
 
 export const name = 'spec-component'
 export const inject = ['std:fs']

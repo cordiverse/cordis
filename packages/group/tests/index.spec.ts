@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context, Fiber, FiberState, LoggerLevel, Message, ValidationError } from 'cordis'
 import Fs from '@cordisjs/fs'
-import specComponent, { Spec, SpecConfig } from '../src/index.ts'
-import { Group } from '../src/group.ts'
-import { getImporter, setImporter } from '../src/import.ts'
+import specComponent, { getImporter, setImporter, Spec, SpecConfig } from '@cordisjs/spec'
+import { Group } from '../src/index.ts'
 
 describe('Group', () => {
   const initialImporter = getImporter()

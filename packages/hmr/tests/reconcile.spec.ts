@@ -1,6 +1,6 @@
 import { Context, Fiber, FiberState } from 'cordis'
-import Loader from '@cordisjs/loader'
 import Fs from '@cordisjs/fs'
+import spec, { Spec, unwrapExports } from '@cordisjs/spec'
 import { mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, resolve, sep } from 'node:path'
@@ -44,7 +44,8 @@ function fixture(name: string, content: string) {
 describe('Hmr.reconcile', () => {
   let ctx: Context
   let fiber: Fiber | undefined
-  // HMR is a sibling of the loader, and at most one instance is active at a time
+  let specs: Fiber[] = []
+  // at most one HMR instance is active at a time
   let hmr: Fiber | undefined
 
   beforeAll(() => {
@@ -59,6 +60,7 @@ describe('Hmr.reconcile', () => {
   afterEach(async () => {
     await hmr?.dispose()
     hmr = undefined
+    await Promise.all(specs.splice(0).map(f => f.dispose()))
     await fiber?.dispose()
     fiber = undefined
   })
@@ -66,7 +68,6 @@ describe('Hmr.reconcile', () => {
   async function setup(baseUrl = new URL('.', import.meta.url).href) {
     ctx = new Context()
     await ctx.use(Fs, { baseUrl })
-    fiber = await ctx.use(Loader)
     hmr = await ctx.use(Hmr)
     return ctx
   }
@@ -78,10 +79,17 @@ describe('Hmr.reconcile', () => {
     return ctx
   }
 
+  async function mount(config: { name: string; inject?: string[] }) {
+    const f = await ctx.use(spec, config)
+    specs.push(f)
+    const instance = f.ctx[Spec.key]!
+    await instance.settle().catch(() => {})
+    return instance
+  }
+
   async function load(name: string, content: string) {
     const path = fixture(name, content)
-    const id = await ctx.loader.create({ name: `./__reconcile__/${name}` })
-    await ctx.loader.store[id]!.innerFiber!.await().catch(() => {})
+    await mount({ name: `./__reconcile__/${name}` })
     return path
   }
 
@@ -135,10 +143,10 @@ describe('Hmr.reconcile', () => {
 
   it('replaces an entry component in place', async () => {
     await setup()
-    const path = await load('entry.ts', component('entry', 'v1', `
+    const path = fixture('entry.ts', component('entry', 'v1', `
   ctx.effect(() => () => stats.entryDisposed = true)`))
-    const entry = [...ctx.loader.entries()].find(entry => entry.options.name === './__reconcile__/entry.ts')!
-    const inner = entry.innerFiber!
+    const instance = await mount({ name: './__reconcile__/entry.ts' })
+    const inner = instance['_innerFiber']!
     expect(ctx.bail('reconcile/entry' as any)).to.equal('v1')
 
     writeFileSync(path, component('entry', 'v2'))
@@ -148,10 +156,10 @@ describe('Hmr.reconcile', () => {
     expect(result.settled[0].state).to.equal(FiberState.ACTIVE)
     expect(result.aborted).to.deep.equal([])
     expect(stats.entryDisposed).to.equal(true)
-    // the entry keeps its fiber, which now runs the new component
-    expect(entry.innerFiber).to.equal(inner)
-    expect(Object.getPrototypeOf(inner)).to.equal(result.settled[0])
-    expect(entry.disabled).to.equal(false)
+    // the spec keeps its inner fiber, which now runs the new component
+    expect(instance['_innerFiber']).to.equal(inner)
+    expect(inner).to.equal(result.settled[0])
+    expect(instance.config.disabled).to.not.equal(true)
     expect(ctx.bail('reconcile/entry' as any)).to.equal('v2')
   })
 
@@ -306,11 +314,9 @@ export function apply(ctx: Context) {
     await setup()
     ctx.provide('reconcileScope', {})
     const path = fixture('scoped.ts', component('scoped', 'v1'))
-    const id = await ctx.loader.create({ name: './__reconcile__/scoped.ts', inject: ['reconcileScope'] })
-    const entry = ctx.loader.store[id]!
-    await ctx.loader.await()
-    const outer = entry.outerFiber!
-    const inner = entry.innerFiber!
+    const instance = await mount({ name: './__reconcile__/scoped.ts', inject: ['reconcileScope'] })
+    const outer = instance['_outerFiber']!
+    const inner = instance['_innerFiber']!
     expect(outer).to.be.ok
     expect(ctx.bail('reconcile/scoped' as any)).to.equal('v1')
 
@@ -319,9 +325,9 @@ export function apply(ctx: Context) {
 
     expect(result.settled).to.have.length(1)
     // both fibers are kept
-    expect(entry.outerFiber === outer).to.equal(true)
-    expect(entry.innerFiber).to.equal(inner)
-    expect(Object.getPrototypeOf(inner)).to.equal(result.settled[0])
+    expect(instance['_outerFiber']).to.equal(outer)
+    expect(instance['_innerFiber']).to.equal(inner)
+    expect(inner).to.equal(result.settled[0])
     expect(ctx.bail('reconcile/scoped' as any)).to.equal('v2')
   })
 
@@ -405,7 +411,7 @@ export function apply(ctx: Context) {
     await setup()
     const path = fixture('direct.ts', component('direct', 'v1'))
     const exports = await importModule(pathToFileURL(path).href, import.meta.url)
-    const direct = ctx.use(ctx.loader.unwrapExports(exports))
+    const direct = ctx.use(unwrapExports(exports))
     await direct
     expect(ctx.bail('reconcile/direct' as any)).to.equal('v1')
 
@@ -425,7 +431,7 @@ export function apply(ctx: Context) {
     const path = fixture('data-impl.ts', component('data', 'v1'))
     const url = `data:text/javascript,export * from ${JSON.stringify(pathToFileURL(path).href)}`
     const exports = await importModule(url, import.meta.url)
-    await ctx.use(ctx.loader.unwrapExports(exports))
+    await ctx.use(unwrapExports(exports))
     expect(ctx.bail('reconcile/data' as any)).to.equal('v1')
 
     writeFileSync(path, component('data', 'v2'))
@@ -446,15 +452,15 @@ export function apply(ctx: Context) {
   ctx.on('reconcile/disabled' as any, () => value)
 }
 `)
-    const id = await ctx.loader.create({ name: './__reconcile__/disabled.ts' })
-    await ctx.loader.store[id]!.innerFiber!.await()
-    await ctx.loader.update(id, { disabled: true })
+    const instance = await mount({ name: './__reconcile__/disabled.ts' })
+    await instance.update({ name: './__reconcile__/disabled.ts', disabled: true })
+    await instance.settle()
 
     writeFileSync(dep, `export const value = 'v2'\n`)
     await ctx.std.hmr.reconcile(() => [dep])
 
-    await ctx.loader.update(id, { disabled: false })
-    await ctx.loader.store[id]!.innerFiber!.await()
+    await instance.update({ name: './__reconcile__/disabled.ts', disabled: false })
+    await instance.settle()
     expect(ctx.bail('reconcile/disabled' as any)).to.equal('v2')
   })
 
@@ -823,8 +829,7 @@ exports.apply = (ctx) => ctx.on('reconcile/hoisted', () => value)
     async function loadEntry(pkg: string, field: Field = 'exports') {
       await setup(pathToFileURL(fixtureDir + sep).href)
       const dir = install(`node_modules/${pkg}`, { 'package.json': entry(pkg, 'a.mjs', field), 'a.mjs': name('a1') })
-      const id = await ctx.loader.create({ name: pkg })
-      await ctx.loader.store[id]!.innerFiber!.await()
+      await mount({ name: pkg })
       expect(ctx.bail('reconcile/moved' as any)).to.equal('a1')
       return dir
     }
@@ -897,8 +902,7 @@ exports.apply = (ctx) => ctx.on('reconcile/hoisted', () => value)
 import { value } from './joined-shared.mjs'
 export const apply = ctx => ctx.on('reconcile/joined', () => value)
 `)
-      const id = await ctx.loader.create({ name: './joined-other.mjs' })
-      await ctx.loader.store[id]!.innerFiber!.await()
+      await mount({ name: './joined-other.mjs' })
 
       install('node_modules/reconcile-joined', {
         'package.json': entry('reconcile-joined', 'b.mjs'),
@@ -921,8 +925,7 @@ export const apply = ctx => ctx.on('reconcile/joined', () => value)
       install('store/linked@1', linked('v1'))
       install('store/linked@2', linked('v2'))
       const location = link('.', 'store/linked@1')
-      const id = await ctx.loader.create({ name: 'reconcile-linked' })
-      await ctx.loader.store[id]!.innerFiber!.await()
+      await mount({ name: 'reconcile-linked' })
       expect(ctx.bail('reconcile/moved' as any)).to.equal('v1')
 
       // the previous version stays installed, as when another package uses it
@@ -942,7 +945,7 @@ export const apply = ctx => ctx.on('reconcile/joined', () => value)
       const parent = (dir: string) => pathToFileURL(resolve(fixtureDir, dir) + sep).href
       const exports = await importModule('reconcile-linked', parent('dual-a'))
       expect(await importModule('reconcile-linked', parent('dual-b'))).to.equal(exports)
-      await ctx.use(ctx.loader.unwrapExports(exports))
+      await ctx.use(unwrapExports(exports))
 
       link('dual-a', 'store/linked@2')
       const result = await ctx.std.hmr.reconcile(() => [location, resolve(fixtureDir, 'store/linked@1')])

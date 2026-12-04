@@ -21,11 +21,15 @@
   },
   "homepage": "https://cordis.io/",
   "peerDependencies": {
-    "@cordisjs/loader": "^1.0.0-rc.10",
     "cordis": "^4.0.0-rc.13"
   },
   "devDependencies": {
-    "@cordisjs/loader": "^1.0.0-rc.10",
+    "@cordisjs/fs": "^2.0.0-rc.1",
     "cordis": "^4.0.0-rc.13"
+  },
+  "dependencies": {
+    "@cordisjs/spec": "^1.0.0-alpha.0",
+    "@standard-schema/spec": "^1.1.0",
+    "cosmokit": "^1.8.1"
   }
 }

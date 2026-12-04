@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { Context } from 'cordis'
 import { Cli, Command, Input } from '@cordisjs/cli'
 
@@ -634,5 +634,60 @@ describe('Multi-level Command Execution', () => {
 
     parent.dispose()
     child.dispose()
+  })
+})
+
+describe('host settle', () => {
+  const hostKey = Symbol.for('cordis.spec.host')
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('waits for host.settle() without blocking its own load and executes argv', async () => {
+    const spy = vi.spyOn(Cli.prototype, 'executeArgv').mockResolvedValue(undefined)
+    const gate = Promise.withResolvers<void>()
+    const root = new Context()
+    ;(root as any)[hostKey] = { settle: () => gate.promise }
+
+    const fiber = await root.use(Cli)
+    expect(spy).not.toHaveBeenCalled()
+
+    gate.resolve()
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1))
+    await fiber.dispose()
+  })
+
+  it('cancels argv execution if disposed before host.settle() resolves', async () => {
+    const spy = vi.spyOn(Cli.prototype, 'executeArgv').mockResolvedValue(undefined)
+    const gate = Promise.withResolvers<void>()
+    const root = new Context()
+    ;(root as any)[hostKey] = { settle: () => gate.promise }
+
+    const fiber = await root.use(Cli)
+    await fiber.dispose()
+    gate.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('does not execute argv when host has no settle() or settle() rejects', async () => {
+    const spy = vi.spyOn(Cli.prototype, 'executeArgv').mockResolvedValue(undefined)
+    const root1 = new Context()
+    ;(root1 as any)[hostKey] = {}
+    const f1 = await root1.use(Cli)
+
+    const root2 = new Context()
+    ;(root2 as any)[hostKey] = { settle: () => Promise.reject(new Error('failed')) }
+    const f2 = await root2.use(Cli)
+
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(spy).not.toHaveBeenCalled()
+
+    await f1.dispose()
+    await f2.dispose()
   })
 })
