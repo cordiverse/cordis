@@ -59,18 +59,33 @@ describe('Fs', () => {
       }
     })
 
-    it('forwards a location to the provider of the longest prefix that contains it', async () => {
+    it('forwards a location to the provider of the prefix that contains it', async () => {
       const ctx = await setup()
-      const outer = fakeProvider()
-      const inner = fakeProvider()
-      ctx.std.fs.mount('file:///', outer)
-      ctx.std.fs.mount('file:///data/', inner)
+      const data = fakeProvider()
+      const database = fakeProvider()
+      ctx.std.fs.mount('file:///data/', data)
+      ctx.std.fs.mount('file:///database/', database)
 
       ctx.std.fs.watch('file:///data/a.txt')
       ctx.std.fs.watch('file:///data')
       ctx.std.fs.watch('file:///database/a.txt')
-      expect(inner.calls.map(call => call.url.href)).to.deep.equal(['file:///data/a.txt', 'file:///data'])
-      expect(outer.calls.map(call => call.url.href)).to.deep.equal(['file:///database/a.txt'])
+      expect(data.calls.map(call => call.url.href)).to.deep.equal(['file:///data/a.txt', 'file:///data'])
+      expect(database.calls.map(call => call.url.href)).to.deep.equal(['file:///database/a.txt'])
+    })
+
+    it.each([
+      ['file:///data', 'file:///data/'],
+      ['mem:', 'MEM:'],
+      ['file:///', 'file:///data/'],
+      ['file:///data/', 'file:///'],
+      ['file:', 'file:///data/'],
+      ['file:///data/', 'file:'],
+      ['', 'mem:'],
+      ['mem:', ''],
+    ])('rejects a prefix that overlaps that of another mount (%s, %s)', async (first, second) => {
+      const ctx = await setup()
+      ctx.std.fs.mount(first, fakeProvider())
+      expect(() => ctx.std.fs.mount(second, fakeProvider())).to.throw(/overlaps/)
     })
 
     it('forwards every location of a scheme to the provider mounted at it', async () => {
@@ -82,24 +97,15 @@ describe('Fs', () => {
       expect(provider.calls.map(call => call.url.href)).to.deep.equal(['mem://bucket/a.txt'])
     })
 
-    it('forwards the locations of no other mount to the provider mounted at the empty string', async () => {
+    it('forwards every location to the provider mounted at the empty string', async () => {
       const ctx = await setup()
-      const fallback = fakeProvider()
       const provider = fakeProvider()
-      ctx.std.fs.mount('', fallback)
-      ctx.std.fs.mount('mem:', provider)
+      ctx.std.fs.mount('', provider)
 
       ctx.std.fs.watch('mem://bucket/a.txt')
       ctx.std.fs.watch('file:///a.txt')
       ctx.std.fs.watch('https://example.com/a.txt')
-      expect(provider.calls.map(call => call.url.href)).to.deep.equal(['mem://bucket/a.txt'])
-      expect(fallback.calls.map(call => call.url.href)).to.deep.equal(['file:///a.txt', 'https://example.com/a.txt'])
-    })
-
-    it('rejects a second provider at the same prefix', async () => {
-      const ctx = await setup()
-      ctx.std.fs.mount('file:///data', fakeProvider())
-      expect(() => ctx.std.fs.mount('file:///data/', fakeProvider())).to.throw(/already mounted/)
+      expect(provider.calls.map(call => call.url.href)).to.deep.equal(['mem://bucket/a.txt', 'file:///a.txt', 'https://example.com/a.txt'])
     })
 
     it('throws `NoProvider` for a location without a provider', async () => {
@@ -162,23 +168,6 @@ describe('Fs', () => {
       expect(ready).toHaveBeenCalledTimes(1)
     })
 
-    it('moves a watch to the provider of a longer prefix mounted later, and back when it ends', async () => {
-      const ctx = await setup()
-      const outer = fakeProvider()
-      const inner = fakeProvider()
-      ctx.std.fs.mount('file:///', outer)
-      ctx.std.fs.watch('file:///data/a.txt')
-      const mount = await ctx.inject(['std:fs'], (ctx) => {
-        ctx.std.fs.mount('file:///data/', inner)
-      })
-      expect(outer.calls.map(call => call.stopped)).to.deep.equal([true])
-      expect(inner.calls.map(call => call.url.href)).to.deep.equal(['file:///data/a.txt'])
-
-      await mount.dispose()
-      expect(inner.calls.map(call => call.stopped)).to.deep.equal([true])
-      expect(outer.calls.map(call => call.stopped)).to.deep.equal([true, false])
-    })
-
     it('reports an error of a provider that takes over a watch', async () => {
       const ctx = await setup()
       const mount = await ctx.inject(['std:fs'], (ctx) => {
@@ -197,15 +186,19 @@ describe('Fs', () => {
     it('stops the watch of the provider when the calling fiber ends', async () => {
       const ctx = await setup()
       const provider = fakeProvider()
-      ctx.std.fs.mount('mem:', provider)
+      const mount = await ctx.inject(['std:fs'], (ctx) => {
+        ctx.std.fs.mount('mem:', provider)
+      })
       const fiber = await ctx.inject(['std:fs'], (ctx) => {
         ctx.std.fs.watch('mem://a.txt')
       })
       await fiber.dispose()
       expect(provider.calls.map(call => call.stopped)).to.deep.equal([true])
 
-      ctx.std.fs.mount('mem://bucket/', fakeProvider())
-      expect(provider.calls).to.have.length(1)
+      await mount.dispose()
+      const next = fakeProvider()
+      ctx.std.fs.mount('mem:', next)
+      expect(next.calls).to.have.length(0)
     })
 
     it('mounts a subclass of `BaseFs` at `config.mount`', async () => {
@@ -525,7 +518,7 @@ describe('Fs', () => {
       const ctx = await setup()
       const outer = recorder()
       const inner = recorder()
-      ctx.std.fs.mount('mem:', outer.provider)
+      ctx.std.fs.mount('mem://other/', outer.provider)
       ctx.std.fs.mount('mem://bucket/', inner.provider)
       expect(await code(ctx.std.fs.rename('mem://other/a.txt', 'mem://bucket/a.txt'))).to.equal('CrossesDevices')
       expect([...outer.calls, ...inner.calls]).to.deep.equal([])
@@ -1318,8 +1311,8 @@ describe('Fs', () => {
       const ctx = await setup()
       const readlink = vi.fn()
       const { files, lookups, provider } = links({}, { readlink })
-      ctx.std.fs.mount('mem:', provider)
-      ctx.std.fs.mount('mem://vol/overlay/', {})
+      ctx.std.fs.mount('mem://vol/', provider)
+      ctx.std.fs.mount('mem://overlay/', {})
       await ctx.std.fs.file('mem://vol/dir/a.txt').write('foo', { exclusive: true })
       expect(lookups).to.deep.equal([])
       expect(readlink).not.toHaveBeenCalled()
@@ -1329,11 +1322,9 @@ describe('Fs', () => {
     it.each([false, true])('fails with `NotSupported` before any query to stage a location without a hierarchical path (realpath: %s)', async (resolve) => {
       const ctx = await setup()
       const stat = vi.fn(async (url: URL): Promise<never> => { throw new FsError('PermissionDenied', url, 'denied') })
-      const realpath = resolve ? async () => ({ url: new URL('doc:record') }) : undefined
-      // the mount at the empty prefix also serves `doc:record`
-      ctx.std.fs.mount('', { ...directory().provider, stat, realpath })
-      ctx.std.fs.mount('other:', {})
-      const url = resolve ? 'mem://vol/dir/a' : 'doc:record'
+      const realpath = resolve ? async () => ({ url: new URL('mem:record') }) : undefined
+      ctx.std.fs.mount('mem:', { ...directory().provider, stat, realpath })
+      const url = resolve ? 'mem://vol/dir/a' : 'mem:record'
       expect(await code(ctx.std.fs.file(url).write('foo', { atomic: true }))).to.equal('NotSupported')
       expect(stat).not.toHaveBeenCalled()
     })
@@ -1371,8 +1362,7 @@ describe('Fs', () => {
     })
 
     it.each([
-      [['mem:', 'mem://vol/overlay/'], 'mem://vol/alias/file', 'mem://vol/overlay/file'],
-      [['', 'other:'], 'mem://vol/link', 'other://vol/target'],
+      [['mem://vol/', 'mem://overlay/'], 'mem://vol/alias/file', 'mem://overlay/file'],
       [['mem://one/', 'mem://two/'], 'mem://one/alias/file', 'mem://two/file'],
       [['view:', 'store:'], 'view://vol/alias/file', 'store://vol/file'],
       [['view:'], 'view://vol/alias/file', 'store://vol/file'],

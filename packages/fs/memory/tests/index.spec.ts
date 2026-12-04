@@ -119,10 +119,10 @@ describe('MemoryFs', () => {
     it('mounts at `memory:` by default, or at `config.mount`', async () => {
       const ctx = await setup({ 'a.txt': 'foo' })
       fibers.push(await ctx.use(MemoryFs, { mount: 'other:', files: { 'a.txt': 'bar' } }))
-      fibers.push(await ctx.use(MemoryFs, { mount: 'memory://data', files: { 'a.txt': 'baz' } }))
+      fibers.push(await ctx.use(MemoryFs, { mount: 'mem://data', files: { 'a.txt': 'baz' } }))
       expect(await ctx.std.fs.file('memory:///a.txt').text()).to.equal('foo')
       expect(await ctx.std.fs.file('other:///a.txt').text()).to.equal('bar')
-      expect(await ctx.std.fs.file('memory://data/a.txt').text()).to.equal('baz')
+      expect(await ctx.std.fs.file('mem://data/a.txt').text()).to.equal('baz')
     })
 
     it('takes absolute keys for a mount at a scheme whose URLs require a host', async () => {
