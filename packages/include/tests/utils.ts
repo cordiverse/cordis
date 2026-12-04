@@ -127,7 +127,7 @@ export function harness(defaults: Options = {}) {
     })
     // a failure to load is asserted by the tests through the file and the components
     // without the frames of this call, which would follow the frames of every declaration
-    const current = fiber = ctx.registry.use(Include, { path: `./fixtures/${name}`, ...config }, { getStack: () => [] }).ctx.fiber
+    const current = fiber = ctx.registry.use(Include, { path: `./fixtures/${name}`, ...config }, { getStack: () => [] })
     await current.then(() => {}, () => {})
 
     const include = () => current.ctx[Spec.hostKey] as Include

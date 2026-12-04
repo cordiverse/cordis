@@ -115,12 +115,20 @@ type GetComponentConfig<P> =
   ? S
   : GetComponentParameters<P>[0]
 
+// the value that an awaited fiber of the component resolves to when it is active
+type GetComponentInstance<P> =
+  | P extends new (...args: any) => infer I
+  ? I
+  : P extends { apply: new (...args: any) => infer I }
+  ? I
+  : void
+
 declare module './context.ts' {
   export interface Context {
-    inject(deps: Inject, callback: Component.Function<void>): Fiber
-    use<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber
+    inject(deps: Inject, callback: Component.Function<void>): Fiber<void>
+    use<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber<GetComponentInstance<P>>
     /** @deprecated Use `ctx.use()` instead. */
-    plugin<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber
+    plugin<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber<GetComponentInstance<P>>
   }
 }
 
@@ -226,17 +234,17 @@ export class RegistryService {
     return this._internal.forEach(callback)
   }
 
-  inject(inject: Inject, callback: Component.Function<void>) {
+  inject(inject: Inject, callback: Component.Function<void>): Fiber<void> {
     return this.use({ inject, apply: callback, name: callback.name })
   }
 
   /** @deprecated Use `registry.use()` instead. */
-  plugin(component: Component, config?: any, options: Fiber.Options = {}) {
+  plugin<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): Fiber<GetComponentInstance<P>> {
     const getStack = options.getStack ?? buildStack()
     return this.use(component, config, { ...options, getStack })
   }
 
-  use(component: Component, config?: any, options: Fiber.Options = {}) {
+  use<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): Fiber<GetComponentInstance<P>> {
     const getStack = options.getStack ?? buildStack()
     // check if it's a valid component
     const forwarded = this._forward(component)

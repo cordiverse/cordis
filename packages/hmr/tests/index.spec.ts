@@ -3,7 +3,6 @@ import Fs from '@cordisjs/fs'
 import NodeFs from '@cordisjs/fs-node'
 import Include from '@cordisjs/include'
 import Logger from '@cordisjs/logger-console'
-import { Spec } from '@cordisjs/spec'
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { expect, describe, it, beforeAll, afterAll, afterEach, beforeEach } from 'vitest'
@@ -68,8 +67,7 @@ async function createContext(group: string, configFile: string): Promise<{ ctx: 
   const fiber = ctx.use(Include, {
     path: pathToFileURL(resolve(dir, configFile)).href,
   })
-  await fiber
-  const include = fiber.ctx[Spec.hostKey] as Include
+  const include = (await fiber)!
   await include.settle()
   await waitFor(() => ctx.get('std:hmr'), 5000)
   return { ctx, fiber, include }

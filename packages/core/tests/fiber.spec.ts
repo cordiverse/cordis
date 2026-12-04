@@ -422,6 +422,50 @@ describe('Fiber', () => {
   })
 })
 
+describe('await fiber', () => {
+  class Foo {
+    constructor(public ctx: Context, public config: { value: number }) {}
+  }
+
+  it('resolves to the instance of an active class component', async () => {
+    const root = new Context()
+    const instance = await root.use(Foo, { value: 1 })
+    expect(instance).toBeInstanceOf(Foo)
+    expect(instance!.config).to.deep.equal({ value: 1 })
+  })
+
+  it('resolves to undefined for a function component', async () => {
+    const root = new Context()
+    expect(await root.use(() => {})).to.equal(undefined)
+    expect(await root.use({ apply: () => {} })).to.equal(undefined)
+  })
+
+  it('resolves to the instance of the current execution', async () => {
+    const root = new Context()
+    const fiber = root.use(Foo, { value: 1 })
+    const first = await fiber
+    fiber.restart()
+    const second = await fiber
+    expect(second).toBeInstanceOf(Foo)
+    expect(second).to.not.equal(first)
+  })
+
+  it('resolves to undefined for an inactive fiber', async () => {
+    const root = new Context()
+    class Consumer extends Foo {
+      static inject = ['foo']
+    }
+    const pending = root.use(Consumer, { value: 1 })
+    expect(pending.state).to.equal(FiberState.PENDING)
+    expect(await pending).to.equal(undefined)
+
+    const disposed = root.use(Foo, { value: 1 })
+    await disposed
+    await disposed.dispose()
+    expect(await disposed).to.equal(undefined)
+  })
+})
+
 // config is resolved on every reload, so an invalid config can only be
 // detected up front while the dependencies are satisfied
 describe('Fiber: config validation', () => {

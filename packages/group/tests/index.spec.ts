@@ -329,8 +329,8 @@ describe('Group', () => {
       blocked.a = releaseA.promise
       blocked.c = releaseC.promise
       const fiber = hosted.registry.use(Group, [{ id: 'a', name: 'a' }])
-      await fiber
-      const settled = track(fiber.ctx[Group.key]!.settle())
+      const group = (await fiber)!
+      const settled = track(group.settle())
 
       await fiber.update([{ id: 'a', name: 'a' }, { id: 'c', name: 'c' }])
       releaseA.resolve()
@@ -347,11 +347,11 @@ describe('Group', () => {
       const { unload, component } = holding()
       modules.a = component
       const fiber = hosted.registry.use(Group, [{ id: 'a', name: 'a' }])
-      await fiber
+      const group = (await fiber)!
       await tick()
 
       await fiber.update([])
-      const settled = track(fiber.ctx[Group.key]!.settle())
+      const settled = track(group.settle())
       await tick()
       expect(settled.done).toBe(false)
 
@@ -369,8 +369,7 @@ describe('Group', () => {
         { id: 'x', name: 'x' },
         { id: 'y', name: 'y' },
       ])
-      await fiber
-      const group = fiber.ctx[Group.key]!
+      const group = (await fiber)!
       const error = await group.settle().catch(error => error)
       expect(error).toBeInstanceOf(AggregateError)
       expect(error.errors.map((error: Error) => error.message).sort()).toEqual(['x', 'y'])
@@ -393,8 +392,8 @@ describe('Group', () => {
       const release = Promise.withResolvers<void>()
       blocked.c = release.promise
       const fiber = hosted.registry.use(Group, [{ id: 'a', name: 'bad' }, { id: 'c', name: 'c' }])
-      await fiber
-      const settled = fiber.ctx[Group.key]!.settle()
+      const group = (await fiber)!
+      const settled = group.settle()
       await tick()
 
       // `a` recovers while `c` is loading
@@ -411,9 +410,9 @@ describe('Group', () => {
       const release = Promise.withResolvers<void>()
       blocked.c = release.promise
       const fiber = hosted.registry.use(Group, [{ id: 'a', name: 'a' }, { id: 'c', name: 'c' }])
-      await fiber
+      const group = (await fiber)!
       await tick()
-      const settled = fiber.ctx[Group.key]!.settle().catch(error => error)
+      const settled = group.settle().catch(error => error)
       // the round has observed `a` and waits for `c`
       await tick()
 
@@ -433,9 +432,9 @@ describe('Group', () => {
       blocked.c = release.promise
       const first = [{ id: 'a', name: 'a' }, { id: 'c', name: 'c' }]
       const fiber = hosted.registry.use(Group, first)
-      await fiber
+      const group = (await fiber)!
       await tick()
-      const settled = track(fiber.ctx[Group.key]!.settle())
+      const settled = track(group.settle())
       // the round has observed `a` and waits for `c`
       await tick()
 
