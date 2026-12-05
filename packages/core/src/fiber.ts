@@ -381,8 +381,10 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     }, runner.getStack)
   }
 
-  effect(execute: () => SyncEffect, label?: string): Disposable<Promise<void>>
-  effect(execute: () => Effect, label?: string): AsyncDisposable<Promise<void>>
+  effect<T>(execute: () => Disposable<T>, label?: string): Disposable<T>
+  effect(execute: () => SyncEffect, label?: string): Disposable<Awaitable<void>>
+  effect(execute: () => AsyncEffect, label?: string): AsyncDisposable<Promise<void>>
+  effect(execute: () => Effect, label?: string): AsyncDisposable<Awaitable<void>>
   effect(execute: () => Effect, label = 'anonymous'): any {
     this.assertActive()
 
@@ -424,27 +426,43 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       throw reason
     }
 
-    // prevent unhandled rejection — both from `task` itself and from the
-    // disposer chain if it fails to settle cleanly.
-    task?.catch(dispose).catch((error) => this.ctx.logger.error(error))
+    // The teardown starts on the first call. Every later call returns the
+    // same teardown, so that each caller can wait for it to settle. The effect
+    // stays in the fiber's disposables until the teardown settles, so that an
+    // unloading fiber also waits for a teardown started before the unload.
+    let remove = () => {}
+    let teardown: void | Promise<void>
 
-    const wrapper = defineProperty(() => {
-      if (!runner.epoch) return
-      runner.epoch = false
-      return task ? task.then(dispose) : dispose()
-    }, symbols.effect, meta) as AsyncDisposable
-
-    const disposeAsync = () => {
-      if (!runner.epoch) return
-      runner.epoch = false
-      return dispose()
+    const run = () => {
+      try {
+        const result = dispose()
+        if (result) return Promise.resolve(result).finally(remove)
+        remove()
+      } catch (reason) {
+        remove()
+        throw reason
+      }
     }
-    wrapper.then = async (onFulfilled, onRejected) => {
+
+    const settle = () => {
+      if (!runner.epoch) return teardown
+      runner.epoch = false
+      return teardown = task ? task.then(run, run) : run()
+    }
+
+    // If an async setup fails before disposal starts, roll back the collected
+    // disposers as the teardown of the effect.
+    task?.catch(() => {
+      if (runner.epoch) return settle()
+    }).catch((error) => this.ctx.logger.error(error))
+
+    const wrapper = defineProperty(() => settle(), symbols.effect, meta) as AsyncDisposable
+    wrapper.then = (onFulfilled, onRejected) => {
       return Promise.resolve(task)
-        .then(() => disposeAsync)
+        .then(() => settle)
         .then(onFulfilled, onRejected)
     }
-    disposables.push(this._disposables.push(wrapper))
+    remove = this._disposables.push(wrapper)
     return wrapper
   }
 
