@@ -203,20 +203,34 @@ describe('Effects', () => {
     expect(seq).to.deep.equal([1, 3, 5, 6, 4, 2])
   }))
 
-  it('repeated dispose waits for the pending teardown', withTimers(async (root) => {
+  it('waits for an in-progress teardown on repeated dispose and fiber unload', withTimers(async (root) => {
     const seq: number[] = []
-    const dispose = root.effect(() => async () => {
-      await sleep(100)
-      seq.push(1)
+    let second!: Promise<void>
+    const fiber = root.use((ctx) => {
+      const dispose = ctx.effect(() => async () => {
+        await sleep(100)
+        seq.push(1)
+      })
+      dispose()
+      second = Promise.resolve(dispose()).then(() => {
+        seq.push(2)
+      })
     })
-    dispose()
-    const disposing = Promise.resolve(dispose()).then(() => seq.push(2))
-    await vi.advanceTimersByTimeAsync(100)
-    await disposing
-    expect(seq).to.deep.equal([1, 2])
+    await fiber
+    expect(fiber.getEffects()).to.have.length(1)
+    const unloading = fiber.dispose().then(() => {
+      seq.push(3)
+    })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(seq).to.deep.equal([])
+    await vi.advanceTimersByTimeAsync(50)
+    await Promise.all([second, unloading])
+    expect(seq[0]).to.equal(1)
+    expect(seq).to.have.length(3)
+    expect(fiber.getEffects()).to.deep.equal([])
   }))
 
-  it('repeated async dispose waits for the pending teardown', withTimers(async (root) => {
+  it('shares teardown between the returned and awaited disposers', withTimers(async (root) => {
     const seq: number[] = []
     const dispose = root.effect(async () => {
       await sleep(100)
@@ -253,11 +267,31 @@ describe('Effects', () => {
     expect(root.fiber.getEffects()).to.deep.equal([])
   }))
 
-  it.each(['sync', 'async'])('dispose during a failing setup rejects with the %s rollback error', (kind) => withTimers(async (root) => {
+  it('fiber unload waits for the rollback of a failed async effect', withTimers(async (root) => {
+    const seq: number[] = []
+    let setup!: PromiseLike<unknown>
+    const fiber = root.use((ctx) => {
+      setup = ctx.effect(async function* () {
+        yield async () => {
+          await sleep(100)
+          seq.push(1)
+        }
+        throw new Error('test')
+      })
+    })
+    await fiber
+    await expect(Promise.resolve(setup)).rejects.toThrow('test')
+    expect(fiber.getEffects()).to.have.length(1)
+    const unloading = fiber.dispose().then(() => seq.push(2))
+    await vi.advanceTimersByTimeAsync(100)
+    await unloading
+    expect(seq).to.deep.equal([1, 2])
+    expect(fiber.getEffects()).to.deep.equal([])
+  }))
+
+  it('dispose during a failing setup rejects with the rollback error', withTimers(async (root) => {
     const dispose = root.effect(async function* () {
-      yield kind === 'sync' ? () => {
-        throw new Error('rollback')
-      } : async () => {
+      yield async () => {
         throw new Error('rollback')
       }
       await sleep(100)
@@ -269,7 +303,21 @@ describe('Effects', () => {
     expect(await disposing).to.have.property('message', 'rollback')
     await expect(Promise.resolve(dispose)).rejects.toThrow('setup')
     expect(root.fiber.getEffects()).to.deep.equal([])
-  })())
+  }))
+
+  it('dispose after a failing setup rejects with the rollback error', async () => {
+    const root = new Context()
+    ;(root.logger as any).error = () => {}
+    const dispose = root.effect(async function* () {
+      yield () => {
+        throw new Error('rollback')
+      }
+      throw new Error('setup')
+    })
+    await expect(Promise.resolve(dispose)).rejects.toThrow('setup')
+    await expect(dispose()).rejects.toThrow('rollback')
+    expect(root.fiber.getEffects()).to.deep.equal([])
+  })
 
   it('removes an effect whose cleanup throws', () => {
     const root = new Context()
