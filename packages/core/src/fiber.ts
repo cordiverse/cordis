@@ -428,44 +428,40 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     // same teardown, so that each caller can wait for it to settle. The effect
     // stays in the fiber's disposables until the teardown settles, so that an
     // unloading fiber also waits for a teardown started before the unload.
+    let pending = task
     let remove = () => {}
     let teardown: void | Promise<void>
-    const settle = (start: () => void | Promise<void>) => {
-      if (!runner.epoch) return teardown
-      runner.epoch = false
+
+    const run = () => {
       try {
-        teardown = start()
+        const result = dispose()
+        if (result) return Promise.resolve(result).finally(remove)
+        remove()
       } catch (reason) {
         remove()
         throw reason
       }
-      if (teardown) {
-        teardown = Promise.resolve(teardown).finally(remove)
-      } else {
-        remove()
-      }
-      return teardown
     }
 
-    // A failed setup rolls back the collected disposers as the teardown of
-    // the effect. If a teardown has already started, it performs the rollback
-    // and then rejects with the setup error, while a failed rollback is logged.
-    task?.catch(() => {
-      if (runner.epoch) return settle(dispose)
-    }).catch((error) => this.ctx.logger.error(error))
+    const settle = () => {
+      if (!runner.epoch) return teardown
+      runner.epoch = false
+      return teardown = pending ? pending.then(run, run) : run()
+    }
 
-    const wrapper = defineProperty(() => {
-      return settle(() => task ? task.then(dispose, async (reason) => {
-        try {
-          await dispose()
-        } catch (error) {
-          this.ctx.logger.error(error)
-        }
-        throw reason
-      }) : dispose())
-    }, symbols.effect, meta) as AsyncDisposable
+    // Clear `pending` once setup settles so subsequent disposer calls avoid
+    // an extra microtask. If setup fails before disposal starts, roll back
+    // the collected disposers as the teardown of the effect.
+    task?.then(
+      () => { pending = undefined },
+      () => {
+        pending = undefined
+        if (runner.epoch) return settle()
+      },
+    ).catch((error) => this.ctx.logger.error(error))
 
-    const disposeAsync = () => settle(dispose)
+    const disposeAsync = () => settle()
+    const wrapper = defineProperty(() => settle(), symbols.effect, meta) as AsyncDisposable
     wrapper.then = async (onFulfilled, onRejected) => {
       return Promise.resolve(task)
         .then(() => disposeAsync)

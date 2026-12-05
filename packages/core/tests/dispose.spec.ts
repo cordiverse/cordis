@@ -245,16 +245,15 @@ describe('Effects', () => {
       throw new Error('test')
     })
     await vi.advanceTimersByTimeAsync(0)
-    const disposing = Promise.resolve(dispose()).catch(() => {}).then(() => seq.push(2))
+    const disposing = Promise.resolve(dispose()).then(() => seq.push(2))
     await vi.advanceTimersByTimeAsync(200)
     await disposing
+    await expect(Promise.resolve(dispose)).rejects.toThrow('test')
     expect(seq).to.deep.equal([1, 2])
     expect(root.fiber.getEffects()).to.deep.equal([])
   }))
 
-  it.each(['sync', 'async'])('dispose during a failing setup keeps the setup error when the %s rollback fails', (kind) => withTimers(async (root) => {
-    const error = mock.fn()
-    ;(root.logger as any).error = error
+  it.each(['sync', 'async'])('dispose during a failing setup rejects with the %s rollback error', (kind) => withTimers(async (root) => {
     const dispose = root.effect(async function* () {
       yield kind === 'sync' ? () => {
         throw new Error('rollback')
@@ -267,8 +266,9 @@ describe('Effects', () => {
     await vi.advanceTimersByTimeAsync(0)
     const disposing = Promise.resolve(dispose()).then(() => {}, (reason) => reason)
     await vi.advanceTimersByTimeAsync(100)
-    expect(await disposing).to.have.property('message', 'setup')
-    expect(error.mock.calls.map(({ arguments: [reason] }) => reason.message)).to.include('rollback')
+    expect(await disposing).to.have.property('message', 'rollback')
+    await expect(Promise.resolve(dispose)).rejects.toThrow('setup')
+    expect(root.fiber.getEffects()).to.deep.equal([])
   })())
 
   it('removes an effect whose cleanup throws', () => {
@@ -313,7 +313,7 @@ describe('Effects', () => {
       return () => seq.push(1)
     })
     expect(seq).to.deep.equal([])
-    await expect(dispose).rejects.toThrow()
+    await expect(Promise.resolve(dispose)).rejects.toThrow()
     expect(seq).to.deep.equal([])
   })
 
