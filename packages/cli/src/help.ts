@@ -1,90 +1,89 @@
-import { Context } from 'cordis'
+import { defineComponent } from 'cordis'
 import { Cli, Command } from './index.ts'
 import kleur from 'kleur'
 
-export const name = 'cli-help'
-export const inject = ['std:cli']
+export default defineComponent({
+  name: 'cli-help',
+  inject: ['std:cli'],
+  apply(ctx) {
+    const cli = ctx.std.cli
 
-export interface Config {}
+    cli.command('help [command:string]', 'Print help for a command')
+      .option('-H, --show-hidden')
+      .action(({ args, options }) => {
+        const showHidden = !!(options as any).showHidden
+        const target = args[0] as string | undefined
+        if (!target) return showCommandList(cli, showHidden)
+        const parts = args as string[]
+        const resolved = resolveCommandName(cli, parts[0], parts.slice(1))
+        if (!resolved) return kleur.bold().red('Error:') + ` command "${target}" not found`
+        return showCommandHelp(cli, resolved.command, resolved.name, showHidden)
+      })
 
-export function apply(ctx: Context, config: Config = {}) {
-  const cli = ctx.std.cli
+    ctx.on('cli/execute', (input) => {
+      const tokens: { content: string; quotes?: [string, string] }[] = []
+      while (!input.isEmpty()) {
+        tokens.push(input.next())
+      }
 
-  cli.command('help [command:string]', 'Print help for a command')
-    .option('-H, --show-hidden')
-    .action(({ args, options }) => {
-      const showHidden = !!(options as any).showHidden
-      const target = args[0] as string | undefined
-      if (!target) return showCommandList(cli, showHidden)
-      const parts = args as string[]
-      const resolved = resolveCommandName(cli, parts[0], parts.slice(1))
-      if (!resolved) return kleur.bold().red('Error:') + ` command "${target}" not found`
-      return showCommandHelp(cli, resolved.command, resolved.name, showHidden)
-    })
-
-  ctx.on('cli/execute', (input) => {
-    const tokens: { content: string; quotes?: [string, string] }[] = []
-    while (!input.isEmpty()) {
-      tokens.push(input.next())
-    }
-
-    if (tokens.length === 0) {
-      // No input: show root command help if root exists with subcommands
-      const root = cli['_aliases']['']
-      if (root) {
-        const subs = getSubcommands(cli, '')
-        if (subs.length > 0) {
-          const hasRequiredArgs = root['_arguments'].some(a => a.required)
-          if (!hasRequiredArgs) {
-            return showCommandHelp(cli, root, '')
+      if (tokens.length === 0) {
+        // No input: show root command help if root exists with subcommands
+        const root = cli['_aliases']['']
+        if (root) {
+          const subs = getSubcommands(cli, '')
+          if (subs.length > 0) {
+            const hasRequiredArgs = root['_arguments'].some(a => a.required)
+            if (!hasRequiredArgs) {
+              return showCommandHelp(cli, root, '')
+            }
           }
         }
+        return showCommandList(cli)
       }
-      return showCommandList(cli)
-    }
 
-    const hasHelp = tokens.some(token => !token.quotes && (token.content === '-h' || token.content === '--help'))
+      const hasHelp = tokens.some(token => !token.quotes && (token.content === '-h' || token.content === '--help'))
 
-    if (hasHelp) {
-      const nonHelp = tokens.filter(t => t.content !== '-h' && t.content !== '--help')
-      if (nonHelp.length) {
-        const resolved = resolveCommandName(cli, nonHelp[0].content,
-          nonHelp.slice(1).map(t => t.content))
-        if (resolved) return showCommandHelp(cli, resolved.command, resolved.name)
+      if (hasHelp) {
+        const nonHelp = tokens.filter(t => t.content !== '-h' && t.content !== '--help')
+        if (nonHelp.length) {
+          const resolved = resolveCommandName(cli, nonHelp[0].content,
+            nonHelp.slice(1).map(t => t.content))
+          if (resolved) return showCommandHelp(cli, resolved.command, resolved.name)
+        }
+        // bare --help: show root help if root exists, otherwise command list
+        const root = cli['_aliases']['']
+        if (root) return showCommandHelp(cli, root, '')
+        return showCommandList(cli)
       }
-      // bare --help: show root help if root exists, otherwise command list
-      const root = cli['_aliases']['']
-      if (root) return showCommandHelp(cli, root, '')
-      return showCommandList(cli)
-    }
 
-    // Not help — push tokens back
-    for (let i = tokens.length - 1; i >= 0; i--) {
-      input.unshift(tokens[i])
-    }
-  })
+      // Not help — push tokens back
+      for (let i = tokens.length - 1; i >= 0; i--) {
+        input.unshift(tokens[i])
+      }
+    })
 
-  // Handle cli/error: append usage and help hint
-  ctx.on('cli/error', (command, next) => {
-    let output = next('')
-    const parts = command.split('.')
-    const resolved = resolveCommandName(cli, parts[0], parts.slice(1))
-    if (resolved) {
-      const displayName = getDisplayName(cli, command)
-      const optionList = Array.from(resolved.command['_optionList']).filter(opt => !opt.hidden)
-      const hasOptions = optionList.length > 0
-      const subcommands = getSubcommands(cli, resolved.name)
-      const argParts = resolved.command['_arguments'].map(formatArg)
-      const usageParts = [kleur.bold().cyan(displayName)]
-      if (hasOptions) usageParts.push(kleur.cyan('[OPTIONS]'))
-      if (subcommands.length) usageParts.push(kleur.cyan('[COMMAND]'))
-      usageParts.push(...argParts)
-      output += '\n\n' + kleur.bold().green('Usage:') + ' ' + usageParts.join(' ')
-    }
-    output += '\n\n' + 'For more information, try ' + kleur.bold().cyan("'--help'") + '.'
-    return output
-  })
-}
+    // Handle cli/error: append usage and help hint
+    ctx.on('cli/error', (command, next) => {
+      let output = next('')
+      const parts = command.split('.')
+      const resolved = resolveCommandName(cli, parts[0], parts.slice(1))
+      if (resolved) {
+        const displayName = getDisplayName(cli, command)
+        const optionList = Array.from(resolved.command['_optionList']).filter(opt => !opt.hidden)
+        const hasOptions = optionList.length > 0
+        const subcommands = getSubcommands(cli, resolved.name)
+        const argParts = resolved.command['_arguments'].map(formatArg)
+        const usageParts = [kleur.bold().cyan(displayName)]
+        if (hasOptions) usageParts.push(kleur.cyan('[OPTIONS]'))
+        if (subcommands.length) usageParts.push(kleur.cyan('[COMMAND]'))
+        usageParts.push(...argParts)
+        output += '\n\n' + kleur.bold().green('Usage:') + ' ' + usageParts.join(' ')
+      }
+      output += '\n\n' + 'For more information, try ' + kleur.bold().cyan("'--help'") + '.'
+      return output
+    })
+  },
+})
 
 function resolveCommandName(cli: Cli, first: string, rest: string[]): { command: Command; name: string } | null {
   let command = cli['_aliases'][first]

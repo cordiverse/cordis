@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import * as http from 'node:http'
 import { WebSocket } from 'ws'
 import Server from '@cordisjs/server'
-import * as Acl from '../src/index.ts'
+import Acl from '../src/index.ts'
 
 function sleep(ms = 0) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms))

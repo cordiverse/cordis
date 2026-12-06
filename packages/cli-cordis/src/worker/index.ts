@@ -4,13 +4,15 @@ import Fs from '@cordisjs/fs'
 import NodeFs from '@cordisjs/fs-node'
 import Include from '@cordisjs/include'
 import spec, { Spec, SpecConfig } from '@cordisjs/spec'
-import * as daemon from './daemon.ts'
+import daemon, { DaemonConfig } from './daemon.ts'
+
+export type { DaemonConfig }
 
 export interface Config {
   baseUrl?: string
   execArgv?: string[]
   path: string
-  daemon: daemon.Config
+  daemon: DaemonConfig
   prelude?: SpecConfig[]
 }
 

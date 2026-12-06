@@ -2,7 +2,7 @@ import { Context, DisposableList, Service } from 'cordis'
 import { Dict, hyphenate, Time } from 'cosmokit'
 import { CliSyntaxError, Command, CommandConfig, ParseArgument } from './command.ts'
 import { Input } from './parser.ts'
-import * as help from './help.ts'
+import help from './help.ts'
 import kleur from 'kleur'
 
 export * from './command.ts'

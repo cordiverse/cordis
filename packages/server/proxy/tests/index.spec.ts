@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import HTTP from '@cordisjs/http'
 import LoggerConsole from '@cordisjs/logger-console'
 import Server from '@cordisjs/server'
-import * as Proxy from '../src/index.ts'
+import Proxy from '../src/index.ts'
 
 function sleep(ms = 0) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms))
