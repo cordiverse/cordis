@@ -12,26 +12,30 @@ const wrapper = new Function('ctx', 'expr', `
 
 let counter = 0
 
+/** JavaScript expression wrapper evaluated against the declaration context. */
 export interface JsExpr {
+  /**
+   * Source text of the JavaScript expression.
+   * @experimental
+   */
   __jsExpr: string
 }
 
+/** Wrapper preserving a literal value without expression interpolation. */
 export interface RawValue<T = any> {
+  /**
+   * Uninterpolated literal value.
+   * @experimental
+   */
   __rawValue: T
 }
 
-/**
- * Test whether `value` is a `JsExpr` wrapper (`{ __jsExpr: string }`).
- * @experimental
- */
+/** Test whether `value` is a `JsExpr` wrapper. */
 export function isJsExpr(value: any): value is JsExpr {
   return value instanceof Object && typeof value.__jsExpr === 'string'
 }
 
-/**
- * Test whether `value` is a `RawValue` wrapper (`{ __rawValue: unknown }`).
- * @experimental
- */
+/** Test whether `value` is a `RawValue` wrapper. */
 export function isRawValue(value: any): value is RawValue {
   return value instanceof Object && '__rawValue' in value
 }

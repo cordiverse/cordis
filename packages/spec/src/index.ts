@@ -6,14 +6,20 @@ import { formatLocation, interpolate, isJsExpr, isRawValue, JsExpr, SourceLocati
 import { callHost, isObject, SpecRuntime } from './runtime.ts'
 
 export * from './expression.ts'
-export { getImporter, setImporter, unwrapExports } from './import.ts'
-export type { Importer } from './import.ts'
+/** @internal */
+export * from './import.ts'
 
 declare module 'cordis' {
   interface Context {
-    /** Active `Spec` instance bound to this context, if any. */
+    /**
+     * Active `Spec` instance bound to this context, if any.
+     * @experimental
+     */
     [Spec.key]?: Spec
-    /** Host capabilities provided to specs within this context. */
+    /**
+     * Host capabilities provided to specs within this context.
+     * @experimental
+     */
     [Spec.hostKey]?: SpecHost
   }
 }
@@ -28,7 +34,10 @@ export interface SpecConfig {
   isolate?: Dict<true | string> | null
 }
 
-/** The capabilities that a container provides to the specs within its context through `ctx[Spec.hostKey]`. */
+/**
+ * The capabilities that a container provides to the specs within its context through `ctx[Spec.hostKey]`.
+ * @experimental
+ */
 export interface SpecHost {
   /** Host context whose `std:fs` resolves relative `name` values and whose `logger` reports errors. */
   ctx: Context
@@ -123,9 +132,18 @@ function within(table: Dict<symbol> | null, boundary: Dict<symbol>, name: string
  * and exposes `update()` and `settle()` for reconciling and awaiting it.
  */
 export class Spec {
+  /**
+   * Context property symbol binding a `Spec` instance to its fiber context.
+   * @experimental
+   */
   static readonly key: unique symbol = Symbol.for('cordis.spec')
+  /**
+   * Context property symbol providing a `SpecHost` to descendant specs.
+   * @experimental
+   */
   static readonly hostKey: unique symbol = Symbol.for('cordis.spec.host')
 
+  /** Standard Schema validator for `SpecConfig`. */
   static Config: StandardSchemaV1<SpecConfig> = {
     '~standard': {
       version: 1,
@@ -143,6 +161,7 @@ export class Spec {
   /**
    * The context of this declaration, which is the isolation boundary: it owns
    * the isolate map of the declaration, and its `fiber` is the spec fiber.
+   * @experimental
    */
   public ctx: Context
   private _baseUrl?: string
@@ -167,7 +186,11 @@ export class Spec {
   private _failure?: { error: unknown }
   private _locate?: (path: PropertyKey[], offset?: number) => SourceLocation | undefined
 
-  constructor(ctx: Context, public config: SpecConfig) {
+  constructor(
+    ctx: Context,
+    /** Current declaration configuration managed by this spec. */
+    public config: SpecConfig,
+  ) {
     const host = ctx[Spec.hostKey]
     if (!host) throw new TypeError('spec host is not available on the context')
     this.host = host
