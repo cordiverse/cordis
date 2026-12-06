@@ -772,6 +772,9 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
 
   private async _unload() {
     this._instance = undefined
+    // An effect setup that triggered this unload must register its disposer
+    // or pending rollback before the list is drained.
+    await Promise.resolve()
     // Dependents are notified when this fiber leaves ACTIVE, but may still
     // access its services during their own teardown, so the effects of this
     // fiber are only disposed after every dependent has unloaded.
@@ -785,6 +788,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     await Promise.all(this._disposables.drain().reverse().map(async (dispose) => {
       try {
         await composeError(async (info) => {
+          // force async stack trace
           await Promise.resolve()
           info.error = new Error()
           await dispose()

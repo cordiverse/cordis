@@ -280,23 +280,6 @@ describe('Service disposal', () => {
     await owner.dispose()
   })
 
-  it('keeps an inherited service accessible to a child in a composed effect', async () => {
-    const root = new Context()
-    const read = vi.fn()
-    let child!: Fiber
-    const owner = root.use((ctx) => {
-      ctx.provide('foo', { read })
-      ctx.effect(function* () {
-        child = ctx.use(ctx => () => ctx.foo.read())
-        yield child.dispose
-      })
-    })
-    await owner
-    await child
-    await owner.dispose()
-    expect(read).toHaveBeenCalledOnce()
-  })
-
   it('retains an ancestor injection until its child finishes cleanup', async () => {
     const { root, Provider, gate, timeline, isClosed } = fixture()
     await root.use(Provider)

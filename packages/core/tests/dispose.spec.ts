@@ -422,7 +422,24 @@ describe('Effects', () => {
     expect(root.fiber.getEffects()).to.deep.equal([])
   })
 
-  it.each(['after', 'during'])('waits for async rollback of a failing synchronous effect when fiber unloads %s rollback starts', (timing) => withTimers(async (root) => {
+  it('waits for cleanup when effect setup unloads its own fiber', withTimers(async (root) => {
+    const seq: string[] = []
+    const fiber = root.use(() => {})
+    await fiber
+    let unloading!: Promise<void>
+    fiber.ctx.effect(() => {
+      unloading = fiber.dispose().then(() => { seq.push('unloaded') })
+      return async () => {
+        await sleep(100)
+        seq.push('cleanup')
+      }
+    })
+    await vi.advanceTimersByTimeAsync(100)
+    await unloading
+    expect(seq).to.deep.equal(['cleanup', 'unloaded'])
+  }))
+
+  it.each(['before', 'during', 'after'])('waits for async rollback of a failing synchronous effect (unload timing: %s)', (timing) => withTimers(async (root) => {
     const logged: unknown[] = []
     ;(root.logger as any).error = (reason: unknown) => logged.push(reason)
     const seq: number[] = []
@@ -431,21 +448,21 @@ describe('Effects', () => {
     const fiber = root.use(() => {})
     await fiber
     let unloading!: Promise<void>
+    const unload = () => {
+      unloading = fiber.dispose().then(() => { seq.push(2) })
+    }
     expect(() => fiber.ctx.effect(function* () {
       yield async () => {
-        if (timing === 'during') {
-          unloading = fiber.dispose().then(() => { seq.push(2) })
-        }
+        if (timing === 'during') unload()
         await sleep(100)
         seq.push(1)
         throw rollbackError
       }
+      if (timing === 'before') unload()
       throw setupError
     })).to.throw(setupError)
     expect(fiber.getEffects()).to.deep.equal([])
-    if (timing === 'after') {
-      unloading = fiber.dispose().then(() => { seq.push(2) })
-    }
+    if (timing === 'after') unload()
     await vi.advanceTimersByTimeAsync(50)
     expect(seq).to.deep.equal([])
     await vi.advanceTimersByTimeAsync(50)
