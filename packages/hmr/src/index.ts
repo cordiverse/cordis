@@ -280,9 +280,9 @@ class Hmr extends Service {
    * changed module that no component depends on is evicted too: its next import
    * gets the new code, while existing references keep the old one.
    *
-   * Every transaction first removes the module jobs that failed to load, link
-   * or evaluate, whether or not their files changed, so that the next import
-   * of their modules tries again.
+   * After `callback` settles, the transaction removes module jobs that failed
+   * to load, link or evaluate, whether or not their files changed, so that the
+   * next import of their modules tries again.
    */
   reconcile(callback: () => Iterable<string> | Promise<Iterable<string>>): Promise<Hmr.Result> {
     const current = this._storage.getStore()
@@ -787,7 +787,11 @@ namespace Hmr {
    * be applied. Each change is applied, aborted or skipped.
    */
   export interface Result {
-    /** the replaced fibers; a fiber whose new component fails to apply is left `FAILED` */
+    /**
+     * The replaced fibers that remain alive (`uid !== null`). Fibers disposed
+     * by a restarted ancestor are omitted; a fiber whose new component fails to
+     * apply is left `FAILED`.
+     */
     settled: Fiber[]
     /** the units whose new modules fail to import; a later transaction retries them */
     aborted: Abort[]

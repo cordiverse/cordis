@@ -6,7 +6,10 @@ export type WatchFilter = string[] | ((path: string, isDirectory: boolean) => bo
 
 export interface WatchOptions {
   /**
-   * Decides which entries below a watched directory are kept.
+   * Decides which entries below a watched directory are kept. A `string[]` is a
+   * list of glob patterns matched against paths relative to the watched
+   * directory (separated by `/`): the last pattern matching an entry or one of
+   * its ancestors decides, and a leading `!` excludes matching entries.
    */
   filter?: WatchFilter
 }
@@ -18,7 +21,8 @@ export interface WatchEvents {
    */
   change(url: URL): Awaitable<void>
   /**
-   * The initial scan is done. A listener added afterwards is called at once.
+   * The initial scan is done. A listener added afterwards is invoked
+   * asynchronously on a microtask unless the watch has ended.
    *
    * `ready` does not guarantee that subsequent changes are reported:
    *

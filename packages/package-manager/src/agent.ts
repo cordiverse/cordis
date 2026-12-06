@@ -12,8 +12,10 @@ export type AgentName = 'npm' | 'pnpm' | 'yarn'
 export type AgentKind = 'npm' | 'pnpm' | 'yarn-classic' | 'yarn-berry'
 /**
  * The layout of `node_modules`. A hoisted layout installs packages in place,
- * while an isolated layout installs every package in a store entry and links
- * it into the `node_modules` folders from which it is resolved.
+ * while an isolated layout installs registry packages in a store entry and
+ * links them into the `node_modules` folders from which they are resolved. A
+ * `link:`, `portal:` or workspace package resolves to its own directory in
+ * either layout.
  */
 export type AgentLayout = 'hoisted' | 'isolated'
 

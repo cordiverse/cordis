@@ -103,8 +103,10 @@ export class FileRef extends EntryRef {
   }
 
   /**
-   * Returns a stream of the current content. A failure of the provider,
-   * including a missing file, errors the stream. The consumer owns each chunk.
+   * Returns a stream of the current content. Routing and capability failures
+   * (`NoProvider`, `NotSupported`) and an invalid `ifMatch` (`TypeError`) are
+   * thrown synchronously; provider I/O failures, including a missing file,
+   * error the stream. The consumer owns each chunk.
    *
    * - `ifMatch`: the version of the whole file, also for a slice. The stream
    *   fails with `VersionMismatch` before any byte unless the location is a

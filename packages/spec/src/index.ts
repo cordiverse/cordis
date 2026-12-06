@@ -109,7 +109,7 @@ function quote(value: string) {
   return /^\w*$/.test(value) ? value : JSON.stringify(value)
 }
 
-/** The symbol of a service in a global realm, shared by every declaration with the same label. */
+/** The symbol of a service in a global realm, shared by every declaration isolating the same service under the same label. */
 function accessGlobal(key: string, label: string) {
   return Symbol.for(`cordis.isolate.${quote(key)}@${quote(label)}`)
 }

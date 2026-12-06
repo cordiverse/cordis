@@ -125,8 +125,8 @@ export function detach(data: SpecConfig[], id: string) {
 
 /**
  * Insert `options` under `parent` (a group id, or `null` for the root list)
- * at `position`, clamped to the length of the list. Returns `false` when the
- * parent group does not exist.
+ * at `position`, clamped to the length of the list. Returns `false` when
+ * `parent` does not exist or is not a group.
  */
 export function place(data: SpecConfig[], options: SpecConfig, parent: string | null, position: number) {
   let list: SpecConfig[] | undefined = data

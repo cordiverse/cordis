@@ -72,7 +72,7 @@ export class ConfigFileError extends Error {
   }
 }
 
-/** The file changed under us between the pre-check and the rename. */
+/** The file changed or disappeared between the pre-check and the rename. */
 class StaleWriteError extends Error {
   name = 'StaleWriteError'
 }
@@ -329,12 +329,15 @@ export class Include implements SpecHost {
     await this._rootFiber?.dispose()
   }
 
-  /** Wait until the running read and write loop has finished. */
+  /**
+   * Wait until the running read and write loop has finished. After a failed
+   * read, the loop stops with any pending write retained for the next trigger.
+   */
   async flush() {
     while (this._draining) await this._draining
   }
 
-  /** Re-read the file and reconcile the tree with it. */
+  /** Re-read the file, reconcile the tree with it, and wait for the read and write loop to finish. */
   refresh() {
     this.dirtyRead = true
     // before the initial read completes, the read is left to `[Service.init]()`
@@ -702,8 +705,8 @@ export class Include implements SpecHost {
     const snapshot: Snapshot = { content, data, syntax }
     const fail = (issues: ConfigIssue[]) => new ConfigFileError('validate', this.filename, undefined, issues)
 
-    // An empty or truncated file (routine mid-edit) parses to `undefined`, so
-    // every non-array shape is rejected here as one "invalid file" signal.
+    // An empty, `null` or truncated file (routine mid-edit) parses to a non-array
+    // value, so every non-array shape is rejected here as one "invalid file" signal.
     if (!Array.isArray(data)) {
       const message = 'config file must be a top-level array'
       const range = (snapshot.syntax ??= parseSyntax(content)).document.contents?.range
