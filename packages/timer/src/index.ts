@@ -2,12 +2,14 @@ import { Context, Service } from 'cordis'
 
 declare module 'cordis' {
   interface Context extends Pick<TimerService, 'interval' | 'timeout' | 'throttle' | 'debounce' | 'setTimeout' | 'setInterval'> {
+    /** Scoped timer service providing timeout, interval, throttle and debounce helpers. */
     'std:timer': TimerService
   }
 }
 
-type Scheduled<F extends (...args: any[]) => any> = ((...args: Parameters<F>) => void) & { dispose: () => void }
+export type Scheduled<F extends (...args: any[]) => any> = ((...args: Parameters<F>) => void) & { dispose: () => void }
 
+/** Service managing context-scoped timers that automatically clear when the calling fiber is disposed. */
 export class TimerService extends Service {
   constructor(ctx: Context) {
     super(ctx, 'std:timer')
@@ -24,7 +26,9 @@ export class TimerService extends Service {
     return this.interval(callback, delay)
   }
 
+  /** Invoke `callback` once after `delay` milliseconds, returning a disposer that cancels the timer. */
   timeout(callback: () => void, delay: number): () => void
+  /** Resolve after `delay` milliseconds, rejecting if the calling fiber is disposed first. */
   timeout(delay: number): Promise<void>
   timeout(...args: any[]): any {
     const callback = typeof args[0] === 'function' ? args.shift() : undefined
@@ -51,7 +55,9 @@ export class TimerService extends Service {
     }
   }
 
+  /** Invoke `callback` repeatedly every `delay` milliseconds, returning a disposer that stops the interval. */
   interval(callback: () => void, delay: number): () => void
+  /** Yield every `delay` milliseconds as an async iterator, rejecting pending reads if the calling fiber is disposed. */
   interval<R = any>(delay: number): AsyncIterableIterator<void, R, void>
   interval(...args: any[]): any {
     const callback = typeof args[0] === 'function' ? args.shift() : undefined
@@ -124,6 +130,7 @@ export class TimerService extends Service {
     return wrapper
   }
 
+  /** Wrap `callback` so it executes at most once per `delay` milliseconds, scheduling a trailing call unless `noTrailing` is set. */
   throttle<F extends (...args: any[]) => any>(callback: F, delay: number, noTrailing?: boolean): Scheduled<F> {
     let lastCall = -Infinity
     const execute = (...args: any[]) => {
@@ -141,6 +148,7 @@ export class TimerService extends Service {
     })
   }
 
+  /** Wrap `callback` so it executes `delay` milliseconds after the most recent invocation. */
   debounce<F extends (...args: any[]) => any>(callback: F, delay: number): Scheduled<F> {
     return this._schedule('ctx.debounce()', (args) => {
       return setTimeout(callback, delay, ...args)

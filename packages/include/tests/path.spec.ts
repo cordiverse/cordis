@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { fixture, harness, component } from './utils.ts'
 
@@ -13,7 +14,7 @@ describe('Include path', () => {
     const filename = fixture('path-abs.yml')
     const state = await setup('path-abs.yml', [component('inner', 1)], { path: filename })
 
-    expect(state.include().filename).to.equal(filename)
+    expect(state.include().url.href).to.equal(pathToFileURL(filename).href)
     expect(state.config('inner')?.tag).to.equal('inner')
   }, 10000)
 })

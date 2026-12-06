@@ -11,7 +11,9 @@ export type { Importer } from './import.ts'
 
 declare module 'cordis' {
   interface Context {
+    /** Active `Spec` instance bound to this context, if any. */
     [Spec.key]?: Spec
+    /** Host capabilities provided to specs within this context. */
     [Spec.hostKey]?: SpecHost
   }
 }
@@ -52,6 +54,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return isObject(value) && !isJsExpr(value) && !isRawValue(value)
 }
 
+/**
+ * Validate `value` against the `SpecConfig` structure and return any Standard Schema issues.
+ * @experimental
+ */
 export function validateSpecConfig(value: unknown): StandardSchemaV1.Issue[] {
   if (!isObject(value)) return [{ message: 'spec must be an object', path: [] }]
   const issues: StandardSchemaV1.Issue[] = []

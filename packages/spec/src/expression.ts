@@ -20,10 +20,18 @@ export interface RawValue<T = any> {
   __rawValue: T
 }
 
+/**
+ * Test whether `value` is a `JsExpr` wrapper (`{ __jsExpr: string }`).
+ * @experimental
+ */
 export function isJsExpr(value: any): value is JsExpr {
   return value instanceof Object && typeof value.__jsExpr === 'string'
 }
 
+/**
+ * Test whether `value` is a `RawValue` wrapper (`{ __rawValue: unknown }`).
+ * @experimental
+ */
 export function isRawValue(value: any): value is RawValue {
   return value instanceof Object && '__rawValue' in value
 }
@@ -35,14 +43,20 @@ export interface SourceLocation {
   column: number
 }
 
-/** Where an expression is written, and the frames of the declaration that contains it. */
+/**
+ * Where an expression is written, and the frames of the declaration that contains it.
+ * @internal
+ */
 export interface ExprTrace {
   label: string
   locate: (offset: number) => SourceLocation | undefined
   getStack: () => string[]
 }
 
-/** Evaluate an expression. With `trace`, frames of a thrown error are relocated to the expression source. */
+/**
+ * Evaluate an expression. With `trace`, frames of a thrown error are relocated to the expression source.
+ * @internal
+ */
 export function evaluate(ctx: object, expr: string, trace?: ExprTrace) {
   if (!trace) return wrapper(ctx, expr)
   // unique, to tell nested evaluations apart
@@ -55,7 +69,10 @@ export function evaluate(ctx: object, expr: string, trace?: ExprTrace) {
   }
 }
 
-/** Evaluate the expressions in a value, skipping `RawValue` nodes. With `getLocation`, see `evaluate()`. */
+/**
+ * Evaluate the expressions in a value, skipping `RawValue` nodes. With `getLocation`, see `evaluate()`.
+ * @internal
+ */
 export function interpolate(
   ctx: object,
   value: any,
@@ -136,6 +153,7 @@ function traceEvaluation(error: any, expr: string, marker: string, trace: ExprTr
   } catch {}
 }
 
+/** @internal */
 export function swap<T extends {}>(target: T, source?: T | null) {
   for (const key of Reflect.ownKeys(target)) {
     Reflect.deleteProperty(target, key)
@@ -145,22 +163,27 @@ export function swap<T extends {}>(target: T, source?: T | null) {
   }
 }
 
+/** @internal */
 export function formatLocation(location: SourceLocation) {
   return `${location.filename}:${location.line}:${location.column}`
 }
 
+/** @internal */
 export function formatIssue(message: string, location?: SourceLocation, path?: string) {
   const where = [path, location && formatLocation(location)].filter(Boolean).join(', ')
   return where ? `  - ${message} (at ${where})` : `  - ${message}`
 }
 
+/** @internal */
 export interface Issue {
   message: string
   path: PropertyKey[]
 }
 
+/** @internal */
 export type Locate = (path: PropertyKey[]) => SourceLocation | undefined
 
+/** @internal */
 export function formatIssues(title: string, issues: readonly Issue[], locate?: Locate) {
   const lines = issues.map(({ message, path }) => {
     return formatIssue(message, locate?.(path), path.length ? path.map(String).join('.') : undefined)
@@ -168,6 +191,7 @@ export function formatIssues(title: string, issues: readonly Issue[], locate?: L
   return `${title}:\n${lines.join('\n')}`
 }
 
+/** @internal */
 export function relocate(error: Error, message: string, frames: string[]) {
   error.message = message
   error.stack = [`${error.name}: ${message}`, ...frames].join('\n')

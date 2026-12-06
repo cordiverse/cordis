@@ -106,6 +106,10 @@ export namespace Component {
     apply(ctx: Context, config: T): any
   }
 
+  /**
+   * Shared runtime record tracking all live fibers for a registered component callback.
+   * @experimental
+   */
   export interface Runtime {
     /** Display name copied from the first registered component shape. */
     name?: string

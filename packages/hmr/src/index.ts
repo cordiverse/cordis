@@ -12,11 +12,10 @@ import z from 'schemastery'
 
 declare module 'cordis' {
   interface Context {
+    /** Hot module replacement service for reloading modified component modules in place. */
     'std:hmr': Hmr
   }
 }
-
-type Awaitable<T> = T | Promise<T>
 
 // A specifier that is a URL, e.g. `file:` or `data:`.
 const scheme = /^[a-z][a-z\d+.-]*:/i
@@ -143,7 +142,9 @@ function canonical(path: string) {
   }
 }
 
+/** Service that watches module files and reconciles changed Cordis components in place through transactional module-cache updates. */
 class Hmr extends Service {
+  /** Services required by `Hmr`. */
   static inject = ['std:fs']
 
   /** The local path of `ctx.std.fs.baseUrl`. `watch.files` and logged paths are relative to it. */
@@ -167,7 +168,11 @@ class Hmr extends Service {
   private _current?: symbol
   private _storage = new AsyncLocalStorage<symbol>()
 
-  constructor(ctx: Context, public config: Hmr.Config) {
+  constructor(
+    ctx: Context,
+    /** Configuration options for the HMR service. */
+    protected config: Hmr.Config,
+  ) {
     super(ctx, 'std:hmr')
     const loader = ModuleLoader.fromInternal()
     if (!loader) {
@@ -279,7 +284,7 @@ class Hmr extends Service {
    * or evaluate, whether or not their files changed, so that the next import
    * of their modules tries again.
    */
-  reconcile(callback: () => Awaitable<Iterable<string>>): Promise<Hmr.Result> {
+  reconcile(callback: () => Iterable<string> | Promise<Iterable<string>>): Promise<Hmr.Result> {
     const current = this._storage.getStore()
     if (current && current === this._current) {
       return Promise.reject(new Error('cannot start a transaction inside another transaction'))
@@ -518,7 +523,7 @@ class Hmr extends Service {
     return matched
   }
 
-  private async _reconcile(callback: () => Awaitable<Iterable<string>>): Promise<Hmr.Result> {
+  private async _reconcile(callback: () => Iterable<string> | Promise<Iterable<string>>): Promise<Hmr.Result> {
     const result: Hmr.Result = { settled: [], aborted: [], skipped: [] }
     const roots = new Set<string>()
     for (const root of await callback()) {
@@ -751,15 +756,20 @@ class Hmr extends Service {
 
 namespace Hmr {
   export interface WatchConfig {
+    /** Enable file watching and automatic hot reload. */
     enabled: boolean
+    /** Glob patterns relative to `ctx.std.fs.baseUrl` selecting watched files. */
     files: string[]
+    /** Debounce delay in milliseconds before reconciling detected file changes. */
     debounce: number
   }
 
   export interface Config {
+    /** File-watching options. */
     watch: WatchConfig
   }
 
+  /** Configuration schema for `Hmr`. */
   export const Config: z<Config> = z.object({
     watch: z.object({
       enabled: z.boolean().default(false).description('Reload on file changes. Requires the `std:fs` service.'),

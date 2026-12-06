@@ -58,8 +58,13 @@ class NamespaceHandler implements ProxyHandler<object> {
   }
 }
 
+/**
+ * Context property descriptor registered on `ReflectService`.
+ * @experimental
+ */
 export type Property = Property.Service | Property.Accessor
 
+/** @experimental */
 export namespace Property {
   export interface Service {
     type: 'service'
@@ -80,6 +85,10 @@ export namespace Property {
   }
 }
 
+/**
+ * Active service implementation record stored in `ReflectService.store`.
+ * @experimental
+ */
 export interface Impl {
   uid: number
   name: string
@@ -299,7 +308,10 @@ export class ReflectService {
     }, `ctx.provide(${JSON.stringify(name)})`)
   }
 
-  /** Re-evaluate fibers depending on `names` within isolation realms matching `filter`. */
+  /**
+   * Re-evaluate fibers depending on `names` within isolation realms matching `filter`.
+   * @experimental
+   */
   notify(names: string[], filter = (ctx: Context, name: string) => ctx[symbols.isolate][name] === this.ctx[symbols.isolate][name]) {
     for (const runtime of this.ctx.registry.values()) {
       for (const fiber of [...runtime.fibers]) {
@@ -328,6 +340,7 @@ export class ReflectService {
   /**
    * Define a computed context property backed by `get` and optional `set` hooks.
    * Throws if `name` is already declared.
+   * @experimental
    */
   accessor(name: string, options: Omit<Property.Accessor, 'type'>) {
     return this.ctx.fiber.effect(() => {
@@ -354,11 +367,13 @@ export class ReflectService {
   /**
    * Forward selected members of service `name` onto `ctx` as accessors.
    * @param mixins - property names to forward as-is, or a map from source keys to context keys.
+   * @experimental
    */
   mixin<K extends string & keyof Context>(name: K, mixins: (string & keyof Context & keyof Context[K])[] | Dict<string>): Disposable<Promise<void>>
   /**
    * Forward selected members of `source` onto `ctx` as accessors.
    * @param mixins - property names to forward as-is, or a map from source keys to context keys.
+   * @experimental
    */
   mixin<T extends {}>(source: T, mixins: (string & keyof Context & keyof T)[] | Dict<string>): Disposable<Promise<void>>
   mixin(source: any, mixins: string[] | Dict<string>): Disposable<Promise<void>>

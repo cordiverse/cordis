@@ -207,9 +207,15 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     public parent: Context,
     /** Raw configuration retained for the fiber. */
     public config: any,
-    /** Normalized dependency map of required services and interception metadata. */
+    /**
+     * Normalized dependency map of required services and interception metadata.
+     * @experimental
+     */
     public inject: Dict<any>,
-    /** Shared component runtime, or `null` for the root fiber. */
+    /**
+     * Shared component runtime, or `null` for the root fiber.
+     * @experimental
+     */
     public runtime: Component.Runtime | null,
     /**
      * Lifecycle hooks and stack-capture options for the fiber.
@@ -325,6 +331,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   /**
    * Detach an effect disposer created by `effect()` from this fiber so that
    * the caller becomes responsible for calling it.
+   * @experimental
    */
   leak(dispose: Disposable) {
     this._effects.get(dispose)?.remove()

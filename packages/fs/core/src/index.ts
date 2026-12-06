@@ -244,8 +244,7 @@ export class Fs extends Service<Fs.Intercept> {
   private _mounts = new Map<string, Mount>()
   /** the connection that serves each watch, if any */
   private _watchers = new Map<Watcher, Connection | undefined>()
-  /** Resolved configuration options for the file system service. */
-  protected config: Fs.Config
+  private config: Fs.Config
 
   constructor(ctx: Context, config: Fs.Config = {}) {
     super(ctx, 'std:fs')

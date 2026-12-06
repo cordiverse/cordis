@@ -99,7 +99,10 @@ export abstract class Route {
     }
   }
 
-  /** Match `req` against this route's prefix, pattern and `server/route-check` hooks, returning extracted parameters or `undefined`. */
+  /**
+   * Match `req` against this route's prefix, pattern and `server/route-check` hooks, returning extracted parameters or `undefined`.
+   * @experimental
+   */
   check(req: Request) {
     let pathname = req.path
     if (this.config.path) {
@@ -143,8 +146,7 @@ export class WsRoute extends Route {
   constructor(
     server: Server,
     path: string | RegExp,
-    /** Upgrade handler invoked when a request matches this route. */
-    public readonly handle?: WsHandler,
+    private readonly handle?: WsHandler,
     options: Route.Options = {},
   ) {
     super(server, 'WS', path, options)
@@ -171,8 +173,7 @@ export class HttpRoute extends Route {
     /** Lowercase HTTP method matched by this route, or `'all'` for any method. */
     public readonly method: string,
     path: string | RegExp,
-    /** Middleware handler invoked when a request matches this route. */
-    public readonly callback: Middleware,
+    private readonly callback: Middleware,
     options: Route.Options = {},
   ) {
     super(server, method, path, options)
@@ -237,11 +238,7 @@ class Server extends Service<Server.Intercept> {
   /** Bound TCP port once the server has started listening. */
   public port!: number
 
-  constructor(
-    ctx: Context,
-    /** Server configuration options. */
-    protected config: Server.Config,
-  ) {
+  constructor(ctx: Context, private config: Server.Config) {
     super(ctx, 'std:server')
 
     this._http = http.createServer()
@@ -285,7 +282,7 @@ class Server extends Service<Server.Intercept> {
           if (!params) continue
           const matched = Object.assign(Object.create(req), { params })
           return this.ctx.waterfall(this, 'server/route-request', matched, res, route, () => {
-            return route.callback(matched, res, () => runRoute(i + 1))
+            return route['callback'](matched, res, () => runRoute(i + 1))
           })
         }
         await next()
@@ -353,12 +350,12 @@ class Server extends Service<Server.Intercept> {
               resolve(ws)
             })
           })
-          if (!route.handle) {
+          if (!route['handle']) {
             await accept()
             return
           }
           try {
-            await route.handle(matched, accept)
+            await route['handle'](matched, accept)
           } catch (error) {
             this.ctx.logger?.error(error)
             if (connection) {

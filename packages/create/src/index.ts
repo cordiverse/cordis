@@ -52,17 +52,17 @@ async function confirm(message: string) {
   return yes as boolean
 }
 
-export interface YarnRc {
+interface YarnRc {
   yarnPath?: string
   [key: string]: any
 }
 
-export interface StageYarnAgent {
+interface StageYarnAgent {
   name: string
   version?: string
 }
 
-export interface StageYarnOptions {
+interface StageYarnOptions {
   rootDir: string
   registry: string
   agent: StageYarnAgent | undefined
@@ -89,7 +89,7 @@ export interface StageYarnOptions {
  * 5. Any other yarn case (2+/3+/4+ without yarnPath, or yarnPath with a
  *    non-standard path) → no-op.
  */
-export async function stageYarnBin(options: StageYarnOptions): Promise<void> {
+async function stageYarnBin(options: StageYarnOptions): Promise<void> {
   const { rootDir: dir, registry, agent, fetcher = fetch } = options
   const cacheDir = options.cacheDir ?? join(paths.cache, '.yarn/releases')
   const tempDir = options.tempDir ?? join(paths.temp, '@yarnpkg/cli-dist')
