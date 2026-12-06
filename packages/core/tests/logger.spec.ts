@@ -1,7 +1,10 @@
-import { Context, Service, SuppressedError } from '../src/index.ts'
+import * as core from '../src/index.ts'
+import { Context, Service } from '../src/index.ts'
 import { Exporter, Logger, Message } from '../src/logger.ts'
 import { describe, expect, it, vi } from 'vitest'
 import { sleep } from './utils.ts'
+
+const SuppressedError = (core as any).SuppressedError
 
 function setup() {
   const ctx = new Context()
@@ -17,26 +20,26 @@ function setup() {
 describe('Logger', () => {
   it('keeps the bounded buffer in place and chronological', () => {
     const ctx = new Context()
-    const buffer = ctx.logger.buffer
-    ctx.logger.bufferSize = 2
+    const buffer = ctx.logger['buffer']
+    ctx.logger['bufferSize'] = 2
     ctx.logger.info('one')
     ctx.logger.info('two')
     ctx.logger.info('three')
-    expect(ctx.logger.buffer).toBe(buffer)
+    expect(ctx.logger['buffer']).toBe(buffer)
     expect(buffer.map(message => message.args[0])).toEqual(['two', 'three'])
 
-    ctx.logger.bufferSize = 1
+    ctx.logger['bufferSize'] = 1
     ctx.logger.info('four')
     expect(buffer.map(message => message.args[0])).toEqual(['four'])
 
-    ctx.logger.bufferSize = 0
+    ctx.logger['bufferSize'] = 0
     ctx.logger.info('five')
     expect(buffer).toEqual([])
   })
 
   it('disposes the exporter that registered the disposer', () => {
     const ctx = new Context()
-    ctx.logger.exporters.clear()
+    ctx.logger['exporters'].clear()
     const first: Message[] = []
     const second: Message[] = []
     const disposeFirst = ctx.logger.exporter({ export: message => first.push(message) })

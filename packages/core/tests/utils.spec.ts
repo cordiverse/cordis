@@ -46,9 +46,10 @@ describe('DisposableList', () => {
     list.push(a)
     list.push(b)
 
-    expect(list.delete(a)).to.equal(true)
+    list.delete(a)
     expect([...list]).to.deep.equal([b])
-    expect(list.delete(a)).to.equal(false)
+    list.delete(a)
+    expect([...list]).to.deep.equal([b])
   })
 
   it('delete removes an unshifted entry', () => {
@@ -56,17 +57,18 @@ describe('DisposableList', () => {
     list.push(a)
     list.unshift(b)
 
-    expect(list.delete(b)).to.equal(true)
+    list.delete(b)
     expect([...list]).to.deep.equal([a])
-    expect(list.delete(b)).to.equal(false)
+    list.delete(b)
+    expect([...list]).to.deep.equal([a])
   })
 
-  it('clear removes every entry and returns them in order', () => {
+  it('drain removes every entry and returns them in order', () => {
     const list = new DisposableList()
     list.push(a)
     list.unshift(b)
 
-    expect(list.clear()).to.deep.equal([b, a])
+    expect(list.drain()).to.deep.equal([b, a])
     expect([...list]).to.deep.equal([])
     expect(list.length).to.equal(0)
   })

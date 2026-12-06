@@ -114,21 +114,21 @@ describe('Component', () => {
 
     // 4 handlers by now
     expect(callback.mock.calls).to.have.length(0)
-    expect(root.registry.size).to.equal(3)
+    expect([...root.registry.keys()]).to.have.length(3)
     root.emit(event)
     expect(callback.mock.calls).to.have.length(4)
 
     // only 1 handler left
     callback.mock.resetCalls()
     await fiber.dispose()
-    expect(root.registry.size).to.equal(0)
+    expect([...root.registry.keys()]).to.have.length(0)
     root.emit(event)
     expect(callback.mock.calls).to.have.length(1)
 
     // subsequent calls should be noop
     callback.mock.resetCalls()
     await fiber.dispose()
-    expect(root.registry.size).to.equal(0)
+    expect([...root.registry.keys()]).to.have.length(0)
     root.emit(event)
     expect(callback.mock.calls).to.have.length(1)
   })

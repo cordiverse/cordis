@@ -3,23 +3,57 @@ import { Context } from './context.ts'
 import { locate } from './reflect.ts'
 import { createCallable, joinPrototype, symbols, Tracker } from './utils.ts'
 
+/** Base class for services registered on `Context`. */
 export abstract class Service<out T = never> {
+  /** Symbol key for an optional instance method run after class construction; its return value is collected as an effect. */
   static readonly init: unique symbol = symbols.init
+  /**
+   * Symbol key for an optional availability predicate evaluated in a dependent's context before admitting it.
+   * @experimental
+   */
   static readonly check: unique symbol = symbols.check
+  /**
+   * Symbol key for the call body of a callable service.
+   * @experimental
+   */
   static readonly invoke: unique symbol = symbols.invoke
+  /**
+   * Symbol key carrying the phantom intercept-metadata type parameter `T`.
+   * @experimental
+   */
   static readonly metadata: unique symbol = symbols.metadata
+  /**
+   * Symbol key for the protected helper that derives an extended service instance.
+   * @experimental
+   */
   static readonly extend: unique symbol = symbols.extend
+  /**
+   * Symbol key for context-tracing metadata attached to tracked objects.
+   * @experimental
+   */
   static readonly tracker: unique symbol = symbols.tracker
+  /**
+   * Symbol key for the hook that merges intercept metadata values.
+   * @experimental
+   */
   static readonly mergeIntercept: unique symbol = symbols.mergeIntercept
+  /**
+   * Symbol key for the helper that resolves effective intercept metadata for the current caller.
+   * @experimental
+   */
   static readonly resolveIntercept: unique symbol = symbols.resolveIntercept
 
   declare [symbols.metadata]: T
 
+  /** The service name under which this instance is registered. */
   public name!: string
 
-  constructor(protected ctx: Context, name: string) {
-    name ??= this.constructor['provide'] as string
-
+  /** Register this instance as service `name` on `ctx`. */
+  constructor(
+    /** Context associated with this service instance. */
+    protected ctx: Context,
+    name: string,
+  ) {
     let self = this
     const tracker: Tracker = {
       associate: name,
@@ -36,10 +70,18 @@ export abstract class Service<out T = never> {
     return self
   }
 
+  /**
+   * Default event filter matching contexts in the same isolation realm for this service.
+   * @experimental
+   */
   protected [symbols.filter](ctx: Context) {
     return ctx[symbols.isolate][this.name] === this.ctx[symbols.isolate][this.name]
   }
 
+  /**
+   * Derive an instance inheriting from this service with `props` assigned, preserving callability when `[Service.invoke]` is defined.
+   * @experimental
+   */
   protected [symbols.extend](props?: any) {
     let self: any
     if (this[Service.invoke]) {
@@ -50,10 +92,21 @@ export abstract class Service<out T = never> {
     return Object.assign(self, props)
   }
 
+  /**
+   * Merge intercept metadata values ordered from lowest to highest precedence.
+   * Defaults to a shallow `Object.assign`.
+   * @experimental
+   */
   [symbols.mergeIntercept](...values: T[]): T {
     return Object.assign({}, ...values)
   }
 
+  /**
+   * Resolve the effective intercept metadata for the current caller by combining
+   * the admitting fiber's `inject` metadata and ancestor `ctx.intercept()`
+   * entries through `[Service.mergeIntercept]`.
+   * @experimental
+   */
   [symbols.resolveIntercept](): T {
     const values: T[] = []
     let intercept = this.ctx[Context.intercept]

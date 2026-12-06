@@ -10,6 +10,7 @@ export type LoggerMethod = (format: any, ...param: any[]) => void
 
 export type Formatter = (value: any, exporter: Exporter, message: Message) => any
 
+/** Numeric severity thresholds for log filtering. */
 export const enum LoggerLevel {
   ERROR = 0,
   WARN = 1,
@@ -18,20 +19,32 @@ export const enum LoggerLevel {
 }
 
 export interface Message {
+  /** Monotonically increasing sequence number assigned on dispatch. */
   sn: number
+  /** Dispatch timestamp in milliseconds since the Unix epoch. */
   ts: number
+  /** Logger name. */
   name: string
+  /** Severity method name (`'error'`, `'warn'`, `'info'` or `'debug'`). */
   type: LoggerType
+  /** Numeric severity level (`LoggerLevel`). */
   level: number
+  /** Raw arguments passed to the log call. */
   args: any[]
+  /** Weak reference to the originating fiber, when created by `LoggerService`. */
   fiber?: WeakRef<Fiber>
 }
 
 export interface Exporter {
+  /** Color depth (`false` or `0` to disable, `1` for 16-color, `2` or higher for 256-color and decorations). */
   colors?: number | false
+  /** Maximum characters per formatted line before truncation (default `10240`). */
   maxLength?: number
+  /** Per-logger severity thresholds, with `default` as the fallback key. */
   levels?: Record<string, number>
+  /** Custom placeholder formatters overriding built-in formatters by specifier character. */
   formatters?: Record<string, Formatter>
+  /** Receive a structured log record. */
   export(message: Message): void
 }
 
@@ -63,7 +76,8 @@ function safeFormat(value: any, format: () => any, reveal: boolean) {
   return '[unformattable]'
 }
 
-export const defaultFormatters: Record<string, Formatter> = {
+/** Built-in printf-style placeholder formatters used by `Logger.format()`. */
+const defaultFormatters: Record<string, Formatter> = {
   s: (value) => String(value),
   d: (value) => Math.trunc(Number(value)),
   i: (value) => Math.trunc(Number(value)),
@@ -77,8 +91,11 @@ export const defaultFormatters: Record<string, Formatter> = {
 }
 
 export interface LoggerOptions {
+  /** Display name included on each emitted message. */
   name: string
+  /** Extra fields merged into each emitted `Message`. */
   meta?: Partial<Message>
+  /** Default severity threshold when an exporter does not specify one. */
   level?: number
 }
 
@@ -125,12 +142,21 @@ function* expandError(value: any, visited = new Set<Error>()) {
   yield value
 }
 
+/** Named logging facade exposing `error`, `warn`, `info` and `debug` methods. */
 export class Logger {
+  /**
+   * Wrap `value` in ANSI color escape sequences according to `exporter.colors`, or stringify it when color output is disabled.
+   * @experimental
+   */
   static color(exporter: Exporter, code: number, value: any, decoration = '') {
     if (!exporter.colors) return '' + value
     return `\u001b[3${code < 8 ? code : '8;5;' + code}${exporter.colors >= 2 ? decoration : ''}m${value}\u001b[0m`
   }
 
+  /**
+   * Compute a deterministic ANSI palette index for `name` based on color depth `level`.
+   * @experimental
+   */
   static code(name: string, level?: false | number) {
     let hash = 0
     for (let i = 0; i < name.length; i++) {
@@ -141,6 +167,12 @@ export class Logger {
     return colors[Math.abs(hash) % colors.length]
   }
 
+  /**
+   * Format `message` into text using `exporter.formatters` (falling back to
+   * built-in formatters) and truncating each line to `exporter.maxLength`
+   * (default `10240`).
+   * @experimental
+   */
   static format(exporter: Exporter, message: Message): string {
     const args = message.args.slice()
     if (args[0] instanceof Error) {
@@ -228,7 +260,7 @@ export class Logger {
       return true
     }
     const errors: any[] = []
-    for (const exporter of service.exporters.values()) {
+    for (const exporter of service['exporters'].values()) {
       try {
         const targetLevel = exporter.levels?.[this.name] ?? exporter.levels?.default ?? this.level ?? LoggerLevel.INFO
         if (targetLevel < level) continue
@@ -257,8 +289,10 @@ export class Logger {
   }
 }
 
-export const c16 = [6, 2, 3, 4, 5, 1]
-export const c256 = [
+/** ANSI 16-color palette indices used for logger name coloring. */
+const c16 = [6, 2, 3, 4, 5, 1]
+/** ANSI 256-color palette indices used for logger name coloring. */
+const c256 = [
   20, 21, 26, 27, 32, 33, 38, 39, 40, 41, 42, 43, 44, 45, 56, 57, 62,
   63, 68, 69, 74, 75, 76, 77, 78, 79, 80, 81, 92, 93, 98, 99, 112, 113,
   129, 134, 135, 148, 149, 160, 161, 162, 163, 164, 165, 166, 167, 168,
@@ -268,27 +302,36 @@ export const c256 = [
 
 export namespace LoggerService {
   export interface Intercept {
+    /** Default logger name overriding the hyphenated fiber name. */
     name?: string
+    /** Default severity threshold for loggers created under this intercept. */
     level?: number
   }
 }
 
 export interface LoggerService extends Record<LoggerType, LoggerMethod> {
+  /** Create a `Logger` with `name` (defaulting to the intercepted name or hyphenated fiber name). */
   (name?: string): Logger
 }
 
+/**
+ * Built-in logging service installed as `ctx.logger`.
+ *
+ * Callable to create a named `Logger`, and exposes `error`, `warn`, `info` and
+ * `debug` directly using the caller fiber's derived name.
+ */
 export class LoggerService {
   declare [symbols.metadata]: LoggerService.Intercept
 
-  bufferSize = 1000
-  buffer: Message[] = []
-  ctx!: Context
+  private bufferSize = 1000
+  private buffer: Message[] = []
+  private ctx!: Context
 
   private _snMessage = 0
   private _snExporter = 0
   // for each exporter, the serial numbers of the latest ordinary message it delivered and of the latest failure reported
   private _states = new WeakMap<Exporter, { success: number; reported?: number }>()
-  exporters = new Map<number, Exporter>()
+  private exporters = new Map<number, Exporter>()
 
   constructor(ctx: Context) {
     const tracker: Tracker = {
@@ -317,6 +360,10 @@ export class LoggerService {
     return self
   }
 
+  /**
+   * Register a log exporter that is removed on unload.
+   * @returns a disposer that removes the exporter.
+   */
   exporter(exporter: Exporter) {
     return this.ctx.effect(() => {
       const id = ++this._snExporter

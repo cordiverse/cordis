@@ -1,4 +1,4 @@
-import { Component, composeError, Context, CordisError, Fiber, FiberState, ValidationError } from 'cordis'
+import { Component, composeError, Context, Fiber, FiberError, FiberState, ValidationError } from 'cordis'
 import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
 import { formatIssues, formatLocation, interpolate, relocate, swap } from './expression.ts'
 import { importModule, ModuleNotFoundError, unwrapExports } from './import.ts'
@@ -90,7 +90,7 @@ export class SpecRuntime {
     if (deepEqual(next.config, prev.config)) return
     this._report('reload', fiber!)
     fiber!.update(next.config, true).catch((error) => {
-      if (!(error instanceof CordisError && error.code === 'UPDATE_SUPERSEDED')) {
+      if (!(error instanceof FiberError && error.code === 'UPDATE_SUPERSEDED')) {
         this.spec.host.ctx.logger.error(error)
       }
     })

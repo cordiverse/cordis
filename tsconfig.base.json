@@ -5,6 +5,7 @@
     "moduleResolution": "nodenext",
     "declaration": true,
     "emitDeclarationOnly": true,
+    "stripInternal": true,
     "composite": true,
     "incremental": true,
     "skipLibCheck": true,

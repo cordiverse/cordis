@@ -343,7 +343,7 @@ describe('Traceable caller', () => {
     })
 
     expect(injected).toBe(true)
-    expect(root.logger.buffer.filter(message => message.type === 'error')).toHaveLength(0)
+    expect(root.logger['buffer'].filter(message => message.type === 'error')).toHaveLength(0)
   })
 
   it('keeps the def site when a service derives from its own ctx', async () => {

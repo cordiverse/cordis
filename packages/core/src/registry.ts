@@ -14,6 +14,13 @@ export type InjectKey = keyof {
   [K in keyof Context & string as Context[K] extends { [symbols.metadata]: any } ? K : never]: any
 }
 
+/**
+ * Decorator declaring a required service on a class component or class method.
+ *
+ * - On a class: adds `name` (with optional intercept metadata `config`) to the static `inject` map, preserving inheritance.
+ * - On a method: defers execution through `ctx.inject()` during component initialization until the declared services are available.
+ * @experimental
+ */
 export function Inject<K extends InjectKey>(name: K, config?: Context[K] extends { [symbols.metadata]: infer T } ? T : never) {
   return function (value: any, decorator: ClassDecoratorContext<any> | ClassMethodDecoratorContext<any>) {
     if (decorator.kind === 'class') {
@@ -40,6 +47,11 @@ export function Inject<K extends InjectKey>(name: K, config?: Context[K] extends
 }
 
 export namespace Inject {
+  /**
+   * Normalize an array, object or decorator-inherited `Inject` declaration into
+   * a plain map from service name to intercept metadata (or `null`).
+   * @experimental
+   */
   export function resolve(inject: Inject | null | undefined, result: Dict = Object.create(null)) {
     if (!inject) return result
     if (Array.isArray(inject)) {
@@ -67,10 +79,13 @@ export type Component<T = any> =
 
 export namespace Component {
   export interface Base<T = any> {
+    /** Display name used for fiber diagnostics and default logger names. */
     name?: string
+    /** Standard Schema validator applied to configuration before activation or update. */
     Config?: StandardSchemaV1<any, T>
+    /** Services required before the component activates. */
     inject?: Inject
-    provide?: string | string[]
+    /** Service names whose intercept metadata the component declares it consumes. */
     intercept?: Dict<boolean>
   }
 
@@ -92,66 +107,80 @@ export namespace Component {
   }
 
   export interface Runtime {
+    /** Display name copied from the first registered component shape. */
     name?: string
+    /** Live fibers currently associated with this component runtime. */
     fibers: DisposableList<Fiber>
+    /** Executable function identifying this runtime in the registry. */
     callback: globalThis.Function
+    /** Standard Schema validator applied to each fiber's configuration. */
     Config?: StandardSchemaV1
   }
+
+  export type Parameters<P> =
+    | P extends (ctx: Context, ...args: infer R) => any
+    ? R
+    : P extends new (ctx: Context, ...args: infer R) => any
+    ? R
+    : P extends { apply(ctx: Context, ...args: infer R): any }
+    ? R
+    : never
+
+  export type Config<P> =
+    | P extends Transform<infer S, any>
+    ? S
+    : Parameters<P>[0]
+
+  // the value that an awaited fiber of the component resolves to when it is active
+  export type Instance<P> =
+    | P extends new (...args: any) => infer I
+    ? I
+    : P extends { apply: new (...args: any) => infer I }
+    ? I
+    : void
+
+  export type Args<P> = undefined extends Config<P> ? [config?: Config<P>] : [config: Config<P>]
 }
-
-type Spread<T> = undefined extends T ? [config?: T] : [config: T]
-
-type GetComponentParameters<P> =
-  | P extends (ctx: Context, ...args: infer R) => any
-  ? R
-  : P extends new (ctx: Context, ...args: infer R) => any
-  ? R
-  : P extends { apply(ctx: Context, ...args: infer R): any }
-  ? R
-  : never
-
-type GetComponentConfig<P> =
-  | P extends Component.Transform<infer S, any>
-  ? S
-  : GetComponentParameters<P>[0]
-
-// the value that an awaited fiber of the component resolves to when it is active
-type GetComponentInstance<P> =
-  | P extends new (...args: any) => infer I
-  ? I
-  : P extends { apply: new (...args: any) => infer I }
-  ? I
-  : void
 
 declare module './context.ts' {
   export interface Context {
+    /**
+     * Run `callback` as a child component whenever all services in `deps` are
+     * available, unloading and re-running it when a dependency changes.
+     */
     inject(deps: Inject, callback: Component.Function<void>): Fiber<void>
-    use<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber<GetComponentInstance<P>>
+    /**
+     * Instantiate `component` in the current context and return its `Fiber`.
+     * Awaiting the returned fiber waits until it settles; see `Fiber.then()`.
+     */
+    use<P extends Component>(component: P, ...args: Component.Args<P>): Fiber<Component.Instance<P>>
     /** @deprecated Use `ctx.use()` instead. */
-    plugin<P extends Component>(component: P, ...args: Spread<GetComponentConfig<P>>): Fiber<GetComponentInstance<P>>
+    plugin<P extends Component>(component: P, ...args: Component.Args<P>): Fiber<Component.Instance<P>>
   }
 }
 
+/** Component registry installed as `ctx.registry`, managing component runtimes and fiber instantiations. */
 export class RegistryService {
   private _counter = 0
   private _internal = new Map<Function, Component.Runtime>()
   private _aliases = new WeakMap<Function, Component>()
 
-  constructor(public ctx: Context) {
+  constructor(private ctx: Context) {
     defineProperty(this, symbols.tracker, {
       property: 'ctx',
       noShadow: true,
     })
   }
 
-  get counter() {
+  private get counter() {
     return ++this._counter
   }
 
-  get size() {
-    return this._internal.size
-  }
-
+  /**
+   * Extract the identifying executable function from `component`.
+   * @returns the executable function, or `undefined` if `component` is invalid.
+   * @experimental
+   */
   resolve(component: Component): Function | undefined {
     // component.apply may throw
     try {
@@ -178,11 +207,19 @@ export class RegistryService {
     return runtime
   }
 
+  /**
+   * Return the runtime record for `component` (following replacement aliases), or `undefined` if not registered.
+   * @experimental
+   */
   get(component: Component) {
     const key = this._forward(component)?.[0]
     return key && this._internal.get(key)
   }
 
+  /**
+   * Return whether `component` (or its replacement alias) has a registered runtime.
+   * @experimental
+   */
   has(component: Component) {
     const key = this._forward(component)?.[0]
     return !!key && this._internal.has(key)
@@ -192,6 +229,12 @@ export class RegistryService {
     this._internal.delete(runtime.callback)
   }
 
+  /**
+   * Replace `oldComponent` with `newComponent`, forwarding future references
+   * and restarting all live fibers of `oldComponent` under `newComponent`.
+   * @returns the live fibers that were reassigned.
+   * @experimental
+   */
   replace(oldComponent: Component, newComponent: Component): Fiber[] {
     const source = this._forward(oldComponent)
     if (!source) throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof oldComponent)
@@ -218,33 +261,54 @@ export class RegistryService {
     return fibers
   }
 
+  /**
+   * Iterate the identifying callback functions of registered runtimes.
+   * @experimental
+   */
   keys() {
     return this._internal.keys()
   }
 
+  /**
+   * Iterate the registered `Component.Runtime` records.
+   * @experimental
+   */
   values() {
     return this._internal.values()
   }
 
+  /**
+   * Iterate `[callback, runtime]` pairs of registered runtimes.
+   * @experimental
+   */
   entries() {
     return this._internal.entries()
   }
 
+  /**
+   * Invoke `callback` for each registered runtime and its identifying callback.
+   * @experimental
+   */
   forEach(callback: (value: Component.Runtime, key: Function) => void) {
     return this._internal.forEach(callback)
   }
 
+  /** @see Context.inject */
   inject(inject: Inject, callback: Component.Function<void>): Fiber<void> {
     return this.use({ inject, apply: callback, name: callback.name })
   }
 
   /** @deprecated Use `registry.use()` instead. */
-  plugin<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): Fiber<GetComponentInstance<P>> {
+  plugin<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): Fiber<Component.Instance<P>> {
     const getStack = options.getStack ?? buildStack()
     return this.use(component, config, { ...options, getStack })
   }
 
-  use<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): Fiber<GetComponentInstance<P>> {
+  /**
+   * @param options - lifecycle hooks and stack-capture options for the fiber.
+   * @see Context.use
+   */
+  use<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): Fiber<Component.Instance<P>> {
     const getStack = options.getStack ?? buildStack()
     // check if it's a valid component
     const forwarded = this._forward(component)

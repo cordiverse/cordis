@@ -1,7 +1,10 @@
-import { Context, SuppressedError } from '../src/index.ts'
+import * as core from '../src/index.ts'
+import { Context } from '../src/index.ts'
 import { expect, describe, it, vi } from 'vitest'
 import { mock } from 'node:test'
 import { sleep, withTimers } from './utils.ts'
+
+const SuppressedError = (core as any).SuppressedError
 
 describe('Effects', () => {
   it('dispose by component', async () => {
@@ -348,7 +351,7 @@ describe('Effects', () => {
     }
     expect(seq).to.deep.equal([4, 3, 2, 1])
     expect(caught).to.be.instanceOf(SuppressedError)
-    const err = caught as SuppressedError
+    const err = caught as any
     expect(err.error).to.equal(e1)
     expect(err.suppressed).to.be.instanceOf(SuppressedError)
     expect(err.suppressed.error).to.equal(e3)
@@ -415,8 +418,8 @@ describe('Effects', () => {
     expect(seq).to.deep.equal([2, 1])
     expect(logged).to.have.length(1)
     expect(logged[0]).to.be.instanceOf(SuppressedError)
-    expect((logged[0] as SuppressedError).error).to.equal(e1)
-    expect((logged[0] as SuppressedError).suppressed).to.equal(e2)
+    expect((logged[0] as any).error).to.equal(e1)
+    expect((logged[0] as any).suppressed).to.equal(e2)
     expect(root.fiber.getEffects()).to.deep.equal([])
   })
 
