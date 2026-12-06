@@ -1,0 +1,31 @@
+name: API Catalog
+
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - name: Install Corepack
+        run: npm install -g --force corepack@latest
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install
+        run: yarn
+      - name: API Catalog
+        uses: cordiverse/api-catalog@v0
