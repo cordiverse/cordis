@@ -198,7 +198,7 @@ describe('Isolation', () => {
     })
     await fiber
     await fiber.dispose()
-    expect(root.logger.buffer.filter(message => message.type === 'error')).to.have.length(0)
+    expect(root.logger['buffer'].filter(message => message.type === 'error')).to.have.length(0)
     await root.fiber.dispose()
   })
 })

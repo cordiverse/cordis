@@ -11,7 +11,7 @@ type Scheduled<F extends (...args: any[]) => any> = ((...args: Parameters<F>) =>
 export class TimerService extends Service {
   constructor(ctx: Context) {
     super(ctx, 'std:timer')
-    ctx.mixin('std:timer', ['timeout', 'interval', 'throttle', 'debounce', 'setTimeout', 'setInterval'])
+    ctx.reflect.mixin('std:timer', ['timeout', 'interval', 'throttle', 'debounce', 'setTimeout', 'setInterval'])
   }
 
   /** @deprecated use `ctx.timeout()` instead */

@@ -32,7 +32,7 @@ describe('Reflect', () => {
   it('service injection', async () => {
     const root = new Context()
     const logs = captureLogs(root)
-    root.mixin('foo', ['bar'])
+    root.reflect.mixin('foo', ['bar'])
     root.provide('foo')
     root.set('foo', { bar: 1 })
 

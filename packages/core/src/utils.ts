@@ -1,9 +1,75 @@
 import { defineProperty } from 'cosmokit'
+import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { Context } from './context.ts'
+import type { Component } from './registry.ts'
 import type { Service } from './service.ts'
+
+const kValidationError = Symbol.for('ValidationError')
+
+function formatPath(path: StandardSchemaV1.Issue['path']) {
+  return ValidationError.normalizePath(path).map(String).join('.')
+}
+
+/** Error thrown when component configuration fails Standard Schema validation. */
+export class ValidationError extends TypeError {
+  name = 'ValidationError'
+
+  constructor(
+    /** Standard Schema validation issues reported for the configuration. */
+    public issues: readonly StandardSchemaV1.Issue[],
+  ) {
+    super(`invalid config:\n` + issues.map(issue => {
+      if (issue.path?.length) {
+        return `  - ${issue.message} (at ${formatPath(issue.path)})`
+      } else {
+        return `  - ${issue.message}`
+      }
+    }).join('\n'))
+  }
+
+  /** Test whether `error` is a `ValidationError`, including across separate copies of `cordis`. */
+  static is(error: unknown): error is ValidationError {
+    return !!error?.[kValidationError]
+  }
+
+  /**
+   * Extract plain property keys from a Standard Schema issue path.
+   * @experimental
+   */
+  static normalizePath(path: StandardSchemaV1.Issue['path'] = []) {
+    return path.map(segment => typeof segment === 'object' ? segment.key : segment)
+  }
+}
+
+Object.defineProperty(ValidationError.prototype, kValidationError, {
+  value: true,
+})
+
+/**
+ * Validate and normalize `config` synchronously against `runtime.Config`.
+ *
+ * - Returns `config` unchanged when `runtime.Config` is absent.
+ * - Throws `ValidationError` when validation reports issues.
+ * - Throws `TypeError` if the schema returns a promise.
+ * @internal
+ */
+export function resolveConfig(runtime: Component.Runtime, config: any) {
+  if (!runtime.Config) return config
+  // TODO: async validation
+  const result = runtime.Config['~standard'].validate(config)
+  if ('then' in result) {
+    throw new TypeError('Async config validation is not supported')
+  }
+  if (result.issues) {
+    throw new ValidationError(result.issues)
+  } else {
+    return result.value
+  }
+}
 
 /**
  * An ordered list whose entries are removed through the disposers returned on insertion.
+ * @experimental
  */
 export class DisposableList<T extends WeakKey> {
   private sn = 0
@@ -11,31 +77,55 @@ export class DisposableList<T extends WeakKey> {
   private tail = new Map<number, T>()
   private weak = new WeakMap<T, number>()
 
+  /**
+   * Number of entries currently in the list.
+   * @experimental
+   */
   get length() {
     return this.head.size + this.tail.size
   }
 
+  /**
+   * Append `value` to the end of the list and return a disposer that removes this insertion.
+   * @experimental
+   */
   push(value: T) {
     const sn = ++this.sn
     this.tail.set(sn, value)
     this.weak.set(value, sn)
-    return () => this.tail.delete(sn)
+    return () => {
+      this.tail.delete(sn)
+    }
   }
 
+  /**
+   * Prepend `value` to the start of the list and return a disposer that removes this insertion.
+   * @experimental
+   */
   unshift(value: T) {
     const sn = -++this.sn
     this.head.set(sn, value)
     this.weak.set(value, sn)
-    return () => this.head.delete(sn)
+    return () => {
+      this.head.delete(sn)
+    }
   }
 
+  /**
+   * Remove the most recent insertion of `value` from the list.
+   * @experimental
+   */
   delete(value: T) {
     const sn = this.weak.get(value)
-    if (!sn) return false
-    return (sn < 0 ? this.head : this.tail).delete(sn)
+    if (!sn) return
+    ;(sn < 0 ? this.head : this.tail).delete(sn)
   }
 
-  clear() {
+  /**
+   * Remove all entries and return them in iteration order.
+   * @experimental
+   */
+  drain() {
     const values = [...this]
     this.head.clear()
     this.tail.clear()
@@ -58,6 +148,10 @@ export interface Tracker {
   noShadow?: boolean
 }
 
+/**
+ * Shared global symbols used internally and re-exposed as static constants on `Context` and `Service`.
+ * @experimental
+ */
 export const symbols = {
   // internal symbols
   shadow: Symbol.for('cordis.shadow'),
@@ -89,6 +183,7 @@ export const symbols = {
 const GeneratorFunction = function* () {}.constructor
 const AsyncGeneratorFunction = async function* () {}.constructor
 
+/** @internal */
 export function isConstructor(func: any): func is new (...args: any) => any {
   // async function or arrow function
   if (!func.prototype) return false
@@ -101,6 +196,7 @@ export function isConstructor(func: any): func is new (...args: any) => any {
   return true
 }
 
+/** @internal */
 export function joinPrototype(proto1: {}, proto2: {}) {
   if (proto1 === Object.prototype) return proto2
   const result = Object.create(joinPrototype(Object.getPrototypeOf(proto1), proto2))
@@ -110,10 +206,12 @@ export function joinPrototype(proto1: {}, proto2: {}) {
   return result
 }
 
+/** @internal */
 export function isObject(value: any): value is {} {
   return value && (typeof value === 'object' || typeof value === 'function')
 }
 
+/** @internal */
 export function getPropertyDescriptor(target: any, prop: string | symbol) {
   let proto = target
   while (proto) {
@@ -123,6 +221,7 @@ export function getPropertyDescriptor(target: any, prop: string | symbol) {
   }
 }
 
+/** @internal */
 export function getTraceable<T>(ctx: Context, value: T): T {
   if (!isObject(value)) return value
   if (Object.hasOwn(value, symbols.shadow)) {
@@ -133,6 +232,7 @@ export function getTraceable<T>(ctx: Context, value: T): T {
   return createTraceable(ctx, value, tracker)
 }
 
+/** @internal */
 export function withProps(target: any, props?: {}) {
   if (!props) return target
   return new Proxy(target, {
@@ -187,7 +287,7 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       }
       // `ctx` rather than `useSite`, so that `ctx.foo.bar` and `ctx['foo:bar']` are
       // governed by the same def site
-      if (tracker.associate && useSite.reflect.props[`${tracker.associate}:${prop}`]) {
+      if (tracker.associate && useSite.reflect['props'][`${tracker.associate}:${prop}`]) {
         return Reflect.get(ctx, `${tracker.associate}:${prop}`, withProp(ctx, symbols.receiver, receiver))
       }
       let shadow: any, innerValue: any
@@ -215,7 +315,7 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       if (typeof prop === 'symbol') {
         return Reflect.set(target, prop, value, receiver)
       }
-      if (tracker.associate && useSite.reflect.props[`${tracker.associate}:${prop}`]) {
+      if (tracker.associate && useSite.reflect['props'][`${tracker.associate}:${prop}`]) {
         return Reflect.set(ctx, `${tracker.associate}:${prop}`, value, withProp(ctx, symbols.receiver, receiver))
       }
       const shadow = createShadow(useSite, target, tracker.property, receiver)
@@ -236,6 +336,7 @@ function applyTraceable(proxy: any, value: any, thisArg: any, args: any[]) {
   return value[symbols.invoke].apply(proxy, args)
 }
 
+/** @internal */
 export function createCallable(name: string, proto: {}, tracker: Tracker) {
   const self = function (...args: any[]) {
     const proxy = createTraceable(self['ctx'], self, tracker)
@@ -245,7 +346,8 @@ export function createCallable(name: string, proto: {}, tracker: Tracker) {
   return Object.setPrototypeOf(self, proto)
 }
 
-interface StackInfo {
+/** @experimental */
+export interface StackInfo {
   offset: number
   error: Error
 }
@@ -270,6 +372,11 @@ function handleError(info: StackInfo, reason: any, getStack: () => string[]): ne
   throw reason
 }
 
+/**
+ * Run `callback` and splice outer stack frames from `getStack` into any
+ * synchronous or asynchronous error carrying a `stack` property.
+ * @experimental
+ */
 export function composeError<T>(callback: (info: StackInfo) => T, getStack = buildStack()): T {
   const info: StackInfo = { offset: 1, error: new Error() }
 
@@ -285,6 +392,7 @@ export function composeError<T>(callback: (info: StackInfo) => T, getStack = bui
   }
 }
 
+/** @internal */
 export function formatError(reason: unknown, getStack: () => string[]) {
   if (typeof (reason as any)?.stack === 'string') return reason
   // `new Error()` cannot convert a symbol
@@ -295,11 +403,13 @@ export function formatError(reason: unknown, getStack: () => string[]) {
   return error
 }
 
+/** @internal */
 export interface SuppressedError extends Error {
   error: any
   suppressed: any
 }
 
+/** @internal */
 export interface SuppressedErrorConstructor {
   new (error: any, suppressed: any, message?: string): SuppressedError
   (error: any, suppressed: any, message?: string): SuppressedError
@@ -330,12 +440,10 @@ function createSuppressedError(): SuppressedErrorConstructor {
   return SuppressedError as unknown as SuppressedErrorConstructor
 }
 
-/**
- * Standard `SuppressedError` constructor, falling back to a local polyfill when
- * the runtime does not provide `globalThis.SuppressedError`.
- */
+/** @internal */
 export const SuppressedError: SuppressedErrorConstructor = (globalThis as any).SuppressedError ?? createSuppressedError()
 
+/** @internal */
 export function buildStack(offset = 0) {
   const outerError = new Error()
   return () => outerError.stack!.split('\n').slice(3 + offset)

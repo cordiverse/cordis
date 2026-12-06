@@ -163,7 +163,7 @@ describe('registry.replace()', () => {
     root.registry.replace(old, next)
     await a
 
-    expect(root.registry.size).to.equal(1)
+    expect([...root.registry.keys()]).to.have.length(1)
     expect(a.runtime).to.equal(b.runtime)
     expect([...a.runtime!.fibers].map(fiber => fiber.config).sort()).to.deep.equal(['a', 'b'])
     // the fiber of `next` is not restarted
@@ -208,7 +208,6 @@ describe('registry.replace()', () => {
     expect(fiber.runtime).to.equal(root.registry.get(next))
     expect(root.registry.get(old)).to.equal(root.registry.get(next))
     // the alias is not a registered component
-    expect(root.registry.size).to.equal(1)
     expect([...root.registry.keys()]).to.deep.equal([apply])
 
     root.provide('dep', {})
@@ -222,7 +221,7 @@ describe('registry.replace()', () => {
     const old = mock.fn()
     const next = mock.fn()
     expect(root.registry.replace(old, next)).to.deep.equal([])
-    expect(root.registry.size).to.equal(0)
+    expect([...root.registry.keys()]).to.have.length(0)
 
     await root.use(old)
     expect(old.mock.calls).to.have.length(0)
@@ -269,7 +268,7 @@ describe('registry.replace()', () => {
     await fiber
 
     await fiber.dispose()
-    expect(root.registry.size).to.equal(0)
+    expect([...root.registry.keys()]).to.have.length(0)
     expect(root.registry.has(next)).to.equal(false)
   })
 })

@@ -580,7 +580,7 @@ describe('fiber.leak()', () => {
     await target
     const dispose = mock.fn()
     const child = source.ctx.effect(() => dispose)
-    expect(source.leak(child)).to.be.true
+    source.leak(child)
     target.ctx.effect(() => child)
 
     await source.dispose()
@@ -597,7 +597,7 @@ describe('fiber.leak()', () => {
     await other
     const dispose = mock.fn()
     const child = source.ctx.effect(() => dispose)
-    expect(other.leak(child)).to.be.false
+    other.leak(child)
     await source.dispose()
     expect(dispose.mock.calls).to.have.length(1)
   })
