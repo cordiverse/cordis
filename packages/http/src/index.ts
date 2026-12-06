@@ -396,25 +396,19 @@ export class Http extends Service<Http.Intercept> {
     const url = this.resolveURL(args[0], config)
     method = normalizeMethod(method ?? config.method ?? 'GET')
 
-    const controller = new AbortController()
-    if (config.signal) {
-      if (config.signal.aborted) {
-        throw config.signal.reason
-      }
-      config.signal.addEventListener('abort', () => {
-        controller.abort(config.signal!.reason)
-      })
+    if (config.signal?.aborted) {
+      throw config.signal.reason
     }
 
-    const dispose = this.ctx.effect(() => {
-      const timer = config.timeout && setTimeout(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let signal = config.signal
+    if (config.timeout) {
+      const controller = new AbortController()
+      timer = setTimeout(() => {
         controller.abort(new HttpError('request timeout', 'TIMEOUT'))
       }, config.timeout)
-      return () => {
-        clearTimeout(timer)
-      }
-    })
-    controller.signal.addEventListener('abort', () => dispose())
+      signal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
+    }
 
     try {
       const headers = new Headers(config.headers)
@@ -424,7 +418,7 @@ export class Http extends Service<Http.Intercept> {
         body: config.data,
         keepalive: config.keepAlive,
         redirect: config.redirect,
-        signal: controller.signal,
+        signal,
       }
 
       if (config.data && typeof config.data === 'object') {
@@ -456,7 +450,7 @@ export class Http extends Service<Http.Intercept> {
       response[kHttpConfig] = config
       return response
     } finally {
-      dispose()
+      clearTimeout(timer)
     }
   }
 
@@ -506,11 +500,12 @@ export class Http extends Service<Http.Intercept> {
 
     init.dispatcher = this._resolveDispatcher(url, config)
 
-    const socket = this.ctx.waterfall(this, 'http/websocket', url, init, config, () => {
-      this.ctx.logger('http:ws').debug('connect %s', url.href)
-      return new this.undici.WebSocket(url, init) as any
-    })
+    let socket!: WebSocket
     const dispose = this.ctx.effect(() => {
+      socket = this.ctx.waterfall(this, 'http/websocket', url, init, config, () => {
+        this.ctx.logger('http:ws').debug('connect %s', url.href)
+        return new this.undici.WebSocket(url, init) as any
+      })
       return () => socket.close(1000, 'context disposed')
     }, 'new WebSocket()')
     socket.addEventListener('close', () => {
