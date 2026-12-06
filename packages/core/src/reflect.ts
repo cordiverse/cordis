@@ -288,8 +288,6 @@ export class ReflectService {
         this.ctx.isolate(name, impl.isolate).reflect.notify([name])
         // Retired bindings cannot gain new dependents. Wait only for their
         // cleanup, even if a fiber has left the registry or starts a new load.
-        // Yield even without direct dependents so child cleanup can still
-        // access the inherited service before its provision is removed.
         await new Promise<void>((resolve) => {
           impl.release = resolve
           if (!impl.dependents.size) resolve()
