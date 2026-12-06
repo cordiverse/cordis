@@ -1,4 +1,4 @@
-import { Context } from '../src/index.ts'
+import { Context, SuppressedError } from '../src/index.ts'
 import { expect, describe, it, vi } from 'vitest'
 import { mock } from 'node:test'
 import { sleep, withTimers } from './utils.ts'
@@ -327,6 +327,130 @@ describe('Effects', () => {
     expect(() => dispose()).to.throw('test')
     expect(root.fiber.getEffects()).to.deep.equal([])
   })
+
+  it('drains remaining disposers after synchronous errors and folds them into SuppressedError', () => {
+    const root = new Context()
+    const seq: number[] = []
+    const e1 = new Error('first')
+    const e3 = new Error('third')
+    const e4 = new Error('fourth')
+    const dispose = root.effect(function* () {
+      yield () => { seq.push(1); throw e1 }
+      yield () => { seq.push(2) }
+      yield () => { seq.push(3); throw e3 }
+      yield () => { seq.push(4); throw e4 }
+    })
+    let caught: unknown
+    try {
+      dispose()
+    } catch (reason) {
+      caught = reason
+    }
+    expect(seq).to.deep.equal([4, 3, 2, 1])
+    expect(caught).to.be.instanceOf(SuppressedError)
+    const err = caught as SuppressedError
+    expect(err.error).to.equal(e1)
+    expect(err.suppressed).to.be.instanceOf(SuppressedError)
+    expect(err.suppressed.error).to.equal(e3)
+    expect(err.suppressed.suppressed).to.equal(e4)
+    expect(root.fiber.getEffects()).to.deep.equal([])
+  })
+
+  it('drains remaining disposers across sync and async failures', withTimers(async (root) => {
+    const seq: number[] = []
+    const e1 = new Error('first')
+    const e3 = new Error('third')
+    const e4 = new Error('fourth')
+    const dispose = root.effect(function* () {
+      yield async function (this: unknown) { expect(this).to.be.undefined; await sleep(50); seq.push(1); throw e1 }
+      yield function (this: unknown) { expect(this).to.be.undefined; seq.push(2) }
+      yield async function (this: unknown) { expect(this).to.be.undefined; await sleep(50); seq.push(3); throw e3 }
+      yield function (this: unknown) { expect(this).to.be.undefined; seq.push(4); throw e4 }
+    })
+    const caught = Promise.resolve(dispose()).then(() => {}, (reason) => reason)
+    await vi.advanceTimersByTimeAsync(100)
+    const err = await caught
+    expect(seq).to.deep.equal([4, 3, 2, 1])
+    expect(err).to.be.instanceOf(SuppressedError)
+    expect(err.error).to.equal(e1)
+    expect(err.suppressed).to.be.instanceOf(SuppressedError)
+    expect(err.suppressed.error).to.equal(e3)
+    expect(err.suppressed.suppressed).to.equal(e4)
+    expect(root.fiber.getEffects()).to.deep.equal([])
+  }))
+
+  it('throws the original error when only one disposer fails while draining', withTimers(async (root) => {
+    const seq: number[] = []
+    const e2 = new Error('second')
+    const dispose = root.effect(function* () {
+      yield () => { seq.push(1) }
+      yield async () => { await sleep(50); seq.push(2); throw e2 }
+      yield () => { seq.push(3) }
+    })
+    const caught = Promise.resolve(dispose()).then(() => {}, (reason) => reason)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(await caught).to.equal(e2)
+    expect(seq).to.deep.equal([3, 2, 1])
+  }))
+
+  it('keeps the setup error when synchronous rollback fails', () => {
+    const root = new Context()
+    const logged: unknown[] = []
+    ;(root.logger as any).error = (reason: unknown) => logged.push(reason)
+    const seq: number[] = []
+    const e1 = new Error('first')
+    const e2 = new Error('second')
+    const setupError = new Error('setup')
+    let caught: unknown
+    try {
+      root.effect(function* () {
+        yield () => { seq.push(1); throw e1 }
+        yield () => { seq.push(2); throw e2 }
+        throw setupError
+      })
+    } catch (reason) {
+      caught = reason
+    }
+    expect(caught).to.equal(setupError)
+    expect(seq).to.deep.equal([2, 1])
+    expect(logged).to.have.length(1)
+    expect(logged[0]).to.be.instanceOf(SuppressedError)
+    expect((logged[0] as SuppressedError).error).to.equal(e1)
+    expect((logged[0] as SuppressedError).suppressed).to.equal(e2)
+    expect(root.fiber.getEffects()).to.deep.equal([])
+  })
+
+  it.each(['after', 'during'])('waits for async rollback of a failing synchronous effect when fiber unloads %s rollback starts', (timing) => withTimers(async (root) => {
+    const logged: unknown[] = []
+    ;(root.logger as any).error = (reason: unknown) => logged.push(reason)
+    const seq: number[] = []
+    const rollbackError = new Error('rollback')
+    const setupError = new Error('setup')
+    const fiber = root.use(() => {})
+    await fiber
+    let unloading!: Promise<void>
+    expect(() => fiber.ctx.effect(function* () {
+      yield async () => {
+        if (timing === 'during') {
+          unloading = fiber.dispose().then(() => { seq.push(2) })
+        }
+        await sleep(100)
+        seq.push(1)
+        throw rollbackError
+      }
+      throw setupError
+    })).to.throw(setupError)
+    expect(fiber.getEffects()).to.deep.equal([])
+    if (timing === 'after') {
+      unloading = fiber.dispose().then(() => { seq.push(2) })
+    }
+    await vi.advanceTimersByTimeAsync(50)
+    expect(seq).to.deep.equal([])
+    await vi.advanceTimersByTimeAsync(50)
+    await unloading
+    expect(seq).to.deep.equal([1, 2])
+    expect(logged).to.deep.equal([rollbackError])
+  })())
 
   it('return with error', async () => {
     const root = new Context()

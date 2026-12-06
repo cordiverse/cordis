@@ -85,35 +85,44 @@ export interface LoggerOptions {
 export interface Logger extends LoggerOptions {}
 export interface Logger extends Record<LoggerType, LoggerMethod> {}
 
-function expandError(value: any, visited = new Set<Error>(), result: any[] = []) {
-  let cause: any, errors: any[] | undefined
+function* expandError(value: any, visited = new Set<Error>()) {
   try {
     if (!(value instanceof Error)) {
-      result.push(value)
-      return result
+      yield value
+      return
     }
     // each error is logged once, which also terminates a cyclic chain
-    if (visited.has(value)) return result
+    if (visited.has(value)) return
     visited.add(value)
-    cause = value.cause
-    if (!cause) {
-      const members = value['errors']
-      // copy the members, so that a failed iteration does not leave a partial result
-      if (Array.isArray(members) && members.length) errors = [...members]
+    const { cause } = value
+    if (cause) {
+      yield* expandError(cause, visited)
+      yield value
+      return
     }
-  } catch {
-    result.push(value)
-    return result
-  }
-  if (cause) {
-    expandError(cause, visited, result)
-    result.push(value)
-  } else if (errors) {
-    for (const error of errors) expandError(error, visited, result)
-  } else {
-    result.push(value)
-  }
-  return result
+    for (let proto = Object.getPrototypeOf(value); proto; proto = Object.getPrototypeOf(proto)) {
+      const name = Object.getOwnPropertyDescriptor(proto, 'name')?.value
+      if (name === 'AggregateError') {
+        const members = value['errors']
+        if (Array.isArray(members)) {
+          for (const error of members) {
+            yield* expandError(error, visited)
+          }
+          return
+        }
+        break
+      } else if (name === 'SuppressedError') {
+        if ('error' in value && 'suppressed' in value) {
+          const { suppressed, error } = value
+          yield* expandError(suppressed, visited)
+          yield* expandError(error, visited)
+          return
+        }
+        break
+      }
+    }
+  } catch {}
+  yield value
 }
 
 export class Logger {

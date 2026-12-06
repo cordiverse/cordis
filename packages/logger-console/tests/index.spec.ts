@@ -27,8 +27,7 @@ describe('logger-console', () => {
   it('format error', () => {
     const inner = new Error('message')
     inner.stack = undefined
-    const outer = new Error('outer')
-    ;(outer as any).errors = [inner]
+    const outer = new AggregateError([inner], 'outer')
     ctx.logger('test').error(outer)
     expect(data).toBe('[E] test message +0ms\n')
   })

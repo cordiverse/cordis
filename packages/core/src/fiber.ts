@@ -1,7 +1,7 @@
 import { Awaitable, defineProperty, Dict, isNullable } from 'cosmokit'
 import { Context } from './context.ts'
 import { Component } from './registry.ts'
-import { buildStack, composeError, DisposableList, formatError, getTraceable, isConstructor, isObject, symbols } from './utils.ts'
+import { buildStack, composeError, DisposableList, formatError, getTraceable, isConstructor, isObject, SuppressedError, symbols } from './utils.ts'
 import { Impl } from './reflect.ts'
 import { StandardSchemaV1 } from '@standard-schema/spec'
 
@@ -134,6 +134,50 @@ export namespace Fiber {
     commit?: (this: Fiber, config: any) => void
     dispose?: (this: Fiber) => void
   }
+}
+
+function drain(disposables: Disposable[]): void | Promise<void> {
+  let hasError = false
+  let error: unknown
+  const record = (reason: unknown) => {
+    if (hasError) {
+      error = new SuppressedError(reason, error, 'An error was suppressed during disposal')
+    } else {
+      hasError = true
+      error = reason
+    }
+  }
+
+  const items = disposables.splice(0).reverse()
+  const drainAsync = async (first: PromiseLike<unknown>, start: number) => {
+    try {
+      await first
+    } catch (reason) {
+      record(reason)
+    }
+    for (let i = start; i < items.length; i++) {
+      const dispose = items[i]
+      try {
+        await dispose()
+      } catch (reason) {
+        record(reason)
+      }
+    }
+    if (hasError) throw error
+  }
+
+  for (let i = 0; i < items.length; i++) {
+    const dispose = items[i]
+    try {
+      const result = dispose()
+      if (isObject(result) && 'then' in result) {
+        return drainAsync(result as PromiseLike<unknown>, i + 1)
+      }
+    } catch (reason) {
+      record(reason)
+    }
+  }
+  if (hasError) throw error
 }
 
 export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
@@ -389,20 +433,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     this.assertActive()
 
     const disposables: Disposable[] = []
-    const dispose = () => {
-      let task!: void | Promise<void>
-      for (const dispose of disposables.splice(0).reverse()) {
-        if (task) {
-          task = task.then(dispose)
-        } else {
-          const result = dispose()
-          if (isObject(result) && 'then' in result) {
-            task = result as any
-          }
-        }
-      }
-      return task
-    }
+    const dispose = () => drain(disposables)
 
     const meta: EffectMeta = { label, children: [] }
     const runner: EffectRunner<boolean> = {
@@ -422,7 +453,21 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     try {
       task = this._execute(runner)
     } catch (reason) {
-      dispose()
+      if (disposables.length) {
+        const rollback = Promise.withResolvers<void>()
+        const remove = this._disposables.push(() => rollback.promise)
+        ;(async () => {
+          try {
+            const result = dispose()
+            if (result) await result
+          } catch (error) {
+            this.ctx.logger.error(error)
+          } finally {
+            remove()
+            rollback.resolve()
+          }
+        })()
+      }
       throw reason
     }
 

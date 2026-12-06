@@ -295,6 +295,47 @@ export function formatError(reason: unknown, getStack: () => string[]) {
   return error
 }
 
+export interface SuppressedError extends Error {
+  error: any
+  suppressed: any
+}
+
+export interface SuppressedErrorConstructor {
+  new (error: any, suppressed: any, message?: string): SuppressedError
+  (error: any, suppressed: any, message?: string): SuppressedError
+  readonly prototype: SuppressedError
+}
+
+function createSuppressedError(): SuppressedErrorConstructor {
+  const data = (value: unknown) => ({
+    value, writable: true, configurable: true, enumerable: false,
+  })
+
+  function SuppressedError(error: unknown, suppressed: unknown, message?: string) {
+    const result = Reflect.construct(Error, [message], new.target ?? SuppressedError)
+    return Object.defineProperties(result, {
+      error: data(error),
+      suppressed: data(suppressed),
+    })
+  }
+
+  Object.setPrototypeOf(SuppressedError, Error)
+  Object.setPrototypeOf(SuppressedError.prototype, Error.prototype)
+  Object.defineProperties(SuppressedError.prototype, {
+    name: data('SuppressedError'),
+    message: data(''),
+  })
+  Object.defineProperty(SuppressedError, 'prototype', { writable: false })
+
+  return SuppressedError as unknown as SuppressedErrorConstructor
+}
+
+/**
+ * Standard `SuppressedError` constructor, falling back to a local polyfill when
+ * the runtime does not provide `globalThis.SuppressedError`.
+ */
+export const SuppressedError: SuppressedErrorConstructor = (globalThis as any).SuppressedError ?? createSuppressedError()
+
 export function buildStack(offset = 0) {
   const outerError = new Error()
   return () => outerError.stack!.split('\n').slice(3 + offset)
