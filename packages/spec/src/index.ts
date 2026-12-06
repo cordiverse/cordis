@@ -316,7 +316,7 @@ export class Spec {
     for (const name of names) {
       if (newMap[name] === oldMap[name]) continue
       for (const symbol of [oldMap[name], newMap[name]]) {
-        const impl = symbol && ctx.reflect['store'][symbol]
+        const impl = symbol && ctx.reflect.store[symbol]
         if (!impl) continue
         if (!impl.ctx.fiber) {
           this.host.ctx.logger.warn(new Error(`expected service ${name} to be implemented`))
@@ -335,10 +335,10 @@ export class Spec {
 
     // step 4: replace service impl
     for (const [symbol1, symbol2, inside] of Object.values(diff)) {
-      const impl = ctx.reflect['store'][symbol1]
-      if (inside && impl && !ctx.reflect['store'][symbol2]) {
-        ctx.reflect['store'][symbol2] = impl
-        delete ctx.reflect['store'][symbol1]
+      const impl = ctx.reflect.store[symbol1]
+      if (inside && impl && !ctx.reflect.store[symbol2]) {
+        ctx.reflect.store[symbol2] = impl
+        delete ctx.reflect.store[symbol1]
         impl.isolate = symbol2
       }
     }
