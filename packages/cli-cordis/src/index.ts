@@ -2,51 +2,55 @@ import { ChildProcess, fork } from 'node:child_process'
 import { extname, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { Context } from 'cordis'
+import { defineComponent } from 'cordis'
 import type {} from '@cordisjs/cli'
 import type {} from '@cordisjs/fs'
 import type { Config } from './worker/index.ts'
 import kleur from 'kleur'
-
-export const name = 'cli-cordis'
-export const inject = ['std:cli', 'std:fs']
 
 interface Event {
   type: 'start' | 'shared' | 'heartbeat' | 'exit'
   body?: string
 }
 
-export function apply(ctx: Context, config: Config) {
-  ctx.std.cli
-    .command('', 'Meta-framework of spatiotemporal composability')
-    .option('-v, --version', 'Show version')
-    .action(({ options }) => {
-      if (options.version) {
-        const require = createRequire(import.meta.url)
-        const { version } = require('cordis/package.json')
-        return `cordis ${version}`
-      }
-    })
+/** Register the root `--version` option and `run` command on `ctx.std.cli`. */
+const CliCordis = defineComponent({
+  name: 'cli-cordis',
+  inject: ['std:cli', 'std:fs'],
+  apply(ctx, config: Config) {
+    ctx.std.cli
+      .command('', 'Meta-framework of spatiotemporal composability')
+      .option('-v, --version', 'Show version')
+      .action(({ options }) => {
+        if (options.version) {
+          const require = createRequire(import.meta.url)
+          const { version } = require('cordis/package.json')
+          return `cordis ${version}`
+        }
+      })
 
-  ctx.std.cli
-    .command('run [url]', 'Start a Cordis application')
-    .option('-d, --daemon', 'Run as daemon', { default: config.daemon.enabled })
-    .action(async ({ args, options }) => {
-      const workerConfig: Config = { ...config }
-      workerConfig.baseUrl ??= ctx.std.fs.baseUrl?.href
-      if (args[0]) {
-        workerConfig.path = args[0]
-      }
+    ctx.std.cli
+      .command('run [url]', 'Start a Cordis application')
+      .option('-d, --daemon', 'Run as daemon', { default: config.daemon.enabled })
+      .action(async ({ args, options }) => {
+        const workerConfig: Config = { ...config }
+        workerConfig.baseUrl ??= ctx.std.fs.baseUrl?.href
+        if (args[0]) {
+          workerConfig.path = args[0]
+        }
 
-      if (options.daemon) {
-        createWorker(workerConfig)
-      } else {
-        // Direct mode: load in the same process
-        const { start } = await import('./worker/index.ts')
-        await start(workerConfig)
-      }
-    })
-}
+        if (options.daemon) {
+          createWorker(workerConfig)
+        } else {
+          // Direct mode: load in the same process
+          const { start } = await import('./worker/index.ts')
+          await start(workerConfig)
+        }
+      })
+  },
+})
+
+export default CliCordis
 
 let child: ChildProcess
 

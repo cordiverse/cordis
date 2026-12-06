@@ -1,4 +1,4 @@
-import { Context, Service } from '../src/index.ts'
+import { Context, defineComponent, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { inspect } from 'util'
@@ -19,7 +19,12 @@ describe('Component', () => {
     const root = new Context()
     const callback = mock.fn()
     const options = { bar: 'foo' }
-    const component = { apply: callback }
+    const component = defineComponent({
+      name: 'test-object',
+      apply(ctx, config: { bar: string }) {
+        callback(ctx, config)
+      },
+    })
     await root.use(component, options)
 
     expect(callback.mock.calls).to.have.length(1)

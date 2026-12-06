@@ -4,7 +4,7 @@ import * as http from 'node:http'
 import Fs from '@cordisjs/fs'
 import MemoryFs from '@cordisjs/fs-memory'
 import Server from '@cordisjs/server'
-import * as Static from '../src/index.ts'
+import Static from '../src/index.ts'
 
 function sleep(ms = 0) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms))

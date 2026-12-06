@@ -8,7 +8,7 @@ function isApplicable(object: Component) {
   return object && typeof object === 'object' && typeof object.apply === 'function'
 }
 
-export type Inject<M = Dict> = (keyof M)[] | { [K in keyof M]?: M[K] }
+export type Inject<M = Dict> = readonly (keyof M)[] | { readonly [K in keyof M]?: M[K] }
 
 export type InjectKey = keyof {
   [K in keyof Context & string as Context[K] extends { [symbols.metadata]: any } ? K : never]: any
@@ -140,6 +140,11 @@ export namespace Component {
     : void
 
   export type Args<P> = undefined extends Config<P> ? [config?: Config<P>] : [config: Config<P>]
+}
+
+/** Define an object component with contextual typing and preserved component shape. */
+export function defineComponent<const P extends Component.Object>(component: P): P {
+  return component
 }
 
 declare module './context.ts' {
