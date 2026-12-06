@@ -1,7 +1,7 @@
 import { Context, FiberState, Component } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
-import { sleep } from './utils.ts'
+import { captureLogs, sleep } from './utils.ts'
 
 describe('registry.replace()', () => {
   it('swaps the implementation behind a fiber in place', async () => {
@@ -44,6 +44,25 @@ describe('registry.replace()', () => {
     expect(replaced).to.have.members([a, b])
     // listeners see the fiber with its new implementation
     expect(runtimes).to.deep.equal([root.registry.get(next), root.registry.get(next)])
+  })
+
+  it('logs errors from internal/replace listeners without interrupting replacement', async () => {
+    const root = new Context()
+    const logs = captureLogs(root)
+    const old = () => {}
+    const next = mock.fn()
+    root.on('internal/replace', () => {
+      throw new Error('replace boom')
+    })
+
+    const fiber = root.use(old)
+    await fiber
+    root.registry.replace(old, next)
+    await fiber
+
+    expect(fiber.state).to.equal(FiberState.ACTIVE)
+    expect(next.mock.calls).to.have.length(1)
+    expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['replace boom'])
   })
 
   it('validates the config with the new schema', async () => {

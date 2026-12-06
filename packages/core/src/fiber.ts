@@ -244,20 +244,14 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
         },
       }
 
-      this.ctx.emit('internal/plugin', this)
-
       for (const name of Object.keys(this.inject)) {
         this._checkImpl(name)
       }
 
       this.dispose = parent.fiber.effect(() => {
         this._remove = runtime.fibers.push(this)
-        try {
-          this._refresh()
-        } catch (error) {
-          this.ctx.logger.error(formatError(error, this._runner.getStack))
-          this._failure = { error }
-        }
+        this._callback(() => this.ctx.emit('internal/fiber', this))
+        this._refresh()
         return async () => {
           this.uid = null
           this._failure = undefined
@@ -265,12 +259,12 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
           for (const update of this._pendingUpdates.splice(0)) {
             update.reject(new FiberError('UPDATE_SUPERSEDED'))
           }
-          this.ctx.emit('internal/plugin', this)
           const runtime = this.runtime!
           this._remove!()
           if (!runtime.fibers.length) {
             this.ctx.registry['_unregister'](runtime)
           }
+          this._callback(() => this.ctx.emit('internal/fiber', this))
           this._setEpoch(INACTIVE)
           this._callback(this.options.dispose)
           // `_reload`, `_updateActive` and `_unload` log their own work errors
@@ -395,7 +389,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     update.resolve()
   }
 
-  /** Call a callback of the options whose failure is only logged. */
+  /** Call a callback whose failure is only logged. */
   private _callback<A extends any[]>(callback: ((this: Fiber, ...args: A) => void) | undefined, ...args: A) {
     try {
       const result: unknown = callback?.apply(this, args)
@@ -610,11 +604,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     if (oldState === this._state) return
     // FIXME internal/fiber-info
     // a listener cannot interrupt the transition that published the state
-    try {
-      this.ctx.emit('internal/status', this, oldState)
-    } catch (error) {
-      this.ctx.logger.error(error)
-    }
+    this._callback(() => this.ctx.emit('internal/status', this, oldState))
 
     if (wasReady === this.isReady) return
     for (const impl of this.provisions) {
@@ -644,7 +634,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       this.runtime = runtime
     }
     this.inject = inject
-    this.ctx.emit('internal/replace', this)
+    this._callback(() => this.ctx.emit('internal/replace', this))
     this._store = Object.create(null)
     for (const name of Object.keys(this.inject)) {
       this._checkImpl(name)

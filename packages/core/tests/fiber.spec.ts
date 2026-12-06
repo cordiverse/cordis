@@ -534,15 +534,15 @@ describe('Fiber', () => {
     captureLogs(root)
     const expectNotRunning = (ctx: Context) => {
       const child = mock.fn()
-      const pluginEvents = mock.fn()
-      const off = root.on('internal/plugin', pluginEvents)
+      const fiberEvents = mock.fn()
+      const off = root.on('internal/fiber', fiberEvents)
       try {
         expect(() => ctx.fiber.assertRunning()).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
         expect(() => ctx.effect(() => () => {})).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
         expect(() => ctx.on(event, () => {})).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
         expect(() => ctx.use(child)).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
         expect(root.registry.has(child)).to.equal(false)
-        expect(pluginEvents.mock.calls).to.have.length(0)
+        expect(fiberEvents.mock.calls).to.have.length(0)
       } finally {
         off()
       }
@@ -585,6 +585,61 @@ describe('Fiber', () => {
     expectNotRunning(loading.ctx)
 
     await root.fiber.dispose()
+  })
+
+  it('emits internal/fiber after registry membership changes and before status transitions', async () => {
+    const root = new Context()
+    const events: (
+      | ['fiber', 'add' | 'remove', boolean, boolean, FiberState]
+      | ['status', FiberState, FiberState]
+    )[] = []
+    const component = () => {}
+
+    root.on('internal/fiber', (fiber) => {
+      if (fiber.runtime?.callback !== component) return
+      const inRegistry = root.registry.has(component)
+      const inFibers = [...fiber.runtime.fibers].includes(fiber)
+      events.push(['fiber', fiber.uid !== null ? 'add' : 'remove', inRegistry, inFibers, fiber.state])
+    })
+    root.on('internal/status', (fiber, oldState) => {
+      if (fiber.runtime?.callback !== component) return
+      events.push(['status', oldState, fiber.state])
+    })
+
+    const fiber = root.use(component)
+    await fiber
+    await fiber.dispose()
+
+    expect(events).to.deep.equal([
+      ['fiber', 'add', true, true, FiberState.PENDING],
+      ['status', FiberState.PENDING, FiberState.LOADING],
+      ['status', FiberState.LOADING, FiberState.ACTIVE],
+      ['fiber', 'remove', false, false, FiberState.ACTIVE],
+      ['status', FiberState.ACTIVE, FiberState.UNLOADING],
+      ['status', FiberState.UNLOADING, FiberState.DISPOSED],
+    ])
+  })
+
+  it('logs errors from internal/fiber listeners without interrupting registration or disposal', async () => {
+    const root = new Context()
+    const logs = captureLogs(root)
+    const disposed = mock.fn()
+    const component = () => disposed
+
+    root.on('internal/fiber', (fiber) => {
+      if (fiber.runtime?.callback !== component) return
+      throw new Error(fiber.uid !== null ? 'add boom' : 'remove boom')
+    })
+
+    const fiber = root.use(component)
+    await fiber
+    expect(fiber.state).to.equal(FiberState.ACTIVE)
+
+    await fiber.dispose()
+    expect(fiber.state).to.equal(FiberState.DISPOSED)
+    expect(disposed.mock.calls).to.have.length(1)
+    expect(root.registry.has(component)).to.equal(false)
+    expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['add boom', 'remove boom'])
   })
 
   it('update config while injected service reloads', async () => {
