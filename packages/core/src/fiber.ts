@@ -583,7 +583,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     // only notify changes of availability
     if (Fiber._isAvailable(oldState) === Fiber._isAvailable(this._state)) return
     for (const impl of this.provisions) {
-      if (this.ctx.reflect['store'][impl.isolate] !== impl) continue
+      if (this.ctx.reflect.store[impl.isolate] !== impl) continue
       this.ctx.isolate(impl.name, impl.isolate).reflect.notify([impl.name])
     }
   }

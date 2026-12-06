@@ -193,7 +193,11 @@ export class ReflectService {
     },
   }
 
-  private store: Dict<Impl, symbol> = Object.create(null)
+  /**
+   * Map from isolation realm symbols to active service implementation records.
+   * @experimental
+   */
+  public store: Dict<Impl, symbol> = Object.create(null)
   private props: Dict<Property> = Object.create(null)
   private _implCounter = 0
 
