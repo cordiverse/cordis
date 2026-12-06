@@ -474,7 +474,7 @@ describe('Fiber: concurrent updates', () => {
     await fiber
     await fiber.dispose()
 
-    await expect(fiber.update({ value: 1 })).rejects.toMatchObject({ code: 'INACTIVE_EFFECT' })
+    await expect(fiber.update({ value: 1 })).rejects.toMatchObject({ code: 'DISPOSED' })
     expect(fiber.config).to.deep.equal({ value: 0 })
     expect(applied).to.deep.equal([0])
     expect(fiber.state).to.equal(FiberState.DISPOSED)

@@ -184,6 +184,24 @@ describe('registry.replace()', () => {
     expect(next.mock.calls).to.have.length(1)
   })
 
+  it('moves a failed fiber to PENDING when the replacement has missing dependencies', async () => {
+    const root = new Context()
+    const old = () => { throw new Error('failed') }
+    const apply = mock.fn()
+    const fiber = root.use(old)
+    await fiber.then(undefined, () => {})
+    expect(fiber.state).to.equal(FiberState.FAILED)
+
+    root.registry.replace(old, { inject: ['dep'], apply })
+    expect(fiber.state).to.equal(FiberState.PENDING)
+    expect(apply.mock.calls).to.have.length(0)
+
+    root.provide('dep', {})
+    await fiber
+    expect(fiber.state).to.equal(FiberState.ACTIVE)
+    expect(apply.mock.calls).to.have.length(1)
+  })
+
   it('leaves a fiber failed when the new component fails to apply', async () => {
     const root = new Context()
     const old = () => {}

@@ -58,7 +58,7 @@ export const enum FiberState {
   LOADING,
   /** Loaded and providing its services. */
   ACTIVE,
-  /** Failed during configuration resolution, loading or updating; recovers via `update()` or `registry.replace()`. */
+  /** Failed during configuration resolution, loading or updating; recovers via `restart()`, `update()` or `registry.replace()`. */
   FAILED,
   /** Permanently disposed; cannot be restarted or updated. */
   DISPOSED,
@@ -102,7 +102,8 @@ export namespace FiberError {
 
   /** Machine-readable error codes and their default messages. */
   export const Code = {
-    INACTIVE_EFFECT: 'cannot create effect on inactive context',
+    NOT_RUNNING: 'cannot create effect on a fiber that is not running',
+    DISPOSED: 'fiber has been disposed',
     UPDATE_SUPERSEDED: 'update superseded before it was applied',
   } as const
 }
@@ -305,6 +306,20 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     return this._state
   }
 
+  /** Whether this fiber is in a running lifecycle state (`LOADING`, `ACTIVE` or `UPDATING`) and has not been disposed. */
+  get isRunning() {
+    return this.uid !== null && (
+      this._state === FiberState.LOADING ||
+      this._state === FiberState.ACTIVE ||
+      this._state === FiberState.UPDATING
+    )
+  }
+
+  /** Whether this fiber is in a lifecycle state that provides services (`ACTIVE` or `UPDATING`). */
+  get isReady() {
+    return this._state === FiberState.ACTIVE || this._state === FiberState.UPDATING
+  }
+
   /**
    * Promise for the in-flight lifecycle phase (`LOADING`, `UPDATING` or `UNLOADING`), or `undefined` when settled.
    * @experimental
@@ -332,12 +347,12 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   /**
-   * Throw a `FiberError` if this fiber has been disposed.
+   * Throw a `FiberError` if this fiber is not running.
    * @experimental
    */
-  assertActive() {
-    if (this.uid !== null) return
-    throw new FiberError('INACTIVE_EFFECT')
+  assertRunning() {
+    if (this.isRunning) return
+    throw new FiberError('NOT_RUNNING')
   }
 
   private _resolve(config: any) {
@@ -460,7 +475,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   /**
-   * Register a revertible effect on this fiber. Throws a `FiberError` if the fiber is disposed.
+   * Register a revertible effect on this fiber. Throws a `FiberError` if the fiber is not running.
    *
    * @param label - diagnostic label identifying the effect.
    * @returns a callable, thenable handle whose invocation reverts the effect and whose `await` observes setup.
@@ -484,7 +499,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   effect(execute: () => AsyncEffect, label?: string): AsyncDisposable<Promise<void>>
   effect(execute: () => Effect, label?: string): AsyncDisposable<Awaitable<void>>
   effect(execute: () => Effect, label?: string): any {
-    this.assertActive()
+    this.assertRunning()
 
     const disposables = new DisposableList<Disposable>()
     const dispose = () => drain(disposables)
@@ -581,11 +596,6 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     return collect(this._disposables)
   }
 
-  /** Whether a fiber in the given state provides its services. */
-  private static _isAvailable(state: FiberState) {
-    return state === FiberState.ACTIVE || state === FiberState.UPDATING
-  }
-
   private _getState() {
     if (this.uid === null) return FiberState.DISPOSED
     if (this._failure) return FiberState.FAILED
@@ -595,6 +605,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
 
   private _updateState(callback: () => void | FiberState) {
     const oldState = this._state
+    const wasReady = this.isReady
     this._state = callback() ?? this._getState()
     if (oldState === this._state) return
     // FIXME internal/fiber-info
@@ -605,8 +616,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       this.ctx.logger.error(error)
     }
 
-    // only notify changes of availability
-    if (Fiber._isAvailable(oldState) === Fiber._isAvailable(this._state)) return
+    if (wasReady === this.isReady) return
     for (const impl of this.provisions) {
       if (this.ctx.reflect.store[impl.isolate] !== impl) continue
       this.ctx.isolate(impl.name, impl.isolate).reflect.notify([impl.name])
@@ -642,6 +652,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     this._failure = undefined
     this._revision++
     this._refresh()
+    if (!this._inertia) this._updateState(() => {})
   }
 
   private _refresh() {
@@ -661,7 +672,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   private _setEpoch(epoch: string) {
     const oldEpoch = this._runner.epoch
     if (epoch === oldEpoch) return
-    // a failed fiber only recovers through update() or _replace(), which clear the failure
+    // a failed fiber only recovers through restart(), update() or _replace(), which clear the failure
     if (this._failure) return
     this._runner.epoch = epoch
     if (this._inertia) return
@@ -848,8 +859,12 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    */
   restart() {
     const fiber = this.ctx.fiber
-    fiber.assertActive()
+    if (fiber.uid === null) {
+      throw new FiberError('DISPOSED')
+    }
+    fiber._failure = undefined
     fiber._bump()
+    if (!fiber._inertia) fiber._updateState(() => {})
   }
 
   /**
@@ -887,7 +902,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     const fiber = this.ctx.fiber
     const update = createUpdate(config, noCommit ? undefined : fiber.options.commit)
     if (fiber.uid === null) {
-      update.reject(new FiberError('INACTIVE_EFFECT'))
+      update.reject(new FiberError('DISPOSED'))
       return update.promise
     }
     // kept pending during a phase, and taken when the phase ends

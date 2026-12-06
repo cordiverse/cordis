@@ -809,7 +809,7 @@ describe('Spec', () => {
 
       // stale Spec instance cannot be updated after parent unload
       await expect(spec.update({ name: 'worker', disabled: false })).rejects.toMatchObject({
-        code: 'INACTIVE_EFFECT',
+        code: 'DISPOSED',
       })
     })
 

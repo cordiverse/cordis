@@ -1,4 +1,4 @@
-import { Context, FiberState, Service, ValidationError } from '../src/index.ts'
+import { Context, FiberError, FiberState, Service, ValidationError } from '../src/index.ts'
 import { expect, describe, it, vi } from 'vitest'
 import { mock } from 'node:test'
 import { captureLogs, event, sleep, withTimers } from './utils.ts'
@@ -381,6 +381,210 @@ describe('Fiber', () => {
 
     expect(callback.mock.calls).to.have.length(2)
     expect(fiber.state).to.equal(FiberState.ACTIVE)
+  })
+
+  it('throws DISPOSED when restarting a disposed fiber', async () => {
+    const root = new Context()
+    const fiber = root.use(() => {})
+    await fiber
+    await fiber.dispose()
+
+    expect(() => fiber.restart()).to.throw(FiberError).with.property('code', 'DISPOSED')
+  })
+
+  it('restarts a failed fiber when dependencies are satisfied', async () => {
+    const root = new Context()
+    captureLogs(root)
+    let shouldFail = true
+    const callback = mock.fn(() => {
+      if (shouldFail) throw new Error('boom')
+    })
+    const fiber = root.use(callback)
+    await expect(fiber).rejects.toThrow('boom')
+    expect(fiber.state).to.equal(FiberState.FAILED)
+
+    shouldFail = false
+    fiber.restart()
+    await fiber
+    expect(fiber.state).to.equal(FiberState.ACTIVE)
+    expect(callback.mock.calls).to.have.length(2)
+  })
+
+  it('moves a failed fiber to PENDING on restart when dependencies are missing', async () => {
+    const root = new Context()
+    captureLogs(root)
+    let shouldFail = true
+    const callback = mock.fn(() => {
+      if (shouldFail) throw new Error('boom')
+    })
+    const withdraw = root.provide('dep', 1)
+    const fiber = root.inject(['dep'], callback)
+    await expect(fiber).rejects.toThrow('boom')
+    expect(fiber.state).to.equal(FiberState.FAILED)
+
+    await withdraw()
+    shouldFail = false
+    fiber.restart()
+    expect(fiber.state).to.equal(FiberState.PENDING)
+    expect(callback.mock.calls).to.have.length(1)
+
+    root.provide('dep', 2)
+    await fiber
+    expect(fiber.state).to.equal(FiberState.ACTIVE)
+    expect(callback.mock.calls).to.have.length(2)
+  })
+
+  it('restarts a fiber unloading after failure', async () => {
+    const root = new Context()
+    captureLogs(root)
+    const release = Promise.withResolvers<void>()
+    let shouldFail = true
+    const callback = mock.fn(async (ctx: Context) => {
+      if (!shouldFail) return
+      ctx.effect(() => () => release.promise)
+      throw new Error('boom')
+    })
+    const fiber = root.use(callback)
+    await sleep()
+    expect(fiber.state).to.equal(FiberState.UNLOADING)
+
+    shouldFail = false
+    fiber.restart()
+    release.resolve()
+    await fiber
+    expect(fiber.state).to.equal(FiberState.ACTIVE)
+    expect(callback.mock.calls).to.have.length(2)
+  })
+
+  it('reports isRunning and isReady across lifecycle states and disposal during UPDATING', async () => {
+    const root = new Context()
+    const loadGate = Promise.withResolvers<void>()
+    const updateStarted = Promise.withResolvers<void>()
+    const updateGate = Promise.withResolvers<void>()
+    const unloadGate = Promise.withResolvers<void>()
+
+    const pending = root.inject(['never-provided'], () => {})
+    expect(pending.state).to.equal(FiberState.PENDING)
+    expect(pending.isRunning).to.equal(false)
+    expect(pending.isReady).to.equal(false)
+
+    const fiber = root.use(async (ctx) => {
+      ctx.provide('svc', { value: 1 })
+      ctx.on('internal/update', async () => {
+        updateStarted.resolve()
+        await updateGate.promise
+      })
+      await loadGate.promise
+      return () => unloadGate.promise
+    })
+    expect(fiber.state).to.equal(FiberState.LOADING)
+    expect(fiber.isRunning).to.equal(true)
+    expect(fiber.isReady).to.equal(false)
+
+    loadGate.resolve()
+    await fiber
+    expect(fiber.state).to.equal(FiberState.ACTIVE)
+    expect(fiber.isRunning).to.equal(true)
+    expect(fiber.isReady).to.equal(true)
+
+    const consumerDisposed = mock.fn()
+    const consumer = root.inject(['svc', 'other'], () => consumerDisposed)
+    expect(consumer.state).to.equal(FiberState.PENDING)
+
+    const updating = fiber.update({})
+    await updateStarted.promise
+    expect(fiber.state).to.equal(FiberState.UPDATING)
+    expect(fiber.isRunning).to.equal(true)
+    expect(fiber.isReady).to.equal(true)
+    expect(root.get('svc')).to.deep.equal({ value: 1 })
+
+    // Disposal prevents new effects, but UPDATING still provides services.
+    const disposing = fiber.dispose()
+    expect(fiber.uid).to.equal(null)
+    expect(fiber.state).to.equal(FiberState.UPDATING)
+    expect(fiber.isRunning).to.equal(false)
+    expect(fiber.isReady).to.equal(true)
+    expect(root.get('svc')).to.deep.equal({ value: 1 })
+
+    root.provide('other', 1)
+    await consumer
+    expect(consumer.state).to.equal(FiberState.ACTIVE)
+
+    updateGate.resolve()
+    await updating
+    await sleep()
+    expect(fiber.state).to.equal(FiberState.UNLOADING)
+    expect(fiber.isRunning).to.equal(false)
+    expect(fiber.isReady).to.equal(false)
+    expect(root.get('svc')).to.equal(undefined)
+    expect(root.inject(['svc'], () => {}).state).to.equal(FiberState.PENDING)
+
+    unloadGate.resolve()
+    await disposing
+    expect(fiber.state).to.equal(FiberState.DISPOSED)
+    expect(fiber.isRunning).to.equal(false)
+    expect(fiber.isReady).to.equal(false)
+    expect(consumerDisposed.mock.calls).to.have.length(1)
+    expect(consumer.state).to.equal(FiberState.PENDING)
+    await root.fiber.dispose()
+  })
+
+  it('rejects effect registration outside running states without side effects', async () => {
+    const root = new Context()
+    captureLogs(root)
+    const expectNotRunning = (ctx: Context) => {
+      const child = mock.fn()
+      const pluginEvents = mock.fn()
+      const off = root.on('internal/plugin', pluginEvents)
+      try {
+        expect(() => ctx.fiber.assertRunning()).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
+        expect(() => ctx.effect(() => () => {})).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
+        expect(() => ctx.on(event, () => {})).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
+        expect(() => ctx.use(child)).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
+        expect(root.registry.has(child)).to.equal(false)
+        expect(pluginEvents.mock.calls).to.have.length(0)
+      } finally {
+        off()
+      }
+    }
+
+    // PENDING
+    const pending = root.inject(['never-provided'], () => {})
+    expect(pending.state).to.equal(FiberState.PENDING)
+    expectNotRunning(pending.ctx)
+
+    // FAILED
+    const failed = root.use(() => { throw new Error('boom') })
+    await expect(failed).rejects.toThrow('boom')
+    expect(failed.state).to.equal(FiberState.FAILED)
+    expectNotRunning(failed.ctx)
+
+    // UNLOADING during reload (uid !== null)
+    const unloadGate = Promise.withResolvers<void>()
+    const reloading = root.use(() => () => unloadGate.promise)
+    await reloading
+    reloading.restart()
+    expect(reloading.uid).to.not.equal(null)
+    expect(reloading.state).to.equal(FiberState.UNLOADING)
+    expectNotRunning(reloading.ctx)
+    unloadGate.resolve()
+    await reloading
+    expect(reloading.state).to.equal(FiberState.ACTIVE)
+
+    // disposed while LOADING (uid === null, state === LOADING)
+    const loadGate = Promise.withResolvers<void>()
+    const loading = root.use(async () => { await loadGate.promise })
+    expect(loading.state).to.equal(FiberState.LOADING)
+    const disposing = loading.dispose()
+    expect(loading.uid).to.equal(null)
+    expect(loading.state).to.equal(FiberState.LOADING)
+    expectNotRunning(loading.ctx)
+    loadGate.resolve()
+    await disposing
+    expect(loading.state).to.equal(FiberState.DISPOSED)
+    expectNotRunning(loading.ctx)
+
+    await root.fiber.dispose()
   })
 
   it('update config while injected service reloads', async () => {

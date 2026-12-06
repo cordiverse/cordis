@@ -1,4 +1,4 @@
-import { Component, composeError, Context, Fiber, FiberError, FiberState, ValidationError } from 'cordis'
+import { Component, composeError, Context, Fiber, FiberError, ValidationError } from 'cordis'
 import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
 import { formatIssues, formatLocation, interpolate, relocate, swap } from './expression.ts'
 import { importModule, ModuleNotFoundError, unwrapExports } from './import.ts'
@@ -20,10 +20,6 @@ export function callHost<A extends any[]>(host: SpecHost, method: ((this: SpecHo
   } catch (error) {
     host.ctx.logger.error(error)
   }
-}
-
-function isLeaving(fiber: Fiber) {
-  return fiber.uid === null || fiber.state === FiberState.UNLOADING
 }
 
 const kDetached: unique symbol = Symbol('cordis.spec.detached')
@@ -135,7 +131,7 @@ export class SpecRuntime {
     this.config = { ...this.config, ...patch }
     const spec = this.spec
     const fiber = spec.ctx.fiber
-    if (isLeaving(fiber)) return
+    if (!fiber.isRunning) return
     spec.config = { ...spec.config, ...patch }
     const raw = fiber.config
     const next = isObject(raw) ? { ...raw, ...patch } : spec.config
@@ -199,7 +195,7 @@ export class SpecRuntime {
     const spec = this.spec
     const task = Promise.withResolvers<void>()
     this._importTask = task
-    const cancelled = () => this._importTask !== task || isLeaving(spec.ctx.fiber) || isLeaving(this.ctx.fiber)
+    const cancelled = () => this._importTask !== task || !spec.ctx.fiber.isRunning || !this.ctx.fiber.isRunning
     ;(async () => {
       try {
         const [exports] = await Promise.all([
@@ -238,7 +234,7 @@ export class SpecRuntime {
         }
       },
       commit(config) {
-        if (spec['_innerFiber'] !== this || this.uid === null || isLeaving(this.parent.fiber)) return
+        if (spec['_innerFiber'] !== this || this.uid === null || !this.parent.fiber.isRunning) return
         const schema = this.runtime?.Config
         const simplified = typeof schema?.['simplify'] === 'function' ? schema['simplify'](config) : config
         return self._commit({ config: simplified })
@@ -254,8 +250,8 @@ export class SpecRuntime {
         // case 1: the fiber is detached by `_stop()`, e.g. when the declaration is disabled
         if (this[kDetached]) return
 
-        // case 2: the parent fiber is disposed, or unloads on a dependency loss
-        if (isLeaving(this.parent.fiber)) return
+        // case 2: the parent fiber is no longer running (disposed, or unloading on a dependency loss)
+        if (!this.parent.fiber.isRunning) return
 
         // otherwise, the component disposes itself: disable the declaration
         self._disabled = true

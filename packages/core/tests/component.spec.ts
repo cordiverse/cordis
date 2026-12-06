@@ -50,14 +50,14 @@ describe('Component', () => {
     expect(() => root.use({ apply: {} } as any)).to.throw()
   })
 
-  it('inactive context', async () => {
+  it('not running context', async () => {
     const root = new Context()
     const callback = mock.fn()
     const fiber = root.use((ctx) => {
       return () => {
-        expect(() => ctx.use(callback)).to.throw('inactive context')
-        expect(() => ctx.effect(() => () => {})).to.throw('inactive context')
-        expect(() => ctx.on('custom-event', () => {})).to.throw('inactive context')
+        expect(() => ctx.use(callback)).to.throw('not running')
+        expect(() => ctx.effect(() => () => {})).to.throw('not running')
+        expect(() => ctx.on('custom-event', () => {})).to.throw('not running')
       }
     })
     await fiber.dispose()

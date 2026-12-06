@@ -1,4 +1,4 @@
-import { Context } from 'cordis'
+import { Context, FiberError } from 'cordis'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createServer, Server } from 'node:http'
 import { AddressInfo } from 'node:net'
@@ -117,6 +117,22 @@ describe('responseType: event-stream', () => {
     await reader.cancel()
     await closed
   })
+
+  it.each([undefined, 5000])('aborts response body reading via caller signal (timeout=%s)', async (timeout) => {
+    const controller = new AbortController()
+    const stream = await ctx.std.http.get(url, {
+      responseType: 'event-stream',
+      signal: controller.signal,
+      timeout,
+    })
+    const reader = stream.getReader()
+    expect((await reader.read()).value).to.deep.equal({ event: 'message', data: 'first', id: '' })
+    const reason = new Error('caller abort')
+    const next = reader.read()
+    controller.abort(reason)
+    await expect(next).rejects.toThrow('caller abort')
+    await closed
+  })
 })
 
 describe('method', () => {
@@ -156,5 +172,26 @@ describe('method', () => {
     expect(await ctx.std.http.get('data:text/plain,hello')).to.equal('hello')
     const response = await ctx.std.http('data:text/plain,hello', { method: 'get' })
     expect(response.status).to.equal(200)
+  })
+
+  it('rejects ws() on a non-running fiber before opening a connection', async () => {
+    let created = 0
+    ctx.on('http/websocket', () => {
+      created++
+      return { close() {}, addEventListener() {} } as any
+    })
+    let error: unknown
+    const fiber = ctx.inject(['std:http'], (ctx) => () => {
+      try {
+        ctx.std.http.ws(url)
+      } catch (reason) {
+        error = reason
+      }
+    })
+    await fiber
+    fiber.restart()
+    await fiber
+    expect(created).to.equal(0)
+    expect(error).to.be.instanceOf(FiberError).with.property('code', 'NOT_RUNNING')
   })
 })
