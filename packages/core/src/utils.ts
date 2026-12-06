@@ -164,6 +164,7 @@ export const symbols = {
 
   // context symbols
   root: Symbol.for('cordis.root') as typeof Context.root,
+  /** @deprecated No longer used. */
   effect: Symbol.for('cordis.effect') as typeof Context.effect,
   filter: Symbol.for('cordis.filter') as typeof Context.filter,
   isolate: Symbol.for('cordis.isolate') as typeof Context.isolate,

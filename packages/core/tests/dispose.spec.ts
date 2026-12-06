@@ -1,5 +1,5 @@
 import * as core from '../src/index.ts'
-import { Context } from '../src/index.ts'
+import { Context, Service } from '../src/index.ts'
 import { expect, describe, it, vi } from 'vitest'
 import { mock } from 'node:test'
 import { sleep, withTimers } from './utils.ts'
@@ -532,4 +532,178 @@ describe('Effects', () => {
     expect(caught).to.be.instanceOf(TypeError)
     expect(seq).to.deep.equal([0, 1])
   })
+
+  it('component iterator disposes yielded effects in LIFO order and non-yielded effects concurrently', withTimers(async (root) => {
+    const seq: string[] = []
+    const fiber = root.use(function* (ctx) {
+      ctx.effect(() => async () => {
+        seq.push('p1-start')
+        await sleep(100)
+        seq.push('p1-end')
+      }, 'p1')
+      const y1 = ctx.effect(() => async () => {
+        seq.push('y1-start')
+        await sleep(100)
+        seq.push('y1-end')
+      }, 'y1')
+      yield y1
+      yield async () => {
+        seq.push('y2-start')
+        await sleep(100)
+        seq.push('y2-end')
+      }
+      ctx.on('custom-event', () => {})
+    })
+    await fiber
+    expect(fiber.getEffects()).to.deep.equal([
+      { label: 'p1', children: [] },
+      { label: 'apply', children: [{ label: 'y1', children: [] }] },
+      { label: 'ctx.on("custom-event")', children: [] },
+    ])
+
+    const unloading = fiber.dispose()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(seq).to.have.members(['p1-start', 'y2-start'])
+    await vi.advanceTimersByTimeAsync(50)
+    expect(seq).to.include('p1-end')
+    expect(seq).to.include('y2-end')
+    expect(seq).to.include('y1-start')
+    expect(seq).not.to.include('y1-end')
+    expect(seq.indexOf('y2-end')).to.be.lessThan(seq.indexOf('y1-start'))
+    await vi.advanceTimersByTimeAsync(100)
+    await unloading
+    expect(seq).to.include('y1-end')
+    expect(fiber.getEffects()).to.deep.equal([])
+  }))
+
+  it('async component iterator rolls back yielded effects in LIFO order on failure', withTimers(async (root) => {
+    ;(root.logger as any).error = () => {}
+    const seq: string[] = []
+    const fiber = root.use(async function* () {
+      yield async () => {
+        seq.push('1-start')
+        await sleep(100)
+        seq.push('1-end')
+      }
+      await sleep(50)
+      yield async () => {
+        seq.push('2-start')
+        await sleep(100)
+        seq.push('2-end')
+      }
+      throw new Error('fail')
+    })
+    const settled = Promise.resolve(fiber).catch(() => {})
+    await vi.advanceTimersByTimeAsync(250)
+    await settled
+    expect(seq).to.deep.equal(['2-start', '2-end', '1-start', '1-end'])
+    expect(fiber.getEffects()).to.deep.equal([])
+  }))
+
+  it('component returning a same-fiber effect transfers ownership without duplicating it', async () => {
+    const root = new Context()
+    const disposer = mock.fn()
+    const fiber = root.use((ctx) => ctx.effect(() => disposer, 'inner'))
+    await fiber
+    expect(fiber.getEffects()).to.deep.equal([
+      { label: 'apply', children: [{ label: 'inner', children: [] }] },
+    ])
+    await fiber.dispose()
+    expect(disposer.mock.calls).to.have.length(1)
+    expect(fiber.getEffects()).to.deep.equal([])
+  })
+
+  it('component iterator waits for an in-progress teardown of a cross-fiber effect', withTimers(async (root) => {
+    const seq: string[] = []
+    const other = root.use(() => {})
+    await other
+    const foreign = other.ctx.effect(() => async () => {
+      seq.push('f-start')
+      await sleep(100)
+      seq.push('f-end')
+    }, 'foreign')
+    const fiber = root.use(function* () {
+      yield () => { seq.push('after-foreign') }
+      yield foreign
+    })
+    await fiber
+    expect(other.getEffects()).to.deep.equal([{ label: 'foreign', children: [] }])
+
+    const otherDisposing = other.dispose()
+    const fiberDisposing = fiber.dispose()
+    await vi.advanceTimersByTimeAsync(100)
+    await Promise.all([otherDisposing, fiberDisposing])
+    expect(seq).to.deep.equal(['f-start', 'f-end', 'after-foreign'])
+  }))
+
+  it('async component iterator transfers awaited same-fiber effects and keeps LIFO order', withTimers(async (root) => {
+    const seq: string[] = []
+    const fiber = root.use(async function* (ctx) {
+      yield ctx.effect(() => () => { seq.push('A') }, 'A')
+      yield async () => {
+        seq.push('B:start')
+        await sleep(50)
+        seq.push('B:end')
+      }
+    })
+    await fiber
+    expect(fiber.getEffects()).to.deep.equal([
+      { label: 'apply', children: [{ label: 'A', children: [] }] },
+    ])
+    const unloading = fiber.dispose()
+    await vi.advanceTimersByTimeAsync(50)
+    await unloading
+    expect(seq).to.deep.equal(['B:start', 'B:end', 'A'])
+    expect(fiber.getEffects()).to.deep.equal([])
+  }))
+
+  it('removes a manually disposed child effect from parent getEffects and leaks awaited disposers', async () => {
+    const root = new Context()
+    let child!: () => void
+    const fiber = root.use(function* (ctx) {
+      child = ctx.effect(() => () => {}, 'child')
+      yield child
+    })
+    await fiber
+    expect(fiber.getEffects()).to.deep.equal([
+      { label: 'apply', children: [{ label: 'child', children: [] }] },
+    ])
+    child()
+    expect(fiber.getEffects()).to.deep.equal([
+      { label: 'apply', children: [] },
+    ])
+
+    const leaked = mock.fn()
+    const awaited = await fiber.ctx.effect(async () => leaked, 'leaked')
+    fiber.leak(awaited)
+    expect(fiber.getEffects()).to.deep.equal([
+      { label: 'apply', children: [] },
+    ])
+    await fiber.dispose()
+    expect(leaked.mock.calls).to.have.length(0)
+  })
+
+  it('Service.init iterator disposes yielded effects in LIFO order', withTimers(async (root) => {
+    const seq: string[] = []
+    class Foo {
+      * [Service.init]() {
+        yield async () => {
+          seq.push('1-start')
+          await sleep(50)
+          seq.push('1-end')
+        }
+        yield async () => {
+          seq.push('2-start')
+          await sleep(50)
+          seq.push('2-end')
+        }
+      }
+    }
+    const fiber = root.use(Foo)
+    await fiber
+    const unloading = fiber.dispose()
+    await vi.advanceTimersByTimeAsync(100)
+    await unloading
+    expect(seq).to.deep.equal(['2-start', '2-end', '1-start', '1-end'])
+  }))
 })

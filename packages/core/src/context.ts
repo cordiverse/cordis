@@ -37,10 +37,7 @@ export interface Context {
 export class Context {
   /** Symbol key for the root context (`ctx[Context.root]`). */
   static readonly root: unique symbol = symbols.root
-  /**
-   * Symbol key under which an effect disposer exposes its `EffectMeta` tree.
-   * @experimental
-   */
+  /** @deprecated No longer used. */
   static readonly effect: unique symbol = symbols.effect
   /**
    * Symbol key for a context's listener filter predicate consulted during event dispatch.

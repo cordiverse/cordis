@@ -1,4 +1,4 @@
-import { Awaitable, defineProperty, Dict, isNullable } from 'cosmokit'
+import { Awaitable, Dict, isNullable } from 'cosmokit'
 import { Context } from './context.ts'
 import { Component } from './registry.ts'
 import { buildStack, composeError, DisposableList, formatError, getTraceable, isConstructor, isObject, SuppressedError, symbols } from './utils.ts'
@@ -30,17 +30,23 @@ export type AsyncEffect<T = any> =
   | AsyncIterable<Disposable<T>, void, void>
 
 /** @experimental */
-export interface EffectMeta {
+export interface EffectMetadata {
   /** Human-readable label identifying the effect (such as `ctx.on("event")`). */
   label: string
   /** Metadata of nested effects collected while this effect executed. */
-  children: EffectMeta[]
+  children: EffectMetadata[]
+}
+
+interface EffectNode {
+  label: string
+  children: DisposableList<Disposable>
+  remove: () => void
+  settled?: boolean
 }
 
 interface EffectRunner<T> {
   epoch: T
   execute: () => any
-  collect: (dispose: Disposable) => void
   getStack: () => string[]
 }
 
@@ -117,7 +123,7 @@ export namespace Fiber {
   }
 }
 
-function drain(disposables: Disposable[]): void | Promise<void> {
+function drain(disposables: DisposableList<Disposable>): void | Promise<void> {
   let hasError = false
   let error: unknown
   const record = (reason: unknown) => {
@@ -129,7 +135,7 @@ function drain(disposables: Disposable[]): void | Promise<void> {
     }
   }
 
-  const items = disposables.splice(0).reverse()
+  const items = disposables.drain().reverse()
   const drainAsync = async (first: PromiseLike<unknown>, start: number) => {
     try {
       await first
@@ -183,6 +189,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
 
   private readonly _hooks: Dict<DisposableList<Function>> = Object.create(null)
   private readonly _disposables = new DisposableList<Disposable>()
+  private readonly _effects = new WeakMap<Disposable, EffectNode>()
 
   private _failure: { error: unknown } | undefined
   private _instance: T | undefined
@@ -210,9 +217,6 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     public readonly options: Fiber.Options = {},
   ) {
     const getStack = options.getStack ?? (() => [])
-    const collect = (dispose: Disposable) => {
-      this._disposables.push(dispose)
-    }
 
     if (runtime) {
       this.uid = parent.registry['counter']
@@ -237,7 +241,6 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
             return callback(this.ctx, config)
           }
         },
-        collect,
       }
 
       this.ctx.emit('internal/plugin', this)
@@ -289,7 +292,6 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
         epoch: '0',
         getStack,
         execute: () => {},
-        collect,
       }
       this.dispose = async () => {
         this.restart()
@@ -312,11 +314,11 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   /**
-   * Stop disposing `dispose` with this fiber, so that the caller becomes
-   * responsible for calling it.
+   * Detach an effect disposer created by `effect()` from this fiber so that
+   * the caller becomes responsible for calling it.
    */
   leak(dispose: Disposable) {
-    this.ctx.fiber._disposables.delete(dispose)
+    this._effects.get(dispose)?.remove()
   }
 
   /** Display name inherited from the nearest named ancestor fiber, or `'root'`. */
@@ -388,19 +390,19 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     }
   }
 
-  private _execute<T>(runner: EffectRunner<T>) {
+  private _execute<T>(runner: EffectRunner<T>, collect: (dispose: Disposable) => void) {
     const oldEpoch = runner.epoch
     return composeError((info) => {
       const safeCollect = (dispose: void | Disposable) => {
         if (typeof dispose === 'function') {
-          runner.collect(dispose)
+          collect(dispose)
         } else if (!isNullable(dispose)) {
           throw new TypeError('Invalid effect')
         }
       }
       const effect: Effect = runner.execute.call(this)
       if (typeof effect === 'function') {
-        return runner.collect(effect)
+        return collect(effect)
       } else if (isNullable(effect)) {
         // return
       } else if (!isObject(effect)) {
@@ -440,6 +442,17 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     }, runner.getStack)
   }
 
+  private _collect(disposables: DisposableList<Disposable>, dispose: Disposable) {
+    const node = this._effects.get(dispose)
+    if (node) {
+      if (node.settled) return
+      node.remove()
+      node.remove = disposables.push(dispose)
+    } else {
+      disposables.push(dispose)
+    }
+  }
+
   /**
    * Register a revertible effect on this fiber. Throws a `FiberError` if the fiber is disposed.
    *
@@ -467,26 +480,17 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   effect(execute: () => Effect, label = 'anonymous'): any {
     this.assertActive()
 
-    const disposables: Disposable[] = []
+    const disposables = new DisposableList<Disposable>()
     const dispose = () => drain(disposables)
-
-    const meta: EffectMeta = { label, children: [] }
     const runner: EffectRunner<boolean> = {
       execute,
       epoch: true,
-      collect: (dispose) => {
-        disposables.push(dispose)
-        this._disposables.delete(dispose)
-        if (dispose[symbols.effect]) {
-          meta.children.push(dispose[symbols.effect])
-        }
-      },
       getStack: buildStack(),
     }
 
     let task: void | Promise<void>
     try {
-      task = this._execute(runner)
+      task = this._execute(runner, (dispose) => this._collect(disposables, dispose))
     } catch (reason) {
       if (disposables.length) {
         const rollback = Promise.withResolvers<void>()
@@ -508,18 +512,21 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
 
     // The teardown starts on the first call. Every later call returns the
     // same teardown, so that each caller can wait for it to settle. The effect
-    // stays in the fiber's disposables until the teardown settles, so that an
-    // unloading fiber also waits for a teardown started before the unload.
-    let remove = () => {}
+    // stays in its owner's disposables until the teardown settles, so that an
+    // unloading fiber or outer effect also waits for a teardown started earlier.
     let teardown: void | Promise<void>
+    const finalize = () => {
+      node.settled = true
+      node.remove()
+    }
 
     const run = () => {
       try {
         const result = dispose()
-        if (result) return Promise.resolve(result).finally(remove)
-        remove()
+        if (result) return Promise.resolve(result).finally(finalize)
+        finalize()
       } catch (reason) {
-        remove()
+        finalize()
         throw reason
       }
     }
@@ -536,24 +543,41 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       if (runner.epoch) return settle()
     }).catch((error) => this.ctx.logger.error(error))
 
-    const wrapper = defineProperty(() => settle(), symbols.effect, meta) as AsyncDisposable
+    const wrapper = (() => settle()) as AsyncDisposable
     wrapper.then = (onFulfilled, onRejected) => {
       return Promise.resolve(task)
         .then(() => settle)
         .then(onFulfilled, onRejected)
     }
-    remove = this._disposables.push(wrapper)
+
+    const node: EffectNode = {
+      label,
+      children: disposables,
+      remove: this._disposables.push(wrapper),
+    }
+    this._effects.set(wrapper, node)
+    this._effects.set(settle, node)
     return wrapper
   }
 
   /**
-   * Return the diagnostic `EffectMeta` trees of all effects currently registered on this fiber.
+   * Return the diagnostic `EffectMetadata` trees of all effects currently registered on this fiber.
    * @experimental
    */
   getEffects() {
-    return [...this._disposables]
-      .map<EffectMeta>(dispose => dispose[symbols.effect])
-      .filter(Boolean)
+    const collect = (disposables: DisposableList<Disposable>): EffectMetadata[] => {
+      const result: EffectMetadata[] = []
+      for (const dispose of disposables) {
+        const node = this._effects.get(dispose)
+        if (!node) continue
+        result.push({
+          label: node.label,
+          children: collect(node.children),
+        })
+      }
+      return result
+    }
+    return collect(this._disposables)
   }
 
   /** Whether a fiber in the given state provides its services. */
@@ -661,7 +685,20 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     try {
       await Promise.resolve()
       if (this._runner.epoch === oldEpoch) {
-        await this._execute(this._runner)
+        let children: DisposableList<Disposable> | undefined
+        await this._execute(this._runner, (dispose) => {
+          if (!children) {
+            children = new DisposableList()
+            const wrapper: Disposable = () => drain(children!)
+            const node: EffectNode = {
+              label: 'apply',
+              children,
+              remove: this._disposables.push(wrapper),
+            }
+            this._effects.set(wrapper, node)
+          }
+          this._collect(children, dispose)
+        })
       }
     } catch (reason) {
       this.ctx.logger.error(formatError(reason, this._runner.getStack))
