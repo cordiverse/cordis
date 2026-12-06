@@ -196,7 +196,7 @@ export class Spec {
   /** Update the declaration through the spec fiber. */
   update(options: SpecConfig, noCommit = false): Promise<void> {
     if (this.ctx[Spec.key] !== this) {
-      return Promise.reject(new FiberError('INACTIVE_EFFECT'))
+      return Promise.reject(new FiberError('DISPOSED'))
     }
     return this.ctx.fiber.update(options, noCommit)
   }

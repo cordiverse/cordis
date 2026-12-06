@@ -318,7 +318,7 @@ export class RegistryService {
     // check if it's a valid component
     const forwarded = this._forward(component)
     if (!forwarded) throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof component)
-    this.ctx.fiber.assertActive()
+    this.ctx.fiber.assertRunning()
 
     const [callback, target] = forwarded
     const runtime = this._internal.get(callback) ?? this._create(callback, target)

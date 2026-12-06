@@ -1,7 +1,7 @@
 import { defineProperty, Dict, isNullable } from 'cosmokit'
 import { Context } from './context.ts'
 import { getTraceable, symbols, withProps } from './utils.ts'
-import { type Disposable, Fiber } from './fiber.ts'
+import type { Disposable, Fiber } from './fiber.ts'
 
 declare module './context.ts' {
   interface Context extends Pick<ReflectService, 'get' | 'set' | 'provide'> {}
@@ -215,7 +215,7 @@ export class ReflectService {
 
   /**
    * Read a service value directly from the store without requiring `inject`.
-   * @param strict - when `true` (default), returns `undefined` unless the providing fiber is currently available (`ACTIVE` or `UPDATING`).
+   * @param strict - when `true` (default), returns `undefined` unless the providing fiber is ready (`fiber.isReady`).
    */
   get<K extends string & keyof Context>(name: K, strict?: boolean): undefined | Context[K]
   get(name: string, strict?: boolean): any
@@ -228,7 +228,7 @@ export class ReflectService {
     const key = this.ctx[symbols.isolate][name]
     const impl = key && this.store[key]
     if (!impl) return
-    if (strict && !Fiber['_isAvailable'](impl.ctx.fiber.state)) return
+    if (strict && !impl.ctx.fiber.isReady) return
     return impl
   }
 
@@ -280,7 +280,7 @@ export class ReflectService {
       }
       this.store[key] = impl
       this.ctx.fiber['provisions'].add(impl)
-      if (Fiber['_isAvailable'](this.ctx.fiber.state)) {
+      if (this.ctx.fiber.isReady) {
         this.notify([name])
       }
       return async () => {
