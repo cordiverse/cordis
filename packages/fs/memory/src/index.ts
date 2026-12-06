@@ -154,6 +154,7 @@ async function collect(body: ReadableStream<Uint8Array>) {
  * A subclass can override the operations, e.g. to inject failures in tests.
  */
 class MemoryFs implements FsProvider {
+  /** Services required by `MemoryFs`. */
   static inject = ['std:fs']
 
   readonly capabilities: FsProvider.Capabilities = {

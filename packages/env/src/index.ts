@@ -23,8 +23,12 @@ const Config: z<Env.Config> = z.object({
 })
 
 /**
- * Load `.env` files, merge them with `process.env`, and provide the frozen map
- * on `ctx.std.env`.
+ * Component that loads `.env` files, merges them with `process.env`, and provides
+ * the frozen map on `ctx.std.env`.
+ *
+ * - Files are merged from lowest to highest priority: `.env`, `.env.local`, `.env.{mode}`, `.env.{mode}.local` (missing files are skipped).
+ * - Variables already present in `process.env` take precedence over file values.
+ * - When `config.populate` is enabled, loaded variables are written to `process.env` and restored on unload if unchanged.
  */
 const Env = defineComponent({
   name: 'env',

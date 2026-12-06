@@ -9,13 +9,24 @@ import daemon, { DaemonConfig } from './daemon.ts'
 export type { DaemonConfig }
 
 export interface Config {
+  /** Base URL used to initialize the filesystem service. */
   baseUrl?: string
+  /** Extra Node.js arguments passed when spawning a daemon worker. */
   execArgv?: string[]
+  /** Entry configuration path passed to `@cordisjs/include`. */
   path: string
+  /** Daemon supervision options. */
   daemon: DaemonConfig
+  /** Spec components loaded before the entry configuration. */
   prelude?: SpecConfig[]
 }
 
+/**
+ * Boot a Cordis application context inside the worker process, installing stdio
+ * error guards, optional daemon supervision, filesystem services, prelude specs
+ * and the entry configuration.
+ * @experimental
+ */
 export async function start(config: Config) {
   const ctx = new Context()
 

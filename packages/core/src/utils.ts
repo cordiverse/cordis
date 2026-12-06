@@ -10,15 +10,16 @@ function formatPath(path: StandardSchemaV1.Issue['path']) {
   return ValidationError.normalizePath(path).map(String).join('.')
 }
 
-/** Error thrown when component configuration fails Standard Schema validation. */
+/** Error thrown when a value fails Standard Schema validation. */
 export class ValidationError extends TypeError {
   name = 'ValidationError'
 
   constructor(
-    /** Standard Schema validation issues reported for the configuration. */
+    /** Standard Schema validation issues reported for the value. */
     public issues: readonly StandardSchemaV1.Issue[],
+    message = 'invalid config',
   ) {
-    super(`invalid config:\n` + issues.map(issue => {
+    super(`${message}:\n` + issues.map(issue => {
       if (issue.path?.length) {
         return `  - ${issue.message} (at ${formatPath(issue.path)})`
       } else {

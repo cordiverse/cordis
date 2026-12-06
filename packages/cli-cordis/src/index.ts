@@ -13,7 +13,7 @@ interface Event {
   body?: string
 }
 
-/** Register the root `--version` option and `run` command on `ctx.std.cli`. */
+/** Component that registers the root `--version` option and `run` command on `ctx.std.cli`. */
 const CliCordis = defineComponent({
   name: 'cli-cordis',
   inject: ['std:cli', 'std:fs'],

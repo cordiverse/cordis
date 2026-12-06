@@ -60,7 +60,9 @@ export class Watcher {
   /** `connect` starts serving the watch, and returns a function that disposes it. */
   constructor(
     private ctx: Context,
+    /** Resolved URL of the watched location. */
     public url: URL,
+    /** Options controlling this watch. */
     public options: WatchOptions,
     connect: (watcher: Watcher) => () => Promise<void>,
   ) {

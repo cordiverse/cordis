@@ -14,6 +14,7 @@ export namespace Input {
   const LEFT_QUOTES = `"'“‘`
   const RIGHT_QUOTES = `"'”’`
 
+  /** Token stream that parses whitespace-delimited and quoted arguments from a string. */
   export class String implements Input {
     private buffer: Token[] = []
     private input: string
@@ -58,6 +59,7 @@ export namespace Input {
     }
   }
 
+  /** Token stream backed by a pre-split argument array (defaulting to `process.argv.slice(2)`). */
   export class Argv implements Input {
     private buffer: Token[] = []
 

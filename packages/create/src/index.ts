@@ -187,10 +187,21 @@ function isTimeoutError(error: unknown) {
     || cause === 'HeadersTimeoutError' || cause === 'BodyTimeoutError'
 }
 
+export interface ScaffoldOptions {
+  /** Framework display name used in prompts and banner output. */
+  name?: string
+  /** Scaffolder version printed in the banner. */
+  version?: string
+  /** Default npm template package name when `--template` is not passed. */
+  template?: string
+  /** Network request timeout in milliseconds. */
+  timeout?: number
+}
+
 class Scaffold {
   registry?: string
 
-  constructor(public options: Record<string, any> = {}) {}
+  constructor(public options: ScaffoldOptions = {}) {}
 
   async getName() {
     if (argv._[0]) return '' + argv._[0]
@@ -389,6 +400,7 @@ class Scaffold {
   }
 }
 
-export default function scaffold(options: Record<string, any> = {}) {
+/** Interactively scaffold a new Cordis application from a template package. */
+export default function scaffold(options: ScaffoldOptions = {}) {
   return new Scaffold(options).start()
 }

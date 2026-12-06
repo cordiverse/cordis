@@ -17,11 +17,12 @@ export type * from './entry.ts'
 export * from './error.ts'
 export * from './ref.ts'
 export * from './filter.ts'
-export type * from './path.ts'
+export type { Path } from './path.ts'
 export * from './watcher.ts'
 
 declare module 'cordis' {
   interface Context {
+    /** File system service routing operations by location prefix. */
     'std:fs': Fs
   }
 }
@@ -243,7 +244,8 @@ export class Fs extends Service<Fs.Intercept> {
   private _mounts = new Map<string, Mount>()
   /** the connection that serves each watch, if any */
   private _watchers = new Map<Watcher, Connection | undefined>()
-  public config: Fs.Config
+  /** Resolved configuration options for the file system service. */
+  protected config: Fs.Config
 
   constructor(ctx: Context, config: Fs.Config = {}) {
     super(ctx, 'std:fs')
@@ -992,9 +994,14 @@ export interface BaseFs extends FsProvider {}
 
 /** A provider that mounts itself at `config.mount`. */
 export abstract class BaseFs {
+  /** Services required by `BaseFs` providers. */
   static inject = ['std:fs']
 
-  constructor(public ctx: Context, config: BaseFs.Config) {
+  constructor(
+    /** Context in which this provider is registered. */
+    protected ctx: Context,
+    config: BaseFs.Config,
+  ) {
     ctx.std.fs.mount(config.mount, this)
   }
 }

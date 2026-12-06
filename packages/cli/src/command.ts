@@ -92,10 +92,13 @@ export type ParseArgument<S extends string, A extends any[] = []> =
     : ParseArgument<S, A>
   : A
 
+/** Error thrown when command resolution or argument/option parsing fails. */
 export class CliSyntaxError extends Error {
+  /** Name of the command being parsed or resolved when the error occurred. */
   command = ''
 }
 
+/** Registered command supporting typed arguments, options, aliases and an action handler. */
 export class Command<A extends any[] = any[], O extends {} = {}> {
   private _arguments: Param[] = []
   private _optionList = new DisposableList<Option>()
@@ -103,11 +106,19 @@ export class Command<A extends any[] = any[], O extends {} = {}> {
   private _aliases: Dict<CommandAlias> = Object.create(null)
   private _action?: CommandAction
 
-  parent?: Command
+  /** Human-readable summary displayed in help output. */
   description: string
+  /** Remove this command and its aliases from the CLI service. */
   dispose: () => void
 
-  constructor(public ctx: Context, name: string, source: string, desc: string, public config: CommandConfig) {
+  constructor(
+    private ctx: Context,
+    name: string,
+    source: string,
+    desc: string,
+    /** Configuration options for this command. */
+    public config: CommandConfig,
+  ) {
     defineProperty(this, Service.tracker, {
       property: 'ctx',
     })
@@ -129,6 +140,7 @@ export class Command<A extends any[] = any[], O extends {} = {}> {
     yield this.ctx.std.cli['_commands'].push(this)
   }
 
+  /** Register an alias for this command with optional preset arguments and options. */
   alias(name: string, alias: CommandAlias) {
     const self = this
     return this.ctx.effect(function* () {
@@ -140,6 +152,10 @@ export class Command<A extends any[] = any[], O extends {} = {}> {
     })
   }
 
+  /**
+   * Declare an option on this command (e.g. `'-f, --force'` or `'--port <port:posint>'`).
+   * Throws a `TypeError` if the option syntax is invalid or duplicates an existing option name.
+   */
   option<S extends string, const T extends TypeInit = undefined>(
     def: S,
     config?: OptionConfig<T>,
@@ -164,7 +180,7 @@ export class Command<A extends any[] = any[], O extends {} = {}> {
       def = def.slice(cap.index + cap[0].length)
       names.push(camelize(cap[2]))
     }
-    const params = this.ctx.std.cli.parseParams(def, 'option')
+    const params = this.ctx.std.cli['parseParams'](def, 'option')
     if (params.length > 1) {
       throw new TypeError('option accepts at most one argument')
     }
@@ -173,7 +189,7 @@ export class Command<A extends any[] = any[], O extends {} = {}> {
       if (!param) {
         throw new TypeError('option with type requires argument')
       }
-      Object.assign(param, this.ctx.std.cli.parseType(type))
+      Object.assign(param, this.ctx.std.cli['parseType'](type))
     }
     const option: Option = {
       ...rest,
@@ -201,6 +217,10 @@ export class Command<A extends any[] = any[], O extends {} = {}> {
     return this
   }
 
+  /**
+   * Parse positional arguments and options from `input` against this command's declarations.
+   * Throws a `CliSyntaxError` on unknown options or missing/excess arguments.
+   */
   parse(input: Input, args: any[] = [], options: Dict = {}): Argv {
     let variadic: Param | undefined
     let option: Option | undefined
@@ -332,10 +352,12 @@ export class Command<A extends any[] = any[], O extends {} = {}> {
     return { args, options, command: this }
   }
 
+  /** Set the handler invoked when this command executes. */
   action(action: CommandAction<A, O>) {
     this._action = action as any
   }
 
+  /** Invoke this command's action handler with parsed `argv`. */
   async execute(argv: Argv<A, O>) {
     return this._action?.(argv, ...argv.args)
   }

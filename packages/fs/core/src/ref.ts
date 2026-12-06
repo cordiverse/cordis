@@ -65,7 +65,12 @@ export interface EntryJSON {
 
 /** A reference to an entry. Creating it performs no I/O. */
 export class EntryRef {
-  constructor(protected fs: Fs, public readonly url: URL) {}
+  constructor(
+    /** Owning file system service. */
+    protected readonly fs: Fs,
+    /** Resolved URL of the referenced entry. */
+    public readonly url: URL,
+  ) {}
 
   /** the last name of the location, decoded */
   get name(): string {
