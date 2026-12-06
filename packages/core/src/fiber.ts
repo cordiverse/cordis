@@ -32,13 +32,13 @@ export type AsyncEffect<T = any> =
 /** @experimental */
 export interface EffectMetadata {
   /** Human-readable label identifying the effect (such as `ctx.on("event")`). */
-  label: string
+  label?: string
   /** Metadata of nested effects collected while this effect executed. */
   children: EffectMetadata[]
 }
 
 interface EffectNode {
-  label: string
+  label?: string
   children: DisposableList<Disposable>
   remove: () => void
   settled?: boolean
@@ -442,6 +442,12 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     }, runner.getStack)
   }
 
+  private _registerEffect(dispose: Disposable, children: DisposableList<Disposable>, label?: string): EffectNode {
+    const node = { label, children, remove: this._disposables.push(dispose) }
+    this._effects.set(dispose, node)
+    return node
+  }
+
   private _collect(disposables: DisposableList<Disposable>, dispose: Disposable) {
     const node = this._effects.get(dispose)
     if (node) {
@@ -477,7 +483,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   effect(execute: () => SyncEffect, label?: string): Disposable<Awaitable<void>>
   effect(execute: () => AsyncEffect, label?: string): AsyncDisposable<Promise<void>>
   effect(execute: () => Effect, label?: string): AsyncDisposable<Awaitable<void>>
-  effect(execute: () => Effect, label = 'anonymous'): any {
+  effect(execute: () => Effect, label?: string): any {
     this.assertActive()
 
     const disposables = new DisposableList<Disposable>()
@@ -550,12 +556,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
         .then(onFulfilled, onRejected)
     }
 
-    const node: EffectNode = {
-      label,
-      children: disposables,
-      remove: this._disposables.push(wrapper),
-    }
-    this._effects.set(wrapper, node)
+    const node = this._registerEffect(wrapper, disposables, label)
     this._effects.set(settle, node)
     return wrapper
   }
@@ -685,19 +686,13 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     try {
       await Promise.resolve()
       if (this._runner.epoch === oldEpoch) {
-        let children: DisposableList<Disposable> | undefined
+        let node: EffectNode | undefined
         await this._execute(this._runner, (dispose) => {
-          if (!children) {
-            children = new DisposableList()
-            const wrapper: Disposable = () => drain(children!)
-            const node: EffectNode = {
-              label: 'apply',
-              children,
-              remove: this._disposables.push(wrapper),
-            }
-            this._effects.set(wrapper, node)
+          if (!node) {
+            const children = new DisposableList<Disposable>()
+            node = this._registerEffect(() => drain(children), children, 'apply')
           }
-          this._collect(children, dispose)
+          this._collect(node.children, dispose)
         })
       }
     } catch (reason) {

@@ -29,7 +29,7 @@ describe('Effects', () => {
     const dispose1 = mock.fn()
     const dispose2 = root.effect(() => dispose1)
     expect(root.fiber.getEffects()).to.deep.equal([
-      { label: 'anonymous', children: [] },
+      { label: undefined, children: [] },
     ])
     expect(dispose1.mock.calls).to.have.length(0)
     dispose2()
@@ -56,12 +56,11 @@ describe('Effects', () => {
     root.on('custom-event', () => {})
     expect(root.fiber.getEffects()).to.deep.equal([
       {
-        label: 'anonymous',
+        label: undefined,
         children: [
-          // only root level anonymous effects are included
           { label: 'ctx.on("custom-event")', children: [] },
           {
-            label: 'anonymous',
+            label: undefined,
             children: [
               { label: 'ctx.on("custom-event")', children: [] },
             ],
