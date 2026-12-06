@@ -306,12 +306,12 @@ export class EventsService {
 export interface Events {
   [key: symbol]: (...args: any[]) => any
   /**
-   * A component fiber was created, or its `uid` was cleared to `null` on disposal.
+   * A component fiber was registered in the registry, or removed with its `uid` cleared to `null` on disposal.
    * Listeners must not change the fiber's state.
    * @experimental
    * @mode emit
    */
-  'internal/plugin'(fiber: Fiber): void
+  'internal/fiber'(fiber: Fiber): void
   /**
    * A fiber was reassigned to a replacement component by `registry.replace()`,
    * before its dependencies are re-checked and the fiber restarts.
