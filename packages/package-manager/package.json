@@ -1,7 +1,7 @@
 {
   "name": "@cordisjs/package-manager",
   "description": "Package manager service for Cordis",
-  "version": "1.0.0-rc.0",
+  "version": "1.0.0-rc.1",
   "sideEffects": false,
   "type": "module",
   "main": "lib/index.js",
@@ -37,12 +37,12 @@
     }
   },
   "peerDependencies": {
-    "@cordisjs/fs": "^2.0.0-rc.1",
-    "cordis": "^4.0.0-rc.14"
+    "@cordisjs/fs": "^2.0.0-rc.2",
+    "cordis": "^4.0.0-rc.15"
   },
   "devDependencies": {
-    "@cordisjs/fs": "^2.0.0-rc.1",
-    "cordis": "^4.0.0-rc.14"
+    "@cordisjs/fs": "^2.0.0-rc.2",
+    "cordis": "^4.0.0-rc.15"
   },
   "dependencies": {
     "cosmokit": "^1.8.1",

@@ -1,7 +1,7 @@
 {
   "name": "@cordisjs/hmr",
   "description": "Hot module replacement for Cordis",
-  "version": "2.0.0-rc.1",
+  "version": "2.0.0-rc.2",
   "sideEffects": false,
   "type": "module",
   "main": "lib/index.js",
@@ -43,8 +43,8 @@
     }
   },
   "peerDependencies": {
-    "@cordisjs/fs": "^2.0.0-rc.1",
-    "cordis": "^4.0.0-rc.14",
+    "@cordisjs/fs": "^2.0.0-rc.2",
+    "cordis": "^4.0.0-rc.15",
     "node-addon-require-builtin": "^0.1.0"
   },
   "peerDependenciesMeta": {
@@ -53,14 +53,14 @@
     }
   },
   "devDependencies": {
-    "@cordisjs/fs": "^2.0.0-rc.1",
+    "@cordisjs/fs": "^2.0.0-rc.2",
     "@cordisjs/fs-node": "^1.0.0-rc.0",
-    "@cordisjs/group": "^1.0.1",
-    "@cordisjs/include": "^2.0.0-rc.1",
-    "@cordisjs/logger-console": "^1.0.2",
-    "@cordisjs/spec": "^1.0.0-alpha.0",
+    "@cordisjs/group": "^2.0.0-rc.0",
+    "@cordisjs/include": "^2.0.0-rc.2",
+    "@cordisjs/logger-console": "^2.0.0-rc.0",
+    "@cordisjs/spec": "^1.0.0-rc.0",
     "@types/babel__code-frame": "^7.27.0",
-    "cordis": "^4.0.0-rc.14",
+    "cordis": "^4.0.0-rc.15",
     "esbuild": "^0.27.3"
   },
   "dependencies": {

@@ -1,7 +1,7 @@
 {
   "name": "@cordisjs/http-socks",
   "description": "SOCKS proxy agent support for @cordisjs/http",
-  "version": "2.0.0-rc.0",
+  "version": "2.0.0-rc.1",
   "sideEffects": false,
   "type": "module",
   "main": "lib/index.js",
@@ -42,13 +42,13 @@
     }
   },
   "devDependencies": {
-    "@cordisjs/http": "^2.0.0-rc.0",
-    "cordis": "^4.0.0-rc.14",
+    "@cordisjs/http": "^2.0.0-rc.1",
+    "cordis": "^4.0.0-rc.15",
     "undici": "^8.1.0"
   },
   "peerDependencies": {
-    "@cordisjs/http": "^2.0.0-rc.0",
-    "cordis": "^4.0.0-rc.14"
+    "@cordisjs/http": "^2.0.0-rc.1",
+    "cordis": "^4.0.0-rc.15"
   },
   "dependencies": {
     "socks": "^2.8.7"
