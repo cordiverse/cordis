@@ -1,6 +1,6 @@
 {
   "name": "@cordisjs/group",
-  "version": "1.0.1",
+  "version": "2.0.0-rc.0",
   "description": "Entry group plugin for Cordis",
   "sideEffects": false,
   "type": "module",
@@ -21,14 +21,14 @@
   },
   "homepage": "https://cordis.io/",
   "peerDependencies": {
-    "cordis": "^4.0.0-rc.13"
+    "cordis": "^4.0.0-rc.15"
   },
   "devDependencies": {
-    "@cordisjs/fs": "^2.0.0-rc.1",
-    "cordis": "^4.0.0-rc.13"
+    "@cordisjs/fs": "^2.0.0-rc.2",
+    "cordis": "^4.0.0-rc.15"
   },
   "dependencies": {
-    "@cordisjs/spec": "^1.0.0-alpha.0",
+    "@cordisjs/spec": "^1.0.0-rc.0",
     "@standard-schema/spec": "^1.1.0",
     "cosmokit": "^1.8.1"
   }

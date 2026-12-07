@@ -1,7 +1,7 @@
 {
   "name": "@cordisjs/timer",
   "description": "Timer service for Cordis",
-  "version": "2.0.0-rc.0",
+  "version": "2.0.0-rc.1",
   "sideEffects": false,
   "type": "module",
   "main": "lib/index.js",
@@ -35,10 +35,10 @@
     "component"
   ],
   "devDependencies": {
-    "cordis": "^4.0.0-rc.14"
+    "cordis": "^4.0.0-rc.15"
   },
   "peerDependencies": {
-    "cordis": "^4.0.0-rc.14"
+    "cordis": "^4.0.0-rc.15"
   },
   "dependencies": {
     "cosmokit": "^1.8.1"

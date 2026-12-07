@@ -1,7 +1,7 @@
 {
   "name": "@cordisjs/http",
   "description": "HTTP client service for Cordis",
-  "version": "2.0.0-rc.0",
+  "version": "2.0.0-rc.1",
   "sideEffects": false,
   "type": "module",
   "main": "lib/index.js",
@@ -39,7 +39,7 @@
     }
   },
   "peerDependencies": {
-    "cordis": "^4.0.0-rc.14",
+    "cordis": "^4.0.0-rc.15",
     "undici": "*"
   },
   "peerDependenciesMeta": {
@@ -48,8 +48,8 @@
     }
   },
   "devDependencies": {
-    "@cordisjs/logger-console": "^1.0.2",
-    "cordis": "^4.0.0-rc.14",
+    "@cordisjs/logger-console": "^2.0.0-rc.0",
+    "cordis": "^4.0.0-rc.15",
     "undici": "^8.1.0"
   },
   "dependencies": {
