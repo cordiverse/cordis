@@ -1,4 +1,4 @@
-import { composeError, Context, defineComponent, Fiber, FiberError, Inject } from 'cordis'
+import { composeError, Context, Fiber, FiberError, Inject } from 'cordis'
 import type {} from '@cordisjs/fs'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
@@ -381,12 +381,4 @@ export class Spec {
   }
 }
 
-export default defineComponent({
-  name: 'spec',
-  inject: ['std:fs'],
-  Config: Spec.Config,
-  apply(ctx, config: SpecConfig) {
-    ctx[Spec.hostKey] ??= { ctx }
-    new Spec(ctx, config)
-  },
-})
+export default Spec

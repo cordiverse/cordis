@@ -3,7 +3,7 @@ import { noop } from 'cosmokit'
 import Fs from '@cordisjs/fs'
 import NodeFs from '@cordisjs/fs-node'
 import Include from '@cordisjs/include'
-import spec, { Spec, SpecConfig } from '@cordisjs/spec'
+import { Spec, SpecConfig } from '@cordisjs/spec'
 import daemon, { DaemonConfig } from './daemon.ts'
 
 export type { DaemonConfig }
@@ -39,10 +39,12 @@ export async function start(config: Config) {
   }
   await ctx.use(Fs, { baseUrl: config.baseUrl })
   await ctx.use(NodeFs)
-  for (const item of config.prelude ?? []) {
-    const fiber = ctx.use(spec, item)
-    await fiber
-    await fiber.ctx[Spec.key]?.settle().catch(noop)
+  if (config.prelude?.length) {
+    const hosted = ctx.extend({ [Spec.hostKey]: { ctx } })
+    for (const item of config.prelude) {
+      const spec = await hosted.use(Spec, item)
+      await spec?.settle().catch(noop)
+    }
   }
   await ctx.use(Include, {
     path: config.path,

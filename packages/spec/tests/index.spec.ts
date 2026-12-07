@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context, Fiber, FiberState, LoggerLevel, Message, Service, ValidationError } from 'cordis'
 import Fs from '@cordisjs/fs'
-import specComponent, { Spec, SpecHost, SpecConfig, validateSpecConfig } from '../src/index.ts'
+import { Spec, SpecHost, SpecConfig, validateSpecConfig } from '../src/index.ts'
 import { getImporter, setImporter } from '../src/import.ts'
 
 describe('Spec', () => {
@@ -73,7 +73,7 @@ describe('Spec', () => {
         return host?.report?.call(host, type, fiber, spec)
       },
     }
-    return ctx.extend({ [Spec.hostKey]: recorder }).registry.use(specComponent, config, options)
+    return ctx.extend({ [Spec.hostKey]: recorder }).registry.use(Spec, config, options)
   }
 
   async function mount(ctx: Context, config: SpecConfig, options?: Fiber.Options) {
@@ -88,9 +88,9 @@ describe('Spec', () => {
 
   describe('config validation', () => {
     it('rejects invalid SpecConfig on creation when the fiber is awaited, and on specFiber.update()', async () => {
-      await expect(root.use(specComponent, { name: 123 as any })).rejects.toBeInstanceOf(ValidationError)
-      await expect(root.use(specComponent, { name: 'a', disabled: 'yes' as any })).rejects.toBeInstanceOf(ValidationError)
-      await expect(root.use(specComponent, { name: 'a', intercept: [] as any })).rejects.toBeInstanceOf(ValidationError)
+      await expect(root.use(Spec, { name: 123 as any })).rejects.toBeInstanceOf(ValidationError)
+      await expect(root.use(Spec, { name: 'a', disabled: 'yes' as any })).rejects.toBeInstanceOf(ValidationError)
+      await expect(root.use(Spec, { name: 'a', intercept: [] as any })).rejects.toBeInstanceOf(ValidationError)
 
       modules.ok = () => {}
       const { fiber, spec } = await mount(root, { name: 'ok' })
@@ -244,35 +244,8 @@ describe('Spec', () => {
   })
 
   describe('std:fs and host', () => {
-    it('declares std:fs in spec.inject so standalone ctx.use(spec) waits for std:fs', async () => {
-      const fresh = new Context()
-      modules['./worker'] = () => {}
-      const fiber = fresh.registry.use(specComponent, { name: './worker' })
-      await new Promise(resolve => setTimeout(resolve, 0))
-      expect(fiber.state).toBe(FiberState.PENDING)
-
-      await fresh.use(Fs, { baseUrl: 'file:///standalone/' })
-      await fiber
-      await fiber.ctx[Spec.key]!.settle()
-      expect(fiber.state).toBe(FiberState.ACTIVE)
-      expect(imported).toEqual([{ specifier: './worker', parentURL: 'file:///standalone/' }])
-      await fresh.fiber.dispose()
-    })
-
     it('requires a host on the context of the Spec instance', async () => {
-      await expect(root.use((ctx: Context) => {
-        new Spec(ctx, { name: 'worker' })
-      })).rejects.toBeInstanceOf(TypeError)
-    })
-
-    it('inherits std:fs baseUrl intercept when the context provides no host', async () => {
-      modules['./worker'] = () => {}
-      const scoped = root.intercept('std:fs', { baseUrl: 'file:///app/sub/' })
-      const fiber = scoped.registry.use(specComponent, { name: './worker' })
-      await fiber
-      await fiber.ctx[Spec.key]!.settle()
-
-      expect(imported).toEqual([{ specifier: './worker', parentURL: 'file:///app/sub/' }])
+      await expect(root.use(Spec, { name: 'worker' })).rejects.toBeInstanceOf(TypeError)
     })
 
     it('resolves names with the std:fs of the host ctx and reports errors through its logger', async () => {
@@ -1009,7 +982,7 @@ describe('Spec', () => {
 
     it('propagates child self-update and self-disposal through nested Specs while preserving unrelated expressions', async () => {
       const outerCommits: SpecConfig[] = []
-      modules.spec = specComponent
+      modules.spec = Spec
       modules.leaf = () => {}
 
       const { spec: outer } = await mount(root, {
@@ -1047,9 +1020,10 @@ describe('Spec', () => {
     })
 
     it('does not add per-Spec global listeners that break unrelated components at scale', async () => {
+      const hosted = withHost(root, {})
       const fibers: Fiber[] = []
       for (let i = 0; i < 2500; i++) {
-        fibers.push(root.registry.use(specComponent, { name: 'unused', disabled: true }))
+        fibers.push(hosted.registry.use(Spec, { name: 'unused', disabled: true }))
       }
       await Promise.all(fibers)
 

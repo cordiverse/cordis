@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context, Fiber, FiberState, LoggerLevel, Message, ValidationError } from 'cordis'
 import Fs from '@cordisjs/fs'
-import specComponent, { getImporter, setImporter, Spec, SpecConfig } from '@cordisjs/spec'
+import { getImporter, setImporter, Spec, SpecConfig } from '@cordisjs/spec'
 import { Group } from '../src/index.ts'
 
 describe('Group', () => {
@@ -109,7 +109,7 @@ describe('Group', () => {
     })
 
     it('runs when the group isolates std:fs', async () => {
-      hosted.registry.use(specComponent, {
+      hosted.registry.use(Spec, {
         id: 'g',
         name: 'group',
         isolate: { 'std:fs': true },
@@ -207,7 +207,7 @@ describe('Group', () => {
       root.isolate('foo', Symbol.for('cordis.isolate.foo@x')).provide('foo', { value: 2 })
       // `foo` evaluates to 2 in the child, and to 1 in the context of the group
       const b = { id: 'b', name: 'b', inject: ['foo'], isolate: { foo: 'x' }, config: { v: { __jsExpr: 'foo.value' } } }
-      hosted.registry.use(specComponent, {
+      hosted.registry.use(Spec, {
         id: 'g',
         name: 'group',
         config: { __rawValue: [{ id: 'a', name: 'a', config: { v: 1 } }, b] },
@@ -247,7 +247,7 @@ describe('Group', () => {
           { id: 'h', name: 'group', config: [{ id: 'c', name: 'c' }] },
         ],
       }
-      const fiber = hosted.registry.use(specComponent, decl)
+      const fiber = hosted.registry.use(Spec, decl)
       await tick()
       const spec = fiber.ctx[Spec.key]!
 
@@ -274,7 +274,7 @@ describe('Group', () => {
       modules.a = probe('a')
       modules.c = probe('c')
       modules.b = probe('b')
-      hosted.registry.use(specComponent, {
+      hosted.registry.use(Spec, {
         id: 'g',
         name: 'group',
         isolate: { foo: true },
@@ -284,7 +284,7 @@ describe('Group', () => {
           { id: 'h', name: 'group', intercept: { y: 2 }, config: [{ id: 'c', name: 'c' }] },
         ],
       })
-      hosted.registry.use(specComponent, { id: 'b', name: 'b' })
+      hosted.registry.use(Spec, { id: 'b', name: 'b' })
       await tick()
       expect(seen.a).toEqual([undefined, { x: 1, y: undefined }])
       expect(seen.c).toEqual([undefined, { x: 1, y: 2 }])
