@@ -1,6 +1,6 @@
 import { Context, Fiber, FiberState } from 'cordis'
 import Fs from '@cordisjs/fs'
-import spec, { Spec, unwrapExports } from '@cordisjs/spec'
+import { Spec, unwrapExports } from '@cordisjs/spec'
 import { mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, resolve, sep } from 'node:path'
@@ -81,12 +81,11 @@ describe('Hmr.reconcile', () => {
   }
 
   async function mount(config: { name: string; inject?: string[] }) {
-    const f = ctx.use(spec, config)
-    await f
+    const f = ctx.extend({ [Spec.hostKey]: { ctx } }).use(Spec, config)
+    const instance = await f
     specs.push(f)
-    const instance = f.ctx[Spec.key]!
-    await instance.settle().catch(() => {})
-    return instance
+    await instance!.settle().catch(() => {})
+    return instance!
   }
 
   async function load(name: string, content: string) {

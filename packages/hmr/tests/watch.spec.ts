@@ -1,7 +1,7 @@
 import { Context, Fiber } from 'cordis'
 import Fs, { WatchOptions } from '@cordisjs/fs'
 import NodeFs from '@cordisjs/fs-node'
-import spec, { Spec } from '@cordisjs/spec'
+import { Spec } from '@cordisjs/spec'
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, resolve, sep } from 'node:path'
 import { format } from 'node:util'
@@ -92,10 +92,10 @@ describe('Hmr with fs', () => {
   }
 
   async function mount(name: string) {
-    const f = ctx.use(spec, { name })
-    await f
+    const f = ctx.extend({ [Spec.hostKey]: { ctx } }).use(Spec, { name })
+    const instance = await f
     specs.push(f)
-    await f.ctx[Spec.key]!.settle()
+    await instance!.settle()
   }
 
   async function load(name: string, content: string) {

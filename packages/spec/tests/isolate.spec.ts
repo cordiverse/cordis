@@ -2,12 +2,13 @@ import { Mock, mock } from 'node:test'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context, FiberState, Service } from 'cordis'
 import Fs from '@cordisjs/fs'
-import specComponent, { Spec, SpecConfig } from '../src/index.ts'
+import { Spec, SpecConfig } from '../src/index.ts'
 import { getImporter, setImporter } from '../src/import.ts'
 
 describe('Spec: isolate', () => {
   const initialImporter = getImporter()
   let root!: Context
+  let hosted!: Context
   let modules: Record<string, any>
   let imported: { specifier: string; parentURL: string | undefined }[]
   let specs: Spec[]
@@ -22,6 +23,7 @@ describe('Spec: isolate', () => {
     specs = []
     values = []
     await root.use(Fs, { baseUrl: 'file:///app/' })
+    hosted = root.extend({ [Spec.hostKey]: { ctx: root } })
     setImporter(async (specifier, parentURL) => {
       imported.push({ specifier, parentURL })
       if (specifier in modules) return { default: modules[specifier] }
@@ -39,7 +41,7 @@ describe('Spec: isolate', () => {
     }
     // a component that hosts the specs of its config, as a group does
     modules.group = (ctx: Context, config: SpecConfig[]) => {
-      for (const decl of config) ctx.plugin(specComponent, decl)
+      for (const decl of config) ctx.plugin(Spec, decl)
     }
   })
 
@@ -49,7 +51,7 @@ describe('Spec: isolate', () => {
   })
 
   async function mount(config: SpecConfig) {
-    const fiber = root.registry.use(specComponent, config)
+    const fiber = hosted.registry.use(Spec, config)
     await fiber
     const spec = fiber.ctx[Spec.key]!
     specs.push(spec)
@@ -314,7 +316,7 @@ describe('Spec: isolate', () => {
           read = error
         }
       }
-      const fiber = root.registry.use(specComponent, { name: './worker', isolate: { 'std:fs': true } })
+      const fiber = hosted.registry.use(Spec, { name: './worker', isolate: { 'std:fs': true } })
       await fiber
       const spec = fiber.ctx[Spec.key]!
       await spec.settle()
@@ -345,7 +347,7 @@ describe('Spec: isolate', () => {
       await root.inject(['env'], (ctx) => {
         ctx[Spec.hostKey] = { ctx: root }
         for (const isolate of [undefined, { env: true as const }]) {
-          const fiber = ctx.registry.use(specComponent, {
+          const fiber = ctx.registry.use(Spec, {
             name: 'worker',
             inject: { dep: { ns: { __jsExpr: 'env.ns' } } },
             isolate,
