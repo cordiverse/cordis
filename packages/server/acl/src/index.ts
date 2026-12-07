@@ -5,6 +5,7 @@ import z from 'schemastery'
 declare module '@cordisjs/server' {
   namespace Route {
     interface Options {
+      /** Override allowed `Host` header values for this route (`true` allows any, `false` allows loopback only, array allows loopback plus listed hosts/domain suffixes). */
       allowedHosts?: boolean | string[]
     }
   }
@@ -40,6 +41,7 @@ function isAllowed(allowed: boolean | string[] | undefined, hostHeader: string |
 
 namespace Acl {
   export interface Config {
+    /** Default allowed `Host` header values across routes (`true` allows any, `false` allows loopback only, array allows loopback plus listed hosts/domain suffixes). */
     allowedHosts?: boolean | string[]
   }
 }

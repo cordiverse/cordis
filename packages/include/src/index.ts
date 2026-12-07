@@ -1,9 +1,9 @@
 import { Context, Fiber, Service, ValidationError } from 'cordis'
 import { FsError } from '@cordisjs/fs'
 import { deepEqual, Dict, omit } from 'cosmokit'
-import { basename, dirname, extname, join } from 'node:path'
+import { extname } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { LineCounter, YAMLError } from 'yaml'
 import { isJsExpr, isRawValue, SourceLocation, Spec, SpecConfig, SpecHost, validateSpecConfig } from '@cordisjs/spec'
 import { Group } from '@cordisjs/group'
@@ -13,7 +13,6 @@ import {
 import { applyPatches, embeddedList, PatchIndex, PatchOptions, routeJournal } from './patch.ts'
 import { dumpYaml, parseSyntax, seek, seekExpr, Syntax, unresolvedAliases } from './yaml.ts'
 
-export { GROUP_NAME, members } from './journal.ts'
 export type { PatchOptions } from './patch.ts'
 
 const types: Record<string, string> = {
@@ -22,7 +21,11 @@ const types: Record<string, string> = {
   '.yml': 'application/yaml',
 }
 
-type ConfigStage = 'read' | 'parse' | 'validate'
+/**
+ * Pipeline stage at which loading a configuration file can fail.
+ * @experimental
+ */
+export type ConfigStage = 'read' | 'parse' | 'validate'
 
 interface Snapshot {
   /** The text of the file. */
@@ -36,16 +39,31 @@ interface Snapshot {
 // e.g. `at position 17 (line 2 column 16)`
 const jsonPosition = /\s+at position (\d+)(?: \(line \d+ column \d+\))?$/
 
+/**
+ * Structured issue reported by `ConfigFileError`.
+ * @experimental
+ */
 export interface ConfigIssue {
   message: string
   /** Absent when the issue cannot be located, e.g. in a patch without an outer declaration. */
   location?: SourceLocation
 }
 
+/**
+ * Error thrown when reading, parsing or validating an included configuration file fails.
+ * @experimental
+ */
 export class ConfigFileError extends Error {
   name = 'ConfigFileError'
 
-  constructor(public stage: ConfigStage, path: string, cause: unknown, public issues: ConfigIssue[] = []) {
+  constructor(
+    /** Pipeline stage at which the failure occurred. */
+    public readonly stage: ConfigStage,
+    path: string,
+    cause: unknown,
+    /** Structured issues with optional source locations associated with the failure. */
+    public readonly issues: ConfigIssue[] = [],
+  ) {
     super([`failed to ${stage} config file ${path}`, ...issues.map(({ message, location }) => {
       if (!location) return `  - ${message}`
       return `  - ${message} (at ${location.filename}:${location.line}:${location.column})`
@@ -53,7 +71,7 @@ export class ConfigFileError extends Error {
   }
 }
 
-/** The file changed under us between the pre-check and the rename. */
+/** The file changed or disappeared between the pre-check and the rename. */
 class StaleWriteError extends Error {
   name = 'StaleWriteError'
 }
@@ -196,10 +214,15 @@ interface Route {
 
 export namespace Include {
   export interface Config {
+    /** Path to the YAML or JSON configuration file, resolved against `ctx.std.fs.baseUrl`. */
     path: string
+    /** Initial declarations written to disk if the configuration file does not yet exist. */
     initial?: SpecConfig[]
+    /** Patches applied on top of the file declarations without modifying the underlying file. */
     patches?: PatchOptions[]
+    /** Log component lifecycle transitions (`apply`, `reload`, `unload`). */
     logger?: boolean
+    /** Watch the configuration file for external changes and reconcile automatically. */
     watch?: boolean
   }
 }
@@ -210,12 +233,14 @@ export namespace Include {
  * declarations.
  */
 export class Include implements SpecHost {
+  /** Services required by `Include`. */
   static inject = ['std:fs']
 
   /** The host context, whose `std:fs` resolves against the directory of the file. */
   public ctx: Context
-  public filename: string
-  private url: URL
+  /** Resolved URL of the included configuration file. */
+  public readonly url: URL
+  private filename: string
   private type: string
 
   /** The last file state we read or wrote. */
@@ -242,10 +267,14 @@ export class Include implements SpecHost {
   /** The unloading of the dying declarations, removed once settled. */
   private _dying = new Set<Promise<void>>()
 
-  constructor(ctx: Context, public config: Include.Config) {
-    this.filename = fileURLToPath(ctx.std.fs.resolve(config.path))
-    this.url = pathToFileURL(this.filename)
-    const ext = extname(this.filename)
+  constructor(
+    ctx: Context,
+    /** Configuration options for this include instance. */
+    protected config: Include.Config,
+  ) {
+    this.url = ctx.std.fs.resolve(config.path)
+    this.filename = this.url.protocol === 'file:' ? fileURLToPath(this.url) : this.url.href
+    const ext = extname(this.url.pathname)
     if (!types[ext]) throw new Error(`extension "${ext}" not supported`)
     this.type = types[ext]
     // on the context of the fiber, so that `fiber.ctx[Spec.hostKey]` reads it
@@ -288,7 +317,7 @@ export class Include implements SpecHost {
     yield () => this.stop()
   }
 
-  async stop() {
+  private async stop() {
     this._disposed = true
     // the last attempt for the changes that a failed write left in the journal
     if (this.journal.size) {
@@ -299,12 +328,18 @@ export class Include implements SpecHost {
     await this._rootFiber?.dispose()
   }
 
-  /** Wait until the running read and write loop has finished. */
-  async flush() {
+  /**
+   * Wait until the running read and write loop has finished. After a failed
+   * read, the loop stops with any pending write retained for the next trigger.
+   */
+  protected async flush() {
     while (this._draining) await this._draining
   }
 
-  /** Re-read the file and reconcile the tree with it. */
+  /**
+   * Re-read the file, reconcile the tree with it, and wait for the read and write loop to finish.
+   * @experimental
+   */
   refresh() {
     this.dirtyRead = true
     // before the initial read completes, the read is left to `[Service.init]()`
@@ -312,8 +347,7 @@ export class Include implements SpecHost {
     return this.flush()
   }
 
-  // SpecHost
-
+  /** @experimental */
   locate(spec: Spec, path: PropertyKey[], offset?: number): SourceLocation | undefined {
     const id = spec.config.id
     if (!id || this._specs.get(id) !== spec || !this.cache || !this._applied) return
@@ -327,11 +361,13 @@ export class Include implements SpecHost {
     return route && this._at(route, this.cache, offset)
   }
 
+  /** @experimental */
   report(type: 'apply' | 'reload' | 'unload', fiber: Fiber, spec: Spec) {
     if (!this.config.logger || spec.config.name === GROUP_NAME) return
     this._logger?.info('%s component %C', type, spec.config.name)
   }
 
+  /** @experimental */
   commit(spec: Spec, patch: Partial<SpecConfig>) {
     const id = spec.config.id
     if (!id || this._specs.get(id) !== spec) return
@@ -341,11 +377,13 @@ export class Include implements SpecHost {
     this._commit()
   }
 
+  /** @experimental */
   attach(spec: Spec) {
     const id = spec.config.id
     if (id && this._owns(spec)) this._specs.set(id, spec)
   }
 
+  /** @experimental */
   detach(spec: Spec, task: Promise<void>) {
     const id = spec.config.id
     if (id && this._specs.get(id) === spec) this._specs.delete(id)
@@ -383,12 +421,15 @@ export class Include implements SpecHost {
     }
   }
 
-  // declarations
-
+  /** Return the live `Spec` instance with the given declaration `id`, if present. */
   resolve(id: string) {
     return this._specs.get(id)
   }
 
+  /**
+   * Add a new declaration to the configuration, reconcile the runtime tree and
+   * schedule a file write, returning its assigned `id`.
+   */
   create(config: Omit<SpecConfig, 'id'> & { id?: string }, parent: string | null = null, position = Infinity) {
     const id = config.id ?? this._generateId()
     const options = { ...config, id } as SpecConfig
@@ -398,6 +439,10 @@ export class Include implements SpecHost {
     return id
   }
 
+  /**
+   * Patch an existing declaration by `id` (optionally moving it to `parent` at
+   * `position`), reconcile the runtime tree and schedule a file write.
+   */
   update(id: string, patch: Omit<Partial<SpecConfig>, 'id'>, parent?: string | null, position = Infinity) {
     const flat = this._flatten().get(id)
     if (!flat) throw new Error(`cannot resolve declaration ${id}`)
@@ -413,6 +458,7 @@ export class Include implements SpecHost {
     this._commit()
   }
 
+  /** Remove the declaration with the given `id`, reconcile the runtime tree and schedule a file write. */
   remove(id: string) {
     if (!this._flatten().has(id)) throw new Error(`cannot resolve declaration ${id}`)
     merge(this.journal, id, { kind: 'remove' })
@@ -474,8 +520,6 @@ export class Include implements SpecHost {
     const group = parent.ctx[Spec.key]
     return !!group && group.config.name === GROUP_NAME && this._specs.get(group.config.id!) === group
   }
-
-  // reconciliation
 
   /**
    * Reconcile the root group with the accepted input. With `patches`, try
@@ -572,8 +616,6 @@ export class Include implements SpecHost {
     return { filename: this.filename, line, column: col }
   }
 
-  // file
-
   private async _readInitial() {
     try {
       await this._read()
@@ -595,7 +637,7 @@ export class Include implements SpecHost {
   private async _loop() {
     // `_draining` is set before the loop can end, and cleared in the same
     // step as the last check, so that a later change starts a new loop
-    await undefined
+    await Promise.resolve()
     try {
       while (this.dirtyRead || this.dirtyWrite) {
         if (this.dirtyRead) {
@@ -662,8 +704,8 @@ export class Include implements SpecHost {
     const snapshot: Snapshot = { content, data, syntax }
     const fail = (issues: ConfigIssue[]) => new ConfigFileError('validate', this.filename, undefined, issues)
 
-    // An empty or truncated file (routine mid-edit) parses to `undefined`, so
-    // every non-array shape is rejected here as one "invalid file" signal.
+    // An empty, `null` or truncated file (routine mid-edit) parses to a non-array
+    // value, so every non-array shape is rejected here as one "invalid file" signal.
     if (!Array.isArray(data)) {
       const message = 'config file must be a top-level array'
       const range = (snapshot.syntax ??= parseSyntax(content)).document.contents?.range
@@ -807,7 +849,8 @@ export class Include implements SpecHost {
    * it) only goes ahead while the file still holds that content.
    */
   private async _writeText(text: string, expected?: string) {
-    const tmp = pathToFileURL(join(dirname(this.filename), `.${basename(this.filename)}.${process.pid}.${this._seq++}.tmp`))
+    const name = this.ctx.std.fs.file(this.url).name
+    const tmp = new URL(`.${encodeURIComponent(name)}.${process.pid}.${this._seq++}.tmp`, this.url)
     try {
       await this.ctx.std.fs.file(tmp).write(text)
       for (let attempt = 0; ; attempt++) {

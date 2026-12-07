@@ -27,7 +27,7 @@ export default defineComponent({
       }
 
       if (tokens.length === 0) {
-        // No input: show root command help if root exists with subcommands
+        // No input: show root command help if root exists with subcommands and no required arguments
         const root = cli['_aliases']['']
         if (root) {
           const subs = getSubcommands(cli, '')

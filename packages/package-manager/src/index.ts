@@ -12,25 +12,35 @@ import { FileBackup } from './backup.ts'
 import { realpath } from './files.ts'
 import { diffState, StateDiff } from './state.ts'
 
-export type { Adapter, AgentInfo, AgentKind, AgentLayout, AgentName } from './agent.ts'
+export type { AgentInfo, AgentKind, AgentLayout, AgentName } from './agent.ts'
 export type { DependencyChanges } from './manifest.ts'
 export type { InstallState, PackageChange, PackageState, StateDiff } from './state.ts'
 
 declare module 'cordis' {
   interface Context {
+    /** Package manager service for detecting the workspace package manager and installing dependencies. */
     'std:packageManager': PackageManager
   }
 }
 
+/** Service that detects the project package manager and executes transactional dependency installations. */
 class PackageManager extends Service {
+  /** Services required by `PackageManager`. */
   static inject = ['std:fs']
 
   /** the real path of the nearest directory with a `package.json` from `ctx.std.fs.baseUrl` */
-  public root!: string
+  protected root!: string
 
   private _queue: Promise<unknown> = Promise.resolve()
 
-  constructor(ctx: Context, public config: PackageManager.Config) {
+  constructor(
+    ctx: Context,
+    /**
+     * Configuration options for the package manager service.
+     * @experimental
+     */
+    protected config: PackageManager.Config,
+  ) {
     super(ctx, 'std:packageManager')
   }
 
@@ -46,10 +56,15 @@ class PackageManager extends Service {
     this.root = root
   }
 
+  /** Detect and return metadata for the active package manager at `root`. */
   async agent(): Promise<AgentInfo> {
     return (await detectAgent(this.root, createEnv())).info
   }
 
+  /**
+   * Apply dependency changes to `package.json` and run the package manager install.
+   * Concurrent calls are serialized, and failures restore `package.json`, lockfiles and `node_modules`.
+   */
   install(changes: DependencyChanges | [string, string | null][], options: PackageManager.InstallOptions = {}) {
     const entries = normalizeChanges(changes)
     const task = this._queue.then(() => this._install(entries, options))
@@ -97,19 +112,30 @@ class PackageManager extends Service {
 }
 
 namespace PackageManager {
+  /**
+   * Configuration options for `PackageManager`.
+   * @experimental
+   */
   export interface Config {
+    /** Inactivity timeout in milliseconds before terminating the package manager process. */
     timeout: number
   }
 
+  /**
+   * Configuration schema for `PackageManager`.
+   * @experimental
+   */
   export const Config: z<Config> = z.object({
     timeout: z.natural().role('ms').default(600000).description('Terminate the agent after it produces no output for this long, in milliseconds.'),
   })
 
   export interface InstallOptions {
+    /** Abort signal to cancel installation before or during package manager execution. */
     signal?: AbortSignal
   }
 
   export interface InstallResult extends StateDiff {
+    /** Metadata for the package manager that performed the installation. */
     agent: AgentInfo
   }
 }

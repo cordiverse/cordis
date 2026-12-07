@@ -5,7 +5,8 @@ import { afterEach } from 'vitest'
 import { fileURLToPath } from 'node:url'
 import { getImporter, setImporter, Spec } from '@cordisjs/spec'
 import { Group } from '@cordisjs/group'
-import Include, { GROUP_NAME } from '../src/index.ts'
+import Include from '../src/index.ts'
+import { GROUP_NAME } from '../src/journal.ts'
 import { dumpYaml, parseSyntax } from '../src/yaml.ts'
 
 /**

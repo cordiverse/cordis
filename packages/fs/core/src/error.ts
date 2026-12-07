@@ -13,7 +13,14 @@ export class FsError extends Error {
   name = 'FsError'
   declare [kFsError]: true
 
-  constructor(public code: FsError.Code, public url: URL | undefined, message: string, options?: ErrorOptions) {
+  constructor(
+    /** Error code classifying the failure. */
+    public code: FsError.Code,
+    /** Location involved in the failed operation, if any. */
+    public url: URL | undefined,
+    message: string,
+    options?: ErrorOptions,
+  ) {
     super(message, options)
   }
 }

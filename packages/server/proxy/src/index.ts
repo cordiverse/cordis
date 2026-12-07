@@ -5,8 +5,11 @@ import z from 'schemastery'
 
 namespace Proxy {
   export interface Config {
+    /** Upstream URL prefix (ending with `/`), scheme (such as `https:`), or empty string for any HTTP(S) URL. */
     target: string
+    /** Filter incoming `Cookie`, strip `Set-Cookie`/`Clear-Site-Data`, and sandbox upstream responses. */
     isolateOrigin?: boolean
+    /** Map each upstream request header name to the incoming header name to forward from. */
     requestHeaders?: Record<string, string>
   }
 }

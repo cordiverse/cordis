@@ -11,6 +11,7 @@ export * from './event-stream.ts'
 
 declare module 'cordis' {
   interface Context {
+    /** HTTP and WebSocket client service. */
     'std:http': Http
   }
 
@@ -19,7 +20,17 @@ declare module 'cordis' {
   }
 
   interface Events {
+    /**
+     * Dispatched around outgoing HTTP requests before calling `undici.fetch()`.
+     * @experimental
+     * @mode waterfall
+     */
     'http/fetch'(this: Http, url: URL, init: RequestInit, config: Http.Config, next: () => Promise<Response>): Promise<Response>
+    /**
+     * Dispatched around outgoing WebSocket connections before creating an `undici.WebSocket`.
+     * @experimental
+     * @mode waterfall
+     */
     'http/websocket'(this: Http, url: URL, init: WebSocketInit, config: Http.Config, next: () => WebSocket): WebSocket
   }
 }
@@ -88,17 +99,35 @@ function setupInternalUndici(undici: typeof import('undici')) {
   }
 }
 
-class HttpError extends Error {
-  [kHttpError] = true
-
+/**
+ * Error thrown by `Http` on request timeouts, transport failures or rejected HTTP status codes.
+ * @experimental
+ */
+export class HttpError extends Error {
+  /** Test whether `error` is an `HttpError`, including across separate copies of `@cordisjs/http`. */
   static is(error: any): error is HttpError {
     return !!error?.[kHttpError]
   }
 
-  constructor(message?: string, public code?: Http.Error.Code, public response?: Response) {
+  constructor(
+    message?: string,
+    /** Error classification code, if applicable. */
+    public code?: HttpError.Code,
+    /** Fetch response associated with a status error, if any. */
+    public response?: Response,
+  ) {
     super(message)
   }
 }
+
+export namespace HttpError {
+  /** Error classification code for `HttpError`. */
+  export type Code = 'TIMEOUT' | 'STATUS_ERROR'
+}
+
+Object.defineProperty(HttpError.prototype, kHttpError, {
+  value: true,
+})
 
 /**
  * @see https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch
@@ -138,23 +167,46 @@ export namespace Http {
   }
 
   export interface Intercept {
+    /** Base URL against which relative request URLs are resolved. */
     baseUrl?: string
+    /** Default request headers merged into outgoing requests. */
     headers?: Dict
+    /** Request timeout in milliseconds before aborting with `HttpError('TIMEOUT')`. */
     timeout?: number
+    /**
+     * Proxy server URL whose scheme must be registered via `Http.proxy()`.
+     * @experimental
+     */
     proxyAgent?: string
+    /**
+     * Host patterns (such as `localhost`, `.example.com`, `127.0.0.1:8080`, or `*`) that bypass `proxyAgent`.
+     * @experimental
+     */
     noProxy?: string[]
   }
 
   export interface Config extends Intercept {}
 
+  /**
+   * Per-request options accepted by `Http` calls and shorthand methods.
+   * @experimental
+   */
   export interface RequestConfig extends Config {
+    /** HTTP method name; defaults to `'GET'`. */
     method?: string
+    /** Query parameters appended to the resolved request URL. */
     params?: Dict
+    /** Request payload; plain objects are JSON-encoded unless already a Fetch `BodyInit`. */
     data?: any
+    /** Enable Fetch `keepalive` so the request may outlive the calling context. */
     keepAlive?: boolean
+    /** Fetch redirect handling mode. */
     redirect?: RequestRedirect
+    /** Abort signal to cancel the outgoing request. */
     signal?: AbortSignal
+    /** Registered response decoder key or custom decoder function. */
     responseType?: keyof ResponseTypes | Decoder
+    /** Predicate deciding whether an HTTP status code is accepted by shorthand methods (`get`, `post`, etc.). */
     validateStatus?: (status: number) => boolean
   }
 
@@ -175,12 +227,6 @@ export namespace Http {
   }
 
   export type Decoder<T = any> = (raw: globalThis.Response) => Awaitable<T>
-
-  export type Error = HttpError
-
-  export namespace Error {
-    export type Code = 'TIMEOUT' | 'STATUS_ERROR'
-  }
 }
 
 export interface FileOptions {
@@ -188,12 +234,17 @@ export interface FileOptions {
 }
 
 export interface Http {
+  /** Perform an HTTP request and return the raw Fetch `Response`. */
   (url: string | URL, config?: Http.RequestConfig): Promise<Response>
-  config: Http.Config
+  /** Send an HTTP GET request and decode the response body. */
   get: Http.Request1
+  /** Send an HTTP DELETE request and decode the response body. */
   delete: Http.Request1
+  /** Send an HTTP PATCH request with `data` and decode the response body. */
   patch: Http.Request2
+  /** Send an HTTP POST request with `data` and decode the response body. */
   post: Http.Request2
+  /** Send an HTTP PUT request with `data` and decode the response body. */
   put: Http.Request2
 }
 
@@ -213,19 +264,29 @@ function normalizeMethod(method: string) {
 // we don't use `raw.ok` because it may be a 3xx redirect
 const validateStatus = (status: number) => status < 400
 
-export class Http extends Service<Http.Intercept> {
-  static Error = HttpError
+function mergeConfig(target: Http.Config, source?: Http.Config): Http.Config {
+  return {
+    ...target,
+    ...source,
+    headers: {
+      ...target?.headers,
+      ...source?.headers,
+    },
+  }
+}
 
-  static undici: typeof import('undici')
+/** Callable HTTP and WebSocket client service supporting interceptable defaults, response decoders and custom proxy agents. */
+export class Http extends Service<Http.Intercept> {
+  private static _undici: typeof import('undici')
 
   static {
     const require = createRequire(import.meta.url)
     try {
       if (process.execArgv.includes('--expose-internals')) {
-        this.undici = require('internal/deps/undici/undici')
-        setupInternalUndici(this.undici)
+        this._undici = require('internal/deps/undici/undici')
+        setupInternalUndici(this._undici)
       } else {
-        this.undici = require('undici')
+        this._undici = require('undici')
       }
     } catch {}
 
@@ -244,6 +305,7 @@ export class Http extends Service<Http.Intercept> {
     }
   }
 
+  /** Configuration schema for the `Http` service. */
   static Config: z<Http.Config> = z.object({
     timeout: z.natural().role('ms').description('The time to wait for a response before the request is aborted, in milliseconds.'),
     keepAlive: z.boolean().description('Set the `keepalive` option of `fetch()`, which allows the request to outlive the context that sends it.'),
@@ -251,6 +313,7 @@ export class Http extends Service<Http.Intercept> {
     noProxy: z.array(z.string().required()).description('The hosts that bypass the proxy, such as `localhost`, `.example.com` or `127.0.0.1:8080`. A host matches its subdomains, and `*` matches every host.'),
   })
 
+  /** Schema for `std:http` intercept configuration. */
   Config: z<Http.Config> = z.object({
     baseUrl: z.string().description('The base URL against which relative request URLs are resolved.'),
     timeout: z.natural().role('ms').description('The time to wait for a response before the request is aborted, in milliseconds.'),
@@ -259,12 +322,10 @@ export class Http extends Service<Http.Intercept> {
     noProxy: z.array(z.string().required()).description('The hosts that bypass the proxy, such as `localhost`, `.example.com` or `127.0.0.1:8080`. A host matches its subdomains, and `*` matches every host.'),
   })
 
-  public isError = HttpError.is
-
   private _decoders: Dict = Object.create(null)
   private _proxies: Dict<(url: URL) => Dispatcher> = Object.create(null)
 
-  constructor(ctx: Context, public config: Http.Config = {}) {
+  constructor(ctx: Context, private config: Http.Config = {}) {
     super(ctx, 'std:http')
 
     this.decoder('json', (raw) => raw.json())
@@ -317,20 +378,19 @@ export class Http extends Service<Http.Intercept> {
     }, { prepend: true })
   }
 
+  /**
+   * Return the loaded `undici` module, throwing if `undici` is unavailable.
+   * @experimental
+   */
   get undici() {
-    if (Http.undici) return Http.undici
+    if (Http._undici) return Http._undici
     throw new Error('please install `undici`')
   }
 
-  static mergeConfig = (target: Http.Config, source?: Http.Config) => ({
-    ...target,
-    ...source,
-    headers: {
-      ...target?.headers,
-      ...source?.headers,
-    },
-  })
-
+  /**
+   * Register a response decoder for `responseType`, returning a disposer.
+   * @experimental
+   */
   decoder<K extends keyof Http.ResponseTypes>(type: K, decoder: Http.Decoder<Http.ResponseTypes[K]>) {
     return this.ctx.effect(() => {
       this._decoders[type] = decoder
@@ -338,6 +398,10 @@ export class Http extends Service<Http.Intercept> {
     }, 'ctx.std.http.decoder()')
   }
 
+  /**
+   * Register a proxy dispatcher factory for one or more URL schemes (without trailing `:`), returning a disposer.
+   * @experimental
+   */
   proxy(name: string[], factory: (url: URL) => Dispatcher) {
     return this.ctx.effect(() => {
       for (const key of name) {
@@ -351,17 +415,21 @@ export class Http extends Service<Http.Intercept> {
     }, 'ctx.std.http.proxy()')
   }
 
+  /**
+   * Derive a child `Http` client with `config` merged over this instance's defaults.
+   * @experimental
+   */
   extend(config: Http.Config = {}) {
     return this[Service.extend]({
-      config: Http.mergeConfig(this.config, config),
+      config: mergeConfig(this.config, config),
     })
   }
 
-  resolveConfig(init?: Http.RequestConfig): Http.RequestConfig {
+  private resolveConfig(init?: Http.RequestConfig): Http.RequestConfig {
     return { ...this.config, ...this[Service.resolveIntercept](), ...init }
   }
 
-  resolveURL(url: string | URL, config: Http.RequestConfig, isWebSocket = false) {
+  private resolveURL(url: string | URL, config: Http.RequestConfig, isWebSocket = false) {
     try {
       url = new URL(url, config.baseUrl)
     } catch (error) {
@@ -376,7 +444,7 @@ export class Http extends Service<Http.Intercept> {
     return url
   }
 
-  defaultDecoder(response: Response) {
+  private defaultDecoder(response: Response) {
     const type = response.headers.get('content-type')
     if (type?.startsWith('application/json')) {
       return response.json()
@@ -440,8 +508,8 @@ export class Http extends Service<Http.Intercept> {
         return this.undici.fetch(url, init) as any
       }).catch((cause) => {
         this.ctx.logger('http:request').debug('%C %s failed: %o', method, url.href, cause)
-        if (Http.Error.is(cause)) throw cause
-        const error = new Http.Error(`fetch ${url} failed`)
+        if (HttpError.is(cause)) throw cause
+        const error = new HttpError(`fetch ${url} failed`)
         error.cause = cause
         throw error
       })
@@ -466,7 +534,7 @@ export class Http extends Service<Http.Intercept> {
     const config: Http.RequestConfig = response[kHttpConfig]
     const validateStatus = config.validateStatus ?? (() => true)
     if (!validateStatus(response.status)) {
-      throw new Http.Error(response.statusText, 'STATUS_ERROR', response)
+      throw new HttpError(response.statusText, 'STATUS_ERROR', response)
     }
 
     if (!config.responseType) {
@@ -485,11 +553,13 @@ export class Http extends Service<Http.Intercept> {
     return decoder(response)
   }
 
+  /** Send an HTTP HEAD request and return the response `Headers`. */
   async head(url: string | URL, config?: Http.RequestConfig) {
     const response = await this(url, { method: 'HEAD', responseType: 'headers', ...config })
     return this._decode(response)
   }
 
+  /** Open a context-scoped WebSocket connection that closes automatically when the calling fiber is disposed. */
   ws(url: string | URL, _config?: Http.Config) {
     const config = this.resolveConfig(_config)
     url = this.resolveURL(url, config, true)

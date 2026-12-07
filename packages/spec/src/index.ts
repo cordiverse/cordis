@@ -5,13 +5,22 @@ import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
 import { formatLocation, interpolate, isJsExpr, isRawValue, JsExpr, SourceLocation, swap } from './expression.ts'
 import { callHost, isObject, SpecRuntime } from './runtime.ts'
 
-export * from './expression.ts'
+export { isJsExpr, isRawValue } from './expression.ts'
+export type { JsExpr, RawValue, SourceLocation } from './expression.ts'
 export { getImporter, setImporter, unwrapExports } from './import.ts'
 export type { Importer } from './import.ts'
 
 declare module 'cordis' {
   interface Context {
+    /**
+     * Active `Spec` instance bound to this context, if any.
+     * @experimental
+     */
     [Spec.key]?: Spec
+    /**
+     * Host capabilities provided to specs within this context.
+     * @experimental
+     */
     [Spec.hostKey]?: SpecHost
   }
 }
@@ -26,7 +35,10 @@ export interface SpecConfig {
   isolate?: Dict<true | string> | null
 }
 
-/** The capabilities that a container provides to the specs within its context through `ctx[Spec.hostKey]`. */
+/**
+ * The capabilities that a container provides to the specs within its context through `ctx[Spec.hostKey]`.
+ * @experimental
+ */
 export interface SpecHost {
   /** Host context whose `std:fs` resolves relative `name` values and whose `logger` reports errors. */
   ctx: Context
@@ -52,6 +64,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return isObject(value) && !isJsExpr(value) && !isRawValue(value)
 }
 
+/**
+ * Validate `value` against the `SpecConfig` structure and return any Standard Schema issues.
+ * @experimental
+ */
 export function validateSpecConfig(value: unknown): StandardSchemaV1.Issue[] {
   if (!isObject(value)) return [{ message: 'spec must be an object', path: [] }]
   const issues: StandardSchemaV1.Issue[] = []
@@ -94,7 +110,7 @@ function quote(value: string) {
   return /^\w*$/.test(value) ? value : JSON.stringify(value)
 }
 
-/** The symbol of a service in a global realm, shared by every declaration with the same label. */
+/** The symbol of a service in a global realm, shared by every declaration isolating the same service under the same label. */
 function accessGlobal(key: string, label: string) {
   return Symbol.for(`cordis.isolate.${quote(key)}@${quote(label)}`)
 }
@@ -117,9 +133,18 @@ function within(table: Dict<symbol> | null, boundary: Dict<symbol>, name: string
  * and exposes `update()` and `settle()` for reconciling and awaiting it.
  */
 export class Spec {
+  /**
+   * Context property symbol binding a `Spec` instance to its fiber context.
+   * @experimental
+   */
   static readonly key: unique symbol = Symbol.for('cordis.spec')
+  /**
+   * Context property symbol providing a `SpecHost` to descendant specs.
+   * @experimental
+   */
   static readonly hostKey: unique symbol = Symbol.for('cordis.spec.host')
 
+  /** Standard Schema validator for `SpecConfig`. */
   static Config: StandardSchemaV1<SpecConfig> = {
     '~standard': {
       version: 1,
@@ -137,6 +162,7 @@ export class Spec {
   /**
    * The context of this declaration, which is the isolation boundary: it owns
    * the isolate map of the declaration, and its `fiber` is the spec fiber.
+   * @experimental
    */
   public ctx: Context
   private _baseUrl?: string
@@ -161,7 +187,11 @@ export class Spec {
   private _failure?: { error: unknown }
   private _locate?: (path: PropertyKey[], offset?: number) => SourceLocation | undefined
 
-  constructor(ctx: Context, public config: SpecConfig) {
+  constructor(
+    ctx: Context,
+    /** Current declaration configuration managed by this spec. */
+    public config: SpecConfig,
+  ) {
     const host = ctx[Spec.hostKey]
     if (!host) throw new TypeError('spec host is not available on the context')
     this.host = host

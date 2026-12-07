@@ -5,6 +5,7 @@ import { isRawValue, Spec, SpecConfig, validateSpecConfig } from '@cordisjs/spec
 
 declare module 'cordis' {
   interface Context {
+    /** @internal */
     [Group.key]?: Group
   }
 }
@@ -35,8 +36,10 @@ function validateGroupConfig(value: unknown): StandardSchemaV1.Issue[] {
  * under the spec host provided by the context.
  */
 export class Group {
+  /** @internal */
   static readonly key: unique symbol = Symbol.for('cordis.group')
 
+  /** Standard Schema validator for a group's `SpecConfig[]` declarations. */
   static Config: StandardSchemaV1<SpecConfig[]> = {
     '~standard': {
       version: 1,
@@ -55,7 +58,12 @@ export class Group {
   /** Incremented on every reconciliation and write-back. */
   private _revision = 0
 
-  constructor(public ctx: Context, public config: SpecConfig[]) {
+  constructor(
+    /** Context associated with this group fiber. */
+    protected ctx: Context,
+    /** Current child spec declarations managed by this group. */
+    protected config: SpecConfig[],
+  ) {
     if (!ctx[Spec.hostKey]) throw new TypeError('spec host is not available on the context')
     // on the context of the group fiber, so that `fiber.ctx[Group.key]` reads it
     ctx[Group.key] = this

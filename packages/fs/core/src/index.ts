@@ -17,11 +17,12 @@ export type * from './entry.ts'
 export * from './error.ts'
 export * from './ref.ts'
 export * from './filter.ts'
-export type * from './path.ts'
+export type { Path } from './path.ts'
 export * from './watcher.ts'
 
 declare module 'cordis' {
   interface Context {
+    /** File system service routing operations by location prefix. */
     'std:fs': Fs
   }
 }
@@ -243,7 +244,7 @@ export class Fs extends Service<Fs.Intercept> {
   private _mounts = new Map<string, Mount>()
   /** the connection that serves each watch, if any */
   private _watchers = new Map<Watcher, Connection | undefined>()
-  public config: Fs.Config
+  private config: Fs.Config
 
   constructor(ctx: Context, config: Fs.Config = {}) {
     super(ctx, 'std:fs')
@@ -579,7 +580,9 @@ export class Fs extends Service<Fs.Intercept> {
 
   /**
    * Resolve unless the operation is known to be denied: a missing location
-   * rejects with `NotFound`, and a denial by the storage with `PermissionDenied`.
+   * rejects with `NotFound`, a denial by the storage with `PermissionDenied`,
+   * an undeclared `mode` throws `TypeError`, and a provider without `access()`
+   * rejects with `NotSupported`.
    */
   async access(path: Path, mode: AccessMode): Promise<void> {
     // checked here, so that a provider receives only the modes it is declared to receive
@@ -818,7 +821,11 @@ export class Fs extends Service<Fs.Intercept> {
     }
   }
 
-  /** Watch a file or a directory. The watch ends with the calling fiber. */
+  /**
+   * Watch a file or a directory. Throws `NoProvider` if no provider is mounted
+   * for `path`, or `NotSupported` if the mounted provider does not implement
+   * `watch()`. The watch ends with the calling fiber.
+   */
   watch(path: Path, options: WatchOptions = {}): Watcher {
     const url = this.resolve(path)
     const mount = this._route(url)
@@ -992,9 +999,14 @@ export interface BaseFs extends FsProvider {}
 
 /** A provider that mounts itself at `config.mount`. */
 export abstract class BaseFs {
+  /** Services required by `BaseFs` providers. */
   static inject = ['std:fs']
 
-  constructor(public ctx: Context, config: BaseFs.Config) {
+  constructor(
+    /** Context in which this provider is registered. */
+    protected ctx: Context,
+    config: BaseFs.Config,
+  ) {
     ctx.std.fs.mount(config.mount, this)
   }
 }

@@ -75,24 +75,24 @@ describe('CLI Service', () => {
 
   describe('parseType', () => {
     it('should handle regex type', () => {
-      const type = ctx.std.cli.parseType(/^\d+$/)
+      const type = ctx.std.cli['parseType'](/^\d+$/)
       expect(type.parse('123')).to.equal('123')
       expect(() => type.parse('abc')).to.throw()
     })
 
     it('should handle array type (enum)', () => {
-      const type = ctx.std.cli.parseType(['foo', 'bar', 'baz'] as const)
+      const type = ctx.std.cli['parseType'](['foo', 'bar', 'baz'] as const)
       expect(type.parse('foo')).to.equal('foo')
       expect(() => type.parse('qux')).to.throw()
     })
 
     it('should handle function type', () => {
-      const type = ctx.std.cli.parseType((s: string) => parseInt(s))
+      const type = ctx.std.cli['parseType']((s: string) => parseInt(s))
       expect(type.parse('42')).to.equal(42)
     })
 
     it('should handle undefined (default to string)', () => {
-      const type = ctx.std.cli.parseType(undefined)
+      const type = ctx.std.cli['parseType'](undefined)
       expect(type.parse('hello')).to.equal('hello')
     })
   })

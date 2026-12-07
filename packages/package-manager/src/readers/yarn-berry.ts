@@ -74,7 +74,7 @@ interface YarnPackagePaths {
  * data of the pnpm linker is recorded:
  *
  * - by yarn 4, in `linkersCustomData` under `{"name":"PnpmLinker","version":3}`;
- * - by yarn 3.2 and later, in `installersCustomData` under `{"name":"PnpmInstaller","version":2}`.
+ * - by yarn 3.2–3.x, in `installersCustomData` under `{"name":"PnpmInstaller","version":2}`.
  */
 interface YarnInstallState {
   linkersCustomData?: Map<string, { pathsByLocator: Map<string, YarnPackagePaths> }>
@@ -129,8 +129,9 @@ function stringifyIdent(ident: YarnIdent) {
 /**
  * Read the install state of the pnpm linker from the install state file,
  * which records the location of every package. Yarn serializes the file with
- * `v8.serialize()` of the Node.js that runs it. The installed packages are
- * read only for the real directory and the manifest of a local target.
+ * `v8.serialize()` of the Node.js that runs it. The real directory is read
+ * only for `SOFT` packages, and the manifest is read for every package whose
+ * reference is not `npm:`.
  */
 export async function readYarnBerryIsolatedState(root: string, installStatePath: string): Promise<InstallState> {
   const realRoot = await realpath(root).catch(() => resolve(root))

@@ -10,15 +10,16 @@ function formatPath(path: StandardSchemaV1.Issue['path']) {
   return ValidationError.normalizePath(path).map(String).join('.')
 }
 
-/** Error thrown when component configuration fails Standard Schema validation. */
+/** Error thrown when a value fails Standard Schema validation. */
 export class ValidationError extends TypeError {
   name = 'ValidationError'
 
   constructor(
-    /** Standard Schema validation issues reported for the configuration. */
+    /** Standard Schema validation issues reported for the value. */
     public issues: readonly StandardSchemaV1.Issue[],
+    message = 'invalid config',
   ) {
-    super(`invalid config:\n` + issues.map(issue => {
+    super(`${message}:\n` + issues.map(issue => {
       if (issue.path?.length) {
         return `  - ${issue.message} (at ${formatPath(issue.path)})`
       } else {
@@ -188,7 +189,7 @@ const AsyncGeneratorFunction = async function* () {}.constructor
 export function isConstructor(func: any): func is new (...args: any) => any {
   // async function or arrow function
   if (!func.prototype) return false
-  // generator function or malformed definition
+  // generator function (a malformed definition is not rejected: `mock.fn()` is proxied)
   // we cannot use below check because `mock.fn()` is proxied
   // if (func.prototype.constructor !== func) return false
   if (func instanceof GeneratorFunction) return false
@@ -339,7 +340,7 @@ function applyTraceable(proxy: any, value: any, thisArg: any, args: any[]) {
 
 /** @internal */
 export function createCallable(name: string, proto: {}, tracker: Tracker) {
-  const self = function (...args: any[]) {
+  const self = function (this: any, ...args: any[]) {
     const proxy = createTraceable(self['ctx'], self, tracker)
     return Reflect.apply(proxy, this, args)
   }

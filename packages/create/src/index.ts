@@ -52,17 +52,17 @@ async function confirm(message: string) {
   return yes as boolean
 }
 
-export interface YarnRc {
+interface YarnRc {
   yarnPath?: string
   [key: string]: any
 }
 
-export interface StageYarnAgent {
+interface StageYarnAgent {
   name: string
   version?: string
 }
 
-export interface StageYarnOptions {
+interface StageYarnOptions {
   rootDir: string
   registry: string
   agent: StageYarnAgent | undefined
@@ -89,7 +89,7 @@ export interface StageYarnOptions {
  * 5. Any other yarn case (2+/3+/4+ without yarnPath, or yarnPath with a
  *    non-standard path) → no-op.
  */
-export async function stageYarnBin(options: StageYarnOptions): Promise<void> {
+async function stageYarnBin(options: StageYarnOptions): Promise<void> {
   const { rootDir: dir, registry, agent, fetcher = fetch } = options
   const cacheDir = options.cacheDir ?? join(paths.cache, '.yarn/releases')
   const tempDir = options.tempDir ?? join(paths.temp, '@yarnpkg/cli-dist')
@@ -187,10 +187,21 @@ function isTimeoutError(error: unknown) {
     || cause === 'HeadersTimeoutError' || cause === 'BodyTimeoutError'
 }
 
+export interface ScaffoldOptions {
+  /** Framework display name used in prompts and banner output. */
+  name?: string
+  /** Scaffolder version printed in the banner. */
+  version?: string
+  /** Default npm template package name when `--template` is not passed. */
+  template?: string
+  /** Network request timeout in milliseconds. */
+  timeout?: number
+}
+
 class Scaffold {
   registry?: string
 
-  constructor(public options: Record<string, any> = {}) {}
+  constructor(public options: ScaffoldOptions = {}) {}
 
   async getName() {
     if (argv._[0]) return '' + argv._[0]
@@ -389,6 +400,7 @@ class Scaffold {
   }
 }
 
-export default function scaffold(options: Record<string, any> = {}) {
+/** Interactively scaffold a new Cordis application from a template package. */
+export default function scaffold(options: ScaffoldOptions = {}) {
   return new Scaffold(options).start()
 }

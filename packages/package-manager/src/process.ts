@@ -175,7 +175,7 @@ export function run(file: string, args: string[], options: RunOptions): Promise<
 
     child.on('error', (error) => {
       failure ??= error
-      // a process that could not be spawned emits no `close`
+      // settle immediately when spawning fails rather than waiting for `close`
       if (child.pid === undefined) {
         clearTimeout(timer)
         signal?.removeEventListener('abort', onAbort)
