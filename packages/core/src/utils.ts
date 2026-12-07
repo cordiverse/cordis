@@ -340,7 +340,7 @@ function applyTraceable(proxy: any, value: any, thisArg: any, args: any[]) {
 
 /** @internal */
 export function createCallable(name: string, proto: {}, tracker: Tracker) {
-  const self = function (...args: any[]) {
+  const self = function (this: any, ...args: any[]) {
     const proxy = createTraceable(self['ctx'], self, tracker)
     return Reflect.apply(proxy, this, args)
   }

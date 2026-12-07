@@ -637,7 +637,7 @@ export class Include implements SpecHost {
   private async _loop() {
     // `_draining` is set before the loop can end, and cleared in the same
     // step as the last check, so that a later change starts a new loop
-    await undefined
+    await Promise.resolve()
     try {
       while (this.dirtyRead || this.dirtyWrite) {
         if (this.dirtyRead) {
