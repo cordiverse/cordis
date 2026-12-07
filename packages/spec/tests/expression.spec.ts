@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evaluate, ExprTrace, interpolate, isJsExpr, isRawValue } from '../src/index.ts'
+import { evaluate, ExprTrace, interpolate, isJsExpr, isRawValue } from '../src/expression.ts'
 
 describe('expression evaluation', () => {
   const trace: ExprTrace = {

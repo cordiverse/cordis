@@ -13,7 +13,6 @@ import {
 import { applyPatches, embeddedList, PatchIndex, PatchOptions, routeJournal } from './patch.ts'
 import { dumpYaml, parseSyntax, seek, seekExpr, Syntax, unresolvedAliases } from './yaml.ts'
 
-export { GROUP_NAME, members } from './journal.ts'
 export type { PatchOptions } from './patch.ts'
 
 const types: Record<string, string> = {
@@ -333,11 +332,14 @@ export class Include implements SpecHost {
    * Wait until the running read and write loop has finished. After a failed
    * read, the loop stops with any pending write retained for the next trigger.
    */
-  async flush() {
+  protected async flush() {
     while (this._draining) await this._draining
   }
 
-  /** Re-read the file, reconcile the tree with it, and wait for the read and write loop to finish. */
+  /**
+   * Re-read the file, reconcile the tree with it, and wait for the read and write loop to finish.
+   * @experimental
+   */
   refresh() {
     this.dirtyRead = true
     // before the initial read completes, the read is left to `[Service.init]()`
@@ -345,8 +347,7 @@ export class Include implements SpecHost {
     return this.flush()
   }
 
-  // SpecHost
-
+  /** @experimental */
   locate(spec: Spec, path: PropertyKey[], offset?: number): SourceLocation | undefined {
     const id = spec.config.id
     if (!id || this._specs.get(id) !== spec || !this.cache || !this._applied) return
@@ -360,11 +361,13 @@ export class Include implements SpecHost {
     return route && this._at(route, this.cache, offset)
   }
 
+  /** @experimental */
   report(type: 'apply' | 'reload' | 'unload', fiber: Fiber, spec: Spec) {
     if (!this.config.logger || spec.config.name === GROUP_NAME) return
     this._logger?.info('%s component %C', type, spec.config.name)
   }
 
+  /** @experimental */
   commit(spec: Spec, patch: Partial<SpecConfig>) {
     const id = spec.config.id
     if (!id || this._specs.get(id) !== spec) return
@@ -374,11 +377,13 @@ export class Include implements SpecHost {
     this._commit()
   }
 
+  /** @experimental */
   attach(spec: Spec) {
     const id = spec.config.id
     if (id && this._owns(spec)) this._specs.set(id, spec)
   }
 
+  /** @experimental */
   detach(spec: Spec, task: Promise<void>) {
     const id = spec.config.id
     if (id && this._specs.get(id) === spec) this._specs.delete(id)
@@ -415,8 +420,6 @@ export class Include implements SpecHost {
       return
     }
   }
-
-  // declarations
 
   /** Return the live `Spec` instance with the given declaration `id`, if present. */
   resolve(id: string) {
@@ -518,8 +521,6 @@ export class Include implements SpecHost {
     return !!group && group.config.name === GROUP_NAME && this._specs.get(group.config.id!) === group
   }
 
-  // reconciliation
-
   /**
    * Reconcile the root group with the accepted input. With `patches`, try
    * them in place of the accepted patches first, which keeps the accepted
@@ -614,8 +615,6 @@ export class Include implements SpecHost {
     const { line, col } = lines.linePos(offset)
     return { filename: this.filename, line, column: col }
   }
-
-  // file
 
   private async _readInitial() {
     try {

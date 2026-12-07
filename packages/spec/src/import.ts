@@ -34,7 +34,10 @@ export class ModuleNotFoundError extends Error {
   }
 }
 
-/** The `import` method of Node's internal ESM loader. */
+/**
+ * The `import` method of Node's internal ESM loader.
+ * @experimental
+ */
 export type Importer = (specifier: string, parentURL: string | undefined, importAttributes: ImportAttributes) => Promise<any>
 
 /**
@@ -62,7 +65,10 @@ function resolveImporter(): Importer | undefined {
 // `null` until resolved
 let importer: Importer | undefined | null = null
 
-/** The importer through which components are imported, if any. */
+/**
+ * The importer through which components are imported, if any.
+ * @experimental
+ */
 export function getImporter() {
   if (importer === null) importer = resolveImporter()
   return importer
@@ -71,6 +77,7 @@ export function getImporter() {
 /**
  * Replace the importer; `undefined` imports with the dynamic `import()`.
  * @returns the previous importer.
+ * @experimental
  */
 export function setImporter(value: Importer | undefined) {
   const previous = getImporter()
@@ -78,7 +85,10 @@ export function setImporter(value: Importer | undefined) {
   return previous
 }
 
-/** Get the component exported by a module namespace. */
+/**
+ * Get the component exported by a module namespace.
+ * @experimental
+ */
 export function unwrapExports(exports: any) {
   if (exports === null || exports === undefined) return exports
   exports = exports.default ?? exports

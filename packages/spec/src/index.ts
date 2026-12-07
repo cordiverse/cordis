@@ -5,9 +5,10 @@ import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
 import { formatLocation, interpolate, isJsExpr, isRawValue, JsExpr, SourceLocation, swap } from './expression.ts'
 import { callHost, isObject, SpecRuntime } from './runtime.ts'
 
-export * from './expression.ts'
-/** @internal */
-export * from './import.ts'
+export { isJsExpr, isRawValue } from './expression.ts'
+export type { JsExpr, RawValue, SourceLocation } from './expression.ts'
+export { getImporter, setImporter, unwrapExports } from './import.ts'
+export type { Importer } from './import.ts'
 
 declare module 'cordis' {
   interface Context {

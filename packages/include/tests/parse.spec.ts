@@ -28,7 +28,7 @@ describe('Include parse', () => {
     expect(app.config('a').value).toBe('#1')
 
     app.update('a', { config: { tag: 'a', value: { __jsExpr: "'#' + 2" } } })
-    await app.include().flush()
+    await app.include()['flush']()
     const text = await app.text()
     expect(text).toContain(`    value: !!js "'#' + 2"\n`)
 

@@ -52,7 +52,7 @@ describe('Include watch', () => {
     // an external edit reaches the tree through the watch alone
     const external = dump([component('a', 3)])
     await app.write(external)
-    await app.include().flush()
+    await app.include()['flush']()
     await app.include().settle()
     expect(app.config('a')?.value).toBe(3)
 

@@ -2,11 +2,10 @@
   "extends": "../../../tsconfig.test",
   "compilerOptions": {
     "paths": {},
+    "noImplicitThis": false,
+    "strictFunctionTypes": false,
   },
   "include": [
     "**/*",
-  ],
-  "references": [
-    { "path": ".." },
   ],
 }

@@ -16,6 +16,7 @@
     "yakumo": "node --expose-internals --import tsx --import @cordisjs/unyaml node_modules/yakumo/lib/cli.js",
     "postinstall": "yarn yakumo postinstall",
     "build": "yarn yakumo esbuild && yarn yakumo tsc",
+    "typecheck": "node -e \"import('node:fs').then(async ({ globSync }) => { const { spawnSync } = await import('node:child_process'); const files = globSync('packages/**/tests/tsconfig.json').sort(); const res = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', '-b', ...files], { stdio: 'inherit' }); process.exit(res.status ?? 1) })\"",
     "test": "yarn yakumo vitest --import tsx",
     "test:text": "shx rm -rf coverage && yarn test --coverage --coverage.reporter text",
     "test:json": "shx rm -rf coverage && yarn test --coverage --coverage.reporter json",
