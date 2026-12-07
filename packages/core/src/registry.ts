@@ -50,7 +50,6 @@ export namespace Inject {
   /**
    * Normalize an array, object or decorator-inherited `Inject` declaration into
    * a plain map from service name to intercept metadata (or `null`).
-   * @experimental
    */
   export function resolve(inject: Inject | null | undefined, result: Dict = Object.create(null)) {
     if (!inject) return result

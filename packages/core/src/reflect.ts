@@ -206,7 +206,7 @@ export class ReflectService {
    * Map from isolation realm symbols to active service implementation records.
    * @experimental
    */
-  public store: Dict<Impl, symbol> = Object.create(null)
+  store: Dict<Impl, symbol> = Object.create(null)
   private props: Dict<Property> = Object.create(null)
   private _implCounter = 0
 
@@ -312,7 +312,7 @@ export class ReflectService {
    * Re-evaluate fibers depending on `names` within isolation realms matching `filter`.
    * @experimental
    */
-  notify(names: string[], filter = (ctx: Context, name: string) => ctx[symbols.isolate][name] === this.ctx[symbols.isolate][name]) {
+  notify(names: readonly string[], filter = (ctx: Context, name: string) => ctx[symbols.isolate][name] === this.ctx[symbols.isolate][name]) {
     for (const runtime of this.ctx.registry.values()) {
       for (const fiber of [...runtime.fibers]) {
         let hasUpdate = false
@@ -369,15 +369,15 @@ export class ReflectService {
    * @param mixins - property names to forward as-is, or a map from source keys to context keys.
    * @experimental
    */
-  mixin<K extends string & keyof Context>(name: K, mixins: (string & keyof Context & keyof Context[K])[] | Dict<string>): Disposable<Promise<void>>
+  mixin<K extends string & keyof Context>(name: K, mixins: readonly (string & keyof Context & keyof Context[K])[] | Dict<string>): Disposable<Promise<void>>
   /**
    * Forward selected members of `source` onto `ctx` as accessors.
    * @param mixins - property names to forward as-is, or a map from source keys to context keys.
    * @experimental
    */
-  mixin<T extends {}>(source: T, mixins: (string & keyof Context & keyof T)[] | Dict<string>): Disposable<Promise<void>>
-  mixin(source: any, mixins: string[] | Dict<string>): Disposable<Promise<void>>
-  mixin(source: any, mixins: string[] | Dict<string>) {
+  mixin<T extends {}>(source: T, mixins: readonly (string & keyof Context & keyof T)[] | Dict<string>): Disposable<Promise<void>>
+  mixin(source: any, mixins: readonly string[] | Dict<string>): Disposable<Promise<void>>
+  mixin(source: any, mixins: readonly string[] | Dict<string>) {
     const self = this
     return this.ctx.fiber.effect(function* () {
       const entries = Array.isArray(mixins) ? mixins.map(key => [key, key]) : Object.entries(mixins)

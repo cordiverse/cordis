@@ -44,6 +44,7 @@
     "cordis": "^4.0.0-rc.15"
   },
   "dependencies": {
+    "cosmokit": "^1.8.1",
     "file-type": "^20.4.1",
     "mime-types": "^2.1.35",
     "picomatch": "^4.0.0",

@@ -326,7 +326,7 @@ export const apply = ctx => ctx.on('hmr-watch/shadow', () => value)
   it('only reports a change to a host module', async () => {
     await setup()
     const path = await load('host.ts', component('host', 'v1'))
-    ctx.std.hmr.hostModules.add(pathToFileURL(path).href)
+    ctx.std.hmr['hostModules'].add(pathToFileURL(path).href)
     const warnings: string[] = []
     ctx.logger.exporter({
       export(message) {

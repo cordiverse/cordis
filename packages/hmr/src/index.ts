@@ -148,7 +148,7 @@ class Hmr extends Service {
   static inject = ['std:fs']
 
   /** The local path of `ctx.std.fs.baseUrl`. `watch.files` and logged paths are relative to it. */
-  public baseDir: string
+  baseDir: string
 
   /** Node's internal ESM loader. */
   private _loader: ModuleLoader
@@ -159,7 +159,7 @@ class Hmr extends Service {
    * The dependency tree of the main entry point. A change to any of these
    * modules can only be applied by restarting the process.
    */
-  public hostModules = new Set<string>()
+  private hostModules = new Set<string>()
 
   /** The tail of the transaction queue. */
   private _queue: Promise<void> = Promise.resolve()

@@ -43,7 +43,7 @@ export interface SpecHost {
   /** Host context whose `std:fs` resolves relative `name` values and whose `logger` reports errors. */
   ctx: Context
   /** Locate a value (or an offset inside a JS expression) of the declaration of `spec` in its source. */
-  locate?(spec: Spec, path: PropertyKey[], offset?: number): SourceLocation | undefined
+  locate?(spec: Spec, path: readonly PropertyKey[], offset?: number): SourceLocation | undefined
   /** Report a lifecycle step of the inner fiber of `spec`. */
   report?(type: 'apply' | 'reload' | 'unload', fiber: Fiber, spec: Spec): void
   /**
@@ -157,14 +157,14 @@ export class Spec {
   }
 
   /** The host of this spec, read from `ctx[Spec.hostKey]` on construction. */
-  public readonly host: SpecHost
+  readonly host: SpecHost
 
   /**
    * The context of this declaration, which is the isolation boundary: it owns
    * the isolate map of the declaration, and its `fiber` is the spec fiber.
    * @experimental
    */
-  public ctx: Context
+  ctx: Context
   private _baseUrl?: string
   /** The local realm: the symbol of each service isolated with `true`. */
   private _realm: Dict<symbol> = Object.create(null)

@@ -376,5 +376,5 @@ export interface Events {
    * @experimental
    * @mode emit
    */
-  'internal/dispatch'(mode: DispatchMode, name: string | symbol, args: any[], thisArg: any): void
+  'internal/dispatch'(mode: DispatchMode, name: string | symbol, args: readonly any[], thisArg: any): void
 }

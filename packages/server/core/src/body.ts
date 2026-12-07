@@ -92,7 +92,7 @@ export class Request {
   /** Return the media types accepted by the request `Accept` header, ordered by preference. */
   accepts(): string[]
   /** Return the best matching media type from `types` against the request `Accept` header, or `false` if none match. */
-  accepts(types: string[]): string | false
+  accepts(types: readonly string[]): string | false
   /** Return the best matching media type from `types` against the request `Accept` header, or `false` if none match. */
   accepts(...types: string[]): string | false
   accepts(...args: any[]) {

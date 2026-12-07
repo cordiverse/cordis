@@ -369,6 +369,7 @@ __metadata:
     "@cordisjs/server": "npm:^2.0.0-rc.1"
     "@types/mime-types": "npm:^2.1.4"
     cordis: "npm:^4.0.0-rc.15"
+    cosmokit: "npm:^1.8.1"
     file-type: "npm:^20.4.1"
     mime-types: "npm:^2.1.35"
     picomatch: "npm:^4.0.0"
