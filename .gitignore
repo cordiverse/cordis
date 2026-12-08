@@ -2,6 +2,7 @@ lib
 dist
 
 /external
+/docs/.release
 
 .pnp.*
 .yarn/*

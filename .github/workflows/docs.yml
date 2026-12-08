@@ -1,0 +1,107 @@
+name: Docs
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - name: Check
+        uses: cordiverse/docs-theme/check@canary
+        with:
+          path: docs
+
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - name: Install Corepack
+        run: npm install -g --force corepack@latest
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install
+        run: yarn
+      - name: API Catalog
+        uses: cordiverse/api-catalog/build@canary
+        with:
+          out: docs/.release/api-catalog.json
+      - name: Twoslash
+        uses: cordiverse/docs-theme/twoslash@canary
+        with:
+          path: docs
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: docs-release
+          path: docs/.release/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  publish:
+    needs: [check, build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+      - name: Download
+        uses: actions/download-artifact@v4
+        with:
+          name: docs-release
+          path: docs/.release/
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          stage=$(mktemp -d)
+          mkdir -p "$stage/docs"
+          tar -C docs --exclude=node_modules -cf - . | tar -C "$stage/docs" -xf -
+          git_dir=$(git rev-parse --absolute-git-dir)
+          export GIT_INDEX_FILE="$stage.index"
+          git -C "$stage" --git-dir="$git_dir" --work-tree="$stage" add --all --force .
+          tree=$(git --git-dir="$git_dir" write-tree)
+          unset GIT_INDEX_FILE
+
+          current=""
+          if git fetch --depth=1 origin refs/heads/docs-release:refs/remotes/origin/docs-release 2>/dev/null; then
+            current=$(git rev-parse 'refs/remotes/origin/docs-release^{tree}')
+          fi
+          if [ "$tree" = "$current" ]; then
+            echo "The content of docs-release is unchanged."
+            exit 0
+          fi
+
+          commit=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit-tree "$tree" -m "docs: release $GITHUB_SHA")
+          git push --force origin "$commit:refs/heads/docs-release"
+          gh workflow run deploy.yml --repo cordiverse/docs --ref main \
+            -f source="$GITHUB_REPOSITORY" -f sha="$GITHUB_SHA"
