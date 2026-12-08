@@ -402,7 +402,7 @@ export class Http extends Service<Http.Intercept> {
    * Register a proxy dispatcher factory for one or more URL schemes (without trailing `:`), returning a disposer.
    * @experimental
    */
-  proxy(name: string[], factory: (url: URL) => Dispatcher) {
+  proxy(name: readonly string[], factory: (url: URL) => Dispatcher) {
     return this.ctx.effect(() => {
       for (const key of name) {
         this._proxies[key] = factory

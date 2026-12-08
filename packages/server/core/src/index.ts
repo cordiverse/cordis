@@ -78,12 +78,12 @@ export abstract class Route {
     protected readonly server: Server,
     label: string,
     /** Path pattern or regular expression matched by this route. */
-    public readonly path: string | RegExp,
+    readonly path: string | RegExp,
     /**
      * Route-level options merged with matching intercept overrides.
      * @experimental
      */
-    public readonly options: Route.Options,
+    readonly options: Route.Options,
   ) {
     this.config = server[Server.resolveIntercept]()
     this.fiber = server['ctx'].fiber
@@ -171,7 +171,7 @@ export class HttpRoute extends Route {
   constructor(
     server: Server,
     /** Lowercase HTTP method matched by this route, or `'all'` for any method. */
-    public readonly method: string,
+    readonly method: string,
     path: string | RegExp,
     private readonly callback: Middleware,
     options: Route.Options = {},
@@ -226,17 +226,17 @@ class Server extends Service<Server.Intercept> {
    * Registered HTTP routes evaluated in registration order.
    * @experimental
    */
-  public readonly httpRoutes = new DisposableList<HttpRoute>()
+  readonly httpRoutes = new DisposableList<HttpRoute>()
   /**
    * Registered WebSocket routes evaluated in registration order during upgrade.
    * @experimental
    */
-  public readonly wsRoutes = new DisposableList<WsRoute>()
+  readonly wsRoutes = new DisposableList<WsRoute>()
 
   /** Bind host address once the server has started listening. */
-  public host!: string
+  host!: string
   /** Bound TCP port once the server has started listening. */
-  public port!: number
+  port!: number
 
   constructor(ctx: Context, private config: Server.Config) {
     super(ctx, 'std:server')

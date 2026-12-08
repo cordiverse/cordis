@@ -69,7 +69,7 @@ export class EntryRef {
     /** Owning file system service. */
     protected readonly fs: Fs,
     /** Resolved URL of the referenced entry. */
-    public readonly url: URL,
+    readonly url: URL,
   ) {}
 
   /** the last name of the location, decoded */

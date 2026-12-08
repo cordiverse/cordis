@@ -78,18 +78,12 @@ export class DisposableList<T extends WeakKey> {
   private tail = new Map<number, T>()
   private weak = new WeakMap<T, number>()
 
-  /**
-   * Number of entries currently in the list.
-   * @experimental
-   */
+  /** Number of entries currently in the list. */
   get length() {
     return this.head.size + this.tail.size
   }
 
-  /**
-   * Append `value` to the end of the list and return a disposer that removes this insertion.
-   * @experimental
-   */
+  /** Append `value` to the end of the list and return a disposer that removes this insertion. */
   push(value: T) {
     const sn = ++this.sn
     this.tail.set(sn, value)
@@ -99,10 +93,7 @@ export class DisposableList<T extends WeakKey> {
     }
   }
 
-  /**
-   * Prepend `value` to the start of the list and return a disposer that removes this insertion.
-   * @experimental
-   */
+  /** Prepend `value` to the start of the list and return a disposer that removes this insertion. */
   unshift(value: T) {
     const sn = -++this.sn
     this.head.set(sn, value)
@@ -112,20 +103,14 @@ export class DisposableList<T extends WeakKey> {
     }
   }
 
-  /**
-   * Remove the most recent insertion of `value` from the list.
-   * @experimental
-   */
+  /** Remove the most recent insertion of `value` from the list. */
   delete(value: T) {
     const sn = this.weak.get(value)
     if (!sn) return
     ;(sn < 0 ? this.head : this.tail).delete(sn)
   }
 
-  /**
-   * Remove all entries and return them in iteration order.
-   * @experimental
-   */
+  /** Remove all entries and return them in iteration order. */
   drain() {
     const values = [...this]
     this.head.clear()

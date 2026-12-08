@@ -139,7 +139,7 @@ describe('Hmr.reconcile', () => {
     } finally {
       process.argv[1] = argv
     }
-    expect([...ctx.std.hmr.hostModules]).to.include.members([pathToFileURL(main).href, pathToFileURL(dep).href])
+    expect([...ctx.std.hmr['hostModules']]).to.include.members([pathToFileURL(main).href, pathToFileURL(dep).href])
   })
 
   it('replaces an entry component in place', async () => {
@@ -708,7 +708,7 @@ export const derived = value + extra
     const path = await load('host/host.ts', component('host', 'v1'))
     const other = await load('host/other.ts', component('other', 'v1'))
     const url = pathToFileURL(path).href
-    ctx.std.hmr.hostModules.add(url)
+    ctx.std.hmr['hostModules'].add(url)
 
     writeFileSync(path, component('host', 'v2'))
     writeFileSync(other, component('other', 'v2'))

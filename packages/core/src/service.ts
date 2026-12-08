@@ -46,7 +46,7 @@ export abstract class Service<out T = never> {
   declare [symbols.metadata]: T
 
   /** The service name under which this instance is registered. */
-  public name!: string
+  name!: string
 
   /** Register this instance as service `name` on `ctx`. */
   constructor(

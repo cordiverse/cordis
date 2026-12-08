@@ -58,11 +58,11 @@ export class ConfigFileError extends Error {
 
   constructor(
     /** Pipeline stage at which the failure occurred. */
-    public readonly stage: ConfigStage,
+    readonly stage: ConfigStage,
     path: string,
     cause: unknown,
     /** Structured issues with optional source locations associated with the failure. */
-    public readonly issues: ConfigIssue[] = [],
+    readonly issues: readonly ConfigIssue[] = [],
   ) {
     super([`failed to ${stage} config file ${path}`, ...issues.map(({ message, location }) => {
       if (!location) return `  - ${message}`
@@ -237,9 +237,9 @@ export class Include implements SpecHost {
   static inject = ['std:fs']
 
   /** The host context, whose `std:fs` resolves against the directory of the file. */
-  public ctx: Context
+  ctx: Context
   /** Resolved URL of the included configuration file. */
-  public readonly url: URL
+  readonly url: URL
   private filename: string
   private type: string
 
@@ -348,7 +348,7 @@ export class Include implements SpecHost {
   }
 
   /** @experimental */
-  locate(spec: Spec, path: PropertyKey[], offset?: number): SourceLocation | undefined {
+  locate(spec: Spec, path: readonly PropertyKey[], offset?: number): SourceLocation | undefined {
     const id = spec.config.id
     if (!id || this._specs.get(id) !== spec || !this.cache || !this._applied) return
     // values changed at runtime are not written anywhere yet
@@ -582,7 +582,7 @@ export class Include implements SpecHost {
   }
 
   /** Where the value at `path` of the entry `id` is written. */
-  private _route(id: string, path: PropertyKey[], data: SpecConfig[], patches: PatchOptions[], index: PatchIndex): Route | undefined {
+  private _route(id: string, path: readonly PropertyKey[], data: SpecConfig[], patches: PatchOptions[], index: PatchIndex): Route | undefined {
     const owner = path.length ? index.key(id, String(path[0])) : index.entry(id)
     if (owner.type === 'patch') return { outer: true, path: [owner.index, ...path] }
     if (owner.type === 'embedded') {

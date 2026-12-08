@@ -177,11 +177,11 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    * Unique identifier within the registry; `0` for the root fiber and `null` once disposed.
    * @experimental
    */
-  public uid: number | null
+  uid: number | null
   /** Context created for this fiber's component. */
-  public readonly ctx: Context
+  readonly ctx: Context
   /** Dispose this fiber (or restart the root fiber) and resolve once teardown completes. */
-  public readonly dispose: () => Promise<void>
+  readonly dispose: () => Promise<void>
 
   private _state = FiberState.PENDING
   private _inertia: Promise<void> | undefined
@@ -221,7 +221,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
      * Lifecycle hooks and stack-capture options for the fiber.
      * @experimental
      */
-    public readonly options: Fiber.Options = {},
+    readonly options: Fiber.Options = {},
   ) {
     const getStack = options.getStack ?? (() => [])
 

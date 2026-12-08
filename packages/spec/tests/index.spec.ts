@@ -344,7 +344,7 @@ describe('Spec', () => {
         }
       }, { Config: numberConfig })
 
-      const located: [PropertyKey[], number | undefined][] = []
+      const located: [readonly PropertyKey[], number | undefined][] = []
       const hosted = withHost(root, {
         locate(_spec, path, offset) {
           located.push([path, offset])
@@ -804,7 +804,7 @@ describe('Spec', () => {
 
       // expression error with locate relocates using path + offset
       errors.length = 0
-      const exprOffsets: [PropertyKey[], number | undefined][] = []
+      const exprOffsets: [readonly PropertyKey[], number | undefined][] = []
       const { spec: exprSpec } = await mount(withHost(root, {
         locate(_spec, path, offset) {
           exprOffsets.push([path, offset])
