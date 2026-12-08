@@ -3,6 +3,22 @@ import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { captureLogs, Counter, getHookSnapshot, sleep } from './utils.ts'
 
+class Reader extends Service {
+  constructor(ctx: Context) {
+    super(ctx, 'reader')
+  }
+
+  read() {
+    return this.ctx.get('foo')
+  }
+}
+
+declare module '../src/index.ts' {
+  interface Context {
+    reader: Reader
+  }
+}
+
 describe('Service', () => {
   it('pending inject', async () => {
     class Foo extends Service {
@@ -235,7 +251,7 @@ describe('Service', () => {
     await started.promise
     expect(provider.state).to.equal(FiberState.UPDATING)
 
-    // a strict lookup and a new consumer both see the provider
+    // a lookup and a new consumer both see the provider
     expect(root.get('foo')).to.deep.equal({ value: 1 })
     const child = root.inject(['foo'], consumer)
     await child
@@ -246,6 +262,65 @@ describe('Service', () => {
     await provider
     expect(provider.state).to.equal(FiberState.ACTIVE)
     expect(child.ctx.foo.value).to.equal(1)
+    await root.fiber.dispose()
+  })
+
+  it('exposes a loading provider to its own fiber and descendants through ctx.get()', async () => {
+    const root = new Context()
+    const release = Promise.withResolvers<void>()
+    const seen: unknown[] = []
+    const provider = root.use({
+      async apply(ctx: Context) {
+        ctx.provide('foo', { value: 1 })
+        seen.push(ctx.get('foo'))
+        ctx.use((ctx: Context) => {
+          seen.push(ctx.get('foo'))
+        })
+        await release.promise
+      },
+    })
+    await sleep()
+    expect(provider.state).to.equal(FiberState.LOADING)
+    expect(seen).to.deep.equal([{ value: 1 }, { value: 1 }])
+
+    // other fibers do not see the provider before it is ready
+    expect(root.get('foo')).to.be.undefined
+    release.resolve()
+    await root.fiber.dispose()
+  })
+
+  it('exposes an unloading provider to its dependents through ctx.get()', async () => {
+    const root = new Context()
+    const seen: unknown[] = []
+    const provider = root.use((ctx: Context) => {
+      ctx.provide('foo', { value: 1 })
+    })
+    await provider
+    const dependent = root.inject(['foo'], (ctx) => {
+      ctx.effect(() => () => {
+        seen.push(provider.isReady, ctx.foo, ctx.get('foo'))
+      })
+    })
+    await dependent
+    await provider.dispose()
+    expect(seen).to.deep.equal([false, { value: 1 }, { value: 1 }])
+  })
+
+  it('resolves the exemption of ctx.get() at the def site of a service method', async () => {
+    const root = new Context()
+    await root.use(Reader)
+    const seen: unknown[] = []
+    const release = Promise.withResolvers<void>()
+    const provider = root.inject(['reader'], async (ctx) => {
+      ctx.provide('foo', { value: 1 })
+      // the reader is neither the provider nor its descendant
+      seen.push(ctx.reader.read())
+      await release.promise
+    })
+    await sleep()
+    expect(provider.state).to.equal(FiberState.LOADING)
+    expect(seen).to.deep.equal([undefined])
+    release.resolve()
     await root.fiber.dispose()
   })
 
