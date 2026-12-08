@@ -28,4 +28,4 @@ jobs:
       - name: Install
         run: yarn
       - name: API Catalog
-        uses: cordiverse/api-catalog@v0
+        uses: cordiverse/api-catalog/check@canary

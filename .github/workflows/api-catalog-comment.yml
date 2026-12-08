@@ -16,4 +16,4 @@ jobs:
 
     steps:
       - name: Post Comment
-        uses: cordiverse/api-catalog/comment@v0
+        uses: cordiverse/api-catalog/comment@canary
