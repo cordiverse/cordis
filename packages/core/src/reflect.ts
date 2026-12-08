@@ -154,7 +154,7 @@ export class ReflectService {
 
         // a fiber-less def site cannot declare `inject` at all, so it keeps the unchecked root access.
         const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
-        if (!defSite.fiber.runtime) return ctx.reflect.get(prop, false)
+        if (!defSite.fiber.runtime) return getTraceable(ctx, ctx.reflect._getImpl(prop, false)?.value)
         return ctx.events.waterfall('internal/get', ctx, prop, error, () => {
           const result = locate(defSite, prop)
           if (!result) throw error
@@ -223,13 +223,23 @@ export class ReflectService {
   }
 
   /**
-   * Read a service value directly from the store without requiring `inject`.
-   * @param strict - when `true` (default), returns `undefined` unless the providing fiber is ready (`fiber.isReady`).
+   * Get a service value without requiring `inject`.
+   * - If no fiber provides the service in the current isolation realm, returns `undefined`.
+   * - If the providing fiber is {@link Fiber.isReady | ready}, returns the service.
+   * - If the calling fiber or one of its ancestors provides the service, or the calling code has the service injected,
+   *   returns the service.
+   * - Otherwise, returns `undefined`.
    */
-  get<K extends string & keyof Context>(name: K, strict?: boolean): undefined | Context[K]
-  get(name: string, strict?: boolean): any
-  get(name: string, strict = true) {
-    return getTraceable(this.ctx, this._getImpl(name, strict)?.value)
+  get<K extends string & keyof Context>(name: K): undefined | Context[K]
+  get(name: string): any
+  get(name: string) {
+    const impl = this._getImpl(name, false)
+    if (!impl) return
+    if (!impl.ctx.fiber.isReady) {
+      const defSite = this[symbols.caller] ?? this.ctx
+      if (locate(defSite, name)?.impl !== impl) return
+    }
+    return getTraceable(this.ctx, impl.value)
   }
 
   /** Look up the `Impl` record for `name` in the current isolation realm. */
