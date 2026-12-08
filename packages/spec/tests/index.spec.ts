@@ -1403,4 +1403,74 @@ describe('Spec', () => {
       await fiber.dispose()
     })
   })
+
+  describe('spec service', () => {
+    it('provides the nearest spec to its component and descendants', async () => {
+      const seen: [string, Spec | undefined][] = []
+      let nested!: Fiber
+      modules.inner = (ctx: Context) => {
+        seen.push(['inner', ctx.get('spec')])
+      }
+      modules.outer = (ctx: Context) => {
+        seen.push(['outer', ctx.get('spec')])
+        ctx.use((ctx: Context) => {
+          seen.push(['child', ctx.get('spec')])
+        })
+        nested = create(ctx, { id: 'b', name: 'inner' })
+      }
+      const { spec } = await mount(root, { id: 'a', name: 'outer' })
+      await spec.settle()
+      const inner = nested.ctx[Spec.key]!
+      await inner.settle()
+
+      expect(spec.id).toBe('a')
+      expect(inner.id).toBe('b')
+      expect(seen).toEqual([['outer', spec], ['child', spec], ['inner', inner]])
+      expect(root.get('spec')).toBeUndefined()
+    })
+
+    it('satisfies inject of the component', async () => {
+      let seen: Spec | undefined
+      modules.worker = Object.assign((ctx: Context) => {
+        seen = ctx.spec
+      }, { inject: ['spec'] })
+      const { spec } = await mount(root, { id: 'a', name: 'worker' })
+      await spec.settle()
+      expect(innerOf(spec)?.state).toBe(FiberState.ACTIVE)
+      expect(seen).toBe(spec)
+    })
+
+    it('keeps the service through a change of isolate', async () => {
+      const apply = mock.fn()
+      const seen: unknown[] = []
+      modules.worker = (ctx: Context) => {
+        apply()
+        return () => seen.push(ctx.get('spec'))
+      }
+      const { spec } = await mount(root, { id: 'a', name: 'worker' })
+      await spec.settle()
+      await spec.update({ id: 'a', name: 'worker', isolate: { foo: true } })
+      await spec.settle()
+      expect(apply.mock.calls).toHaveLength(1)
+      expect(seen).toEqual([])
+      expect(innerOf(spec)!.ctx.get('spec')).toBe(spec)
+    })
+
+    it('withdraws the service after the component has unloaded', async () => {
+      const release = Promise.withResolvers<void>()
+      const seen: unknown[] = []
+      modules.worker = (ctx: Context) => async () => {
+        seen.push(ctx.get('spec'))
+        await release.promise
+        seen.push(ctx.get('spec'))
+      }
+      const { fiber, spec } = await mount(root, { id: 'a', name: 'worker' })
+      await spec.settle()
+      const disposing = fiber.dispose()
+      await new Promise(resolve => setTimeout(resolve, 0))
+      release.resolve()
+      await disposing
+      expect(seen).toEqual([spec, spec])
+    })
+  })
 })
