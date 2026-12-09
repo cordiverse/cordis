@@ -184,6 +184,7 @@ const Proxy = defineComponent({
 
       const headers = forwardRequestHeaders(req.headers, policy, wsHandshakeHeaders)
       const upstream = ctx.std.http.ws(wsUrl.href, { headers })
+      upstream.binaryType = 'arraybuffer'
 
       // WebSocket.close() spec: only 1000 or 3000-4999 are allowed from user code;
       // 1001-1015 are protocol-reserved and throw InvalidAccessError.
@@ -212,53 +213,32 @@ const Proxy = defineComponent({
       }
 
       const downstream = await accept()
+      downstream.binaryType = 'arraybuffer'
 
-      downstream.on('message', (data, isBinary) => {
-        if (upstream.readyState !== upstream.OPEN) return
-        if (isBinary) {
-          const buf = Array.isArray(data)
-            ? Buffer.concat(data)
-            : data instanceof ArrayBuffer
-              ? Buffer.from(data)
-              : data
-          upstream.send(buf)
-        } else {
-          upstream.send(data.toString())
-        }
+      // Both sockets have opened, so forwarding never calls send() on a connecting socket.
+      downstream.addEventListener('message', ({ data }) => {
+        // With binaryType set to 'arraybuffer', ws delivers strings or ArrayBuffers.
+        upstream.send(data as string | ArrayBuffer)
       })
 
-      downstream.on('close', (code, reason) => {
-        if (upstream.readyState === upstream.OPEN || upstream.readyState === upstream.CONNECTING) {
-          upstream.close(sanitizeCode(code), reason.toString())
-        }
+      downstream.addEventListener('close', ({ code, reason }) => {
+        upstream.close(sanitizeCode(code), reason)
       })
 
-      downstream.on('error', (error) => {
+      downstream.addEventListener('error', ({ error }) => {
         ctx.logger?.warn(error)
       })
 
-      upstream.addEventListener('message', (event) => {
-        if (downstream.readyState !== downstream.OPEN) return
-        const data = event.data
-        if (typeof data === 'string') {
-          downstream.send(data)
-        } else if (data instanceof ArrayBuffer) {
-          downstream.send(Buffer.from(data))
-        } else if (data instanceof Blob) {
-          data.arrayBuffer().then((buf) => downstream.send(Buffer.from(buf)))
-        }
+      upstream.addEventListener('message', ({ data }) => {
+        downstream.send(data)
       })
 
-      upstream.addEventListener('close', (event) => {
-        if (downstream.readyState === downstream.OPEN || downstream.readyState === downstream.CONNECTING) {
-          downstream.close(sanitizeCode(event.code), event.reason)
-        }
+      upstream.addEventListener('close', ({ code, reason }) => {
+        downstream.close(sanitizeCode(code), reason)
       })
 
       upstream.addEventListener('error', () => {
-        if (downstream.readyState === downstream.OPEN) {
-          downstream.close(1011, 'upstream error')
-        }
+        downstream.close(1011, 'upstream error')
       })
     })
   },
