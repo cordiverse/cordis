@@ -1472,5 +1472,75 @@ describe('Spec', () => {
       await disposing
       expect(seen).toEqual([spec, spec])
     })
+
+    describe('path()', () => {
+      const fibers: Fiber[] = []
+      // read once the fibers have loaded, since a spec binds itself on construction
+      const nested = () => fibers.map(fiber => fiber.ctx[Spec.key]!)
+
+      beforeEach(() => {
+        fibers.length = 0
+        modules.leaf = () => {}
+        // hosts the specs of its config, as an include does
+        modules.host = Object.assign((ctx: Context, config: SpecConfig[]) => {
+          for (const decl of config) fibers.push(create(withHost(ctx, {}), decl))
+        }, { inject: ['std:fs'] })
+        // creates the specs of its config under the inherited host, as a group does
+        modules.group = (ctx: Context, config: SpecConfig[]) => {
+          for (const decl of config) fibers.push(create(ctx, decl))
+        }
+      })
+
+      const ids = (spec: Spec) => spec.path()?.map(spec => spec.id)
+
+      async function settleAll(spec: Spec) {
+        await spec.settle()
+        for (const fiber of fibers) await fiber
+        for (const inner of nested()) await inner.settle()
+      }
+
+      it('passes through the specs that contain the hosts, but not through groups', async () => {
+        const { spec } = await mount(root, {
+          id: 'a',
+          name: 'host',
+          config: [{ id: 'g', name: 'group', config: [{ id: 'b', name: 'leaf' }] }],
+        })
+        await settleAll(spec)
+        const [group, leaf] = nested()
+        expect(ids(spec)).toEqual(['a'])
+        expect(ids(group)).toEqual(['a', 'g'])
+        expect(ids(leaf)).toEqual(['a', 'b'])
+        expect(leaf.path()![0]).toBe(spec)
+      })
+
+      it('stops before a spec without an id', async () => {
+        const { spec } = await mount(root, { name: 'host', config: [{ id: 'b', name: 'leaf' }] })
+        await settleAll(spec)
+        expect(spec.path()).toBeUndefined()
+        expect(ids(nested()[0])).toEqual(['b'])
+      })
+
+      it('tells apart equal ids under different hosts through the host of the first spec', async () => {
+        const config = [{ id: 'b', name: 'leaf' }]
+        const { spec: first } = await mount(root, { name: 'host', config })
+        const { spec: second } = await mount(root, { name: 'host', config })
+        await settleAll(first)
+        await settleAll(second)
+        const [path1, path2] = nested().map(spec => spec.path()!)
+        expect(path1.map(spec => spec.id)).toEqual(path2.map(spec => spec.id))
+        expect(path1[0].host).not.toBe(path2[0].host)
+      })
+
+      it('is available while the component unloads', async () => {
+        const seen: (string | undefined)[][] = []
+        modules.leaf = (ctx: Context) => () => {
+          seen.push(ctx.get('spec')!.path()!.map(spec => spec.id))
+        }
+        const { fiber, spec } = await mount(root, { id: 'a', name: 'host', config: [{ id: 'b', name: 'leaf' }] })
+        await settleAll(spec)
+        await fiber.dispose()
+        expect(seen).toEqual([['a', 'b']])
+      })
+    })
   })
 })

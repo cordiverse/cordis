@@ -239,6 +239,24 @@ export class Spec {
     this._update(config)
   }
 
+  /** The `id` of the declaration, if any. */
+  get id() {
+    return this.config.id
+  }
+
+  /**
+   * Get the specs from the outermost one to this spec, through the specs that contain their hosts.
+   * - The ids of the returned specs locate this spec under the host of the first one.
+   * - The walk stops before a spec without an id.
+   * - Returns `undefined` if this spec has no id.
+   * @experimental
+   */
+  path(): Spec[] | undefined {
+    if (this.id === undefined) return
+    const outer = this.host.ctx.get('spec')
+    return [...outer?.path() ?? [], this]
+  }
+
   /** Update the declaration through the spec fiber. */
   update(options: SpecConfig, noCommit = false): Promise<void> {
     if (this.ctx[Spec.key] !== this) {
