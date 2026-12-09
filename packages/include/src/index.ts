@@ -536,7 +536,7 @@ export class Include implements SpecHost {
     if (patches && this._logIssues(this._checkTree(tree, index, 'patches', this.cache, input))) return false
     this._applied = { tree, index, patches: input }
     this._revision++
-    this._rootFiber.update(tree, true)
+    this._rootFiber.update(tree)
     return true
   }
 

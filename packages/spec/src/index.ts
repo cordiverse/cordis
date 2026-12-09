@@ -258,11 +258,11 @@ export class Spec {
   }
 
   /** Update the declaration through the spec fiber. */
-  update(options: SpecConfig, noCommit = false): Promise<void> {
+  update(options: SpecConfig): Promise<void> {
     if (this.ctx[Spec.key] !== this) {
       return Promise.reject(new FiberError('DISPOSED'))
     }
-    return this.ctx.fiber.update(options, noCommit)
+    return this.ctx.fiber.update(options)
   }
 
   /**
