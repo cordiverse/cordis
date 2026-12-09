@@ -1,5 +1,5 @@
 import { Context } from 'cordis'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Http from '../src/index.ts'
 
 describe('noProxy', () => {
@@ -73,5 +73,51 @@ describe('noProxy', () => {
     ctx.std.http.ws('http://example.com/', { noProxy: ['example.com'] })
     ctx.std.http.ws('http://other.com/', { noProxy: ['example.com'] })
     expect(dispatchers).to.deep.equal([undefined, proxy])
+  })
+
+
+})
+
+describe('proxy dispatcher', () => {
+  let ctx: Context
+  const dispatchers: any[] = []
+  let factoryCalls = 0
+
+  beforeEach(async () => {
+    ctx = new Context()
+    await ctx.use(Http, { proxyAgent: 'fake://proxy' })
+    dispatchers.length = 0
+    factoryCalls = 0
+    ctx.std.http.proxy(['fake'], () => {
+      factoryCalls++
+      const dispatcher = { close: vi.fn(async () => {}), dispatch() {} }
+      dispatchers.push(dispatcher)
+      return dispatcher as any
+    })
+  })
+
+  afterEach(async () => {
+    await ctx.fiber.dispose()
+  })
+
+  it('reuses one dispatcher for every request through the same proxy', async () => {
+    const seen: unknown[] = []
+    ctx.on('http/fetch', async (url, init) => {
+      seen.push(init.dispatcher)
+      return new Response()
+    })
+    await ctx.std.http('http://example.com/a')
+    await ctx.std.http('http://example.com/b')
+    expect(factoryCalls).to.equal(1)
+    expect(seen).to.have.length(2)
+    expect(seen[0]).to.equal(seen[1])
+  })
+
+  it('closes the dispatcher when the context is disposed', async () => {
+    ctx.on('http/fetch', async () => new Response())
+    await ctx.std.http('http://example.com/')
+    expect(dispatchers).to.have.length(1)
+    await ctx.fiber.dispose()
+    expect(dispatchers[0].close).toHaveBeenCalledOnce()
   })
 })
