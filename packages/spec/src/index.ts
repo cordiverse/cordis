@@ -1,4 +1,4 @@
-import { composeError, Context, Fiber, FiberError, Inject } from 'cordis'
+import { composeError, Context, Fiber, FiberError, FiberState, Inject } from 'cordis'
 import type {} from '@cordisjs/fs'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
@@ -255,6 +255,34 @@ export class Spec {
     if (this.id === undefined) return
     const outer = this.host.ctx.get('spec')
     return [...outer?.path() ?? [], this]
+  }
+
+  /**
+   * The inner fiber of this spec, which runs the component specified by `name`.
+   * @experimental
+   */
+  get fiber(): Fiber | undefined {
+    return this._innerFiber
+  }
+
+  /**
+   * The lifecycle state of this spec, which is the first that applies of:
+   * - the state of the spec fiber, if it is neither `ACTIVE` nor `UPDATING`;
+   * - `FAILED`, if any field of the config fails to evaluate, or the component fails to import;
+   * - `LOADING`, while the component specified by `name` is being imported;
+   * - `PENDING`, while waiting for the services of `inject`;
+   * - `undefined`, if there is no `fiber` or its state is `DISPOSED`;
+   * - the state of `fiber`.
+   * @experimental
+   */
+  get state(): FiberState | undefined {
+    const specFiber = this.ctx.fiber
+    if (!specFiber.isReady) return specFiber.state
+    if (this._failure || this._runtime?.['_failure']) return FiberState.FAILED
+    if (this._runtime?.['_importTask']) return FiberState.LOADING
+    if (this._outerFiber && !this._outerFiber.isReady) return FiberState.PENDING
+    const inner = this._innerFiber
+    if (inner && inner.state !== FiberState.DISPOSED) return inner.state
   }
 
   /** Update the declaration through the spec fiber. */
