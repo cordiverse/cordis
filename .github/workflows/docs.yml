@@ -19,7 +19,7 @@ jobs:
 
     steps:
       - name: Check out
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Set up Node
         uses: actions/setup-node@v6
         with:
@@ -32,9 +32,18 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    outputs:
+      docs: ${{ steps.changes.outputs.docs }}
+
     steps:
       - name: Check out
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Check changes
+        id: changes
+        if: github.event_name == 'pull_request'
+        run: git diff --quiet HEAD^1 HEAD -- docs || echo docs=true >> "$GITHUB_OUTPUT"
       - name: Set up Node
         uses: actions/setup-node@v6
         with:
@@ -54,12 +63,27 @@ jobs:
         with:
           path: docs
       - name: Upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: docs-release
           path: docs/.release/
           include-hidden-files: true
           if-no-files-found: error
+
+  preview:
+    needs: [check, build]
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.build.outputs.docs == 'true'
+    uses: cordiverse/docs/.github/workflows/preview.yml@main
+    with:
+      path: docs
+      artifact: docs-release
+    permissions:
+      contents: read
+      pull-requests: write
+    secrets: inherit
 
   publish:
     needs: [check, build]
@@ -71,9 +95,9 @@ jobs:
 
     steps:
       - name: Check out
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
       - name: Download
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: docs-release
           path: docs/.release/
