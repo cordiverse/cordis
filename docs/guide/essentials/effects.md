@@ -1,5 +1,5 @@
 ---
-description: Register and revert synchronous, asynchronous and multi-step side effects with ctx.effect().
+description: Register side effects with ctx.effect(), control their teardown and failures, and understand how components run as effects.
 ---
 
 # Effects
