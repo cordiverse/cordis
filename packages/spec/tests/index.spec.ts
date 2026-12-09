@@ -1403,4 +1403,144 @@ describe('Spec', () => {
       await fiber.dispose()
     })
   })
+
+  describe('spec service', () => {
+    it('provides the nearest spec to its component and descendants', async () => {
+      const seen: [string, Spec | undefined][] = []
+      let nested!: Fiber
+      modules.inner = (ctx: Context) => {
+        seen.push(['inner', ctx.get('spec')])
+      }
+      modules.outer = (ctx: Context) => {
+        seen.push(['outer', ctx.get('spec')])
+        ctx.use((ctx: Context) => {
+          seen.push(['child', ctx.get('spec')])
+        })
+        nested = create(ctx, { id: 'b', name: 'inner' })
+      }
+      const { spec } = await mount(root, { id: 'a', name: 'outer' })
+      await spec.settle()
+      const inner = nested.ctx[Spec.key]!
+      await inner.settle()
+
+      expect(spec.id).toBe('a')
+      expect(inner.id).toBe('b')
+      expect(seen).toEqual([['outer', spec], ['child', spec], ['inner', inner]])
+      expect(root.get('spec')).toBeUndefined()
+    })
+
+    it('satisfies inject of the component', async () => {
+      let seen: Spec | undefined
+      modules.worker = Object.assign((ctx: Context) => {
+        seen = ctx.spec
+      }, { inject: ['spec'] })
+      const { spec } = await mount(root, { id: 'a', name: 'worker' })
+      await spec.settle()
+      expect(innerOf(spec)?.state).toBe(FiberState.ACTIVE)
+      expect(seen).toBe(spec)
+    })
+
+    it('keeps the service through a change of isolate', async () => {
+      const apply = mock.fn()
+      const seen: unknown[] = []
+      modules.worker = (ctx: Context) => {
+        apply()
+        return () => seen.push(ctx.get('spec'))
+      }
+      const { spec } = await mount(root, { id: 'a', name: 'worker' })
+      await spec.settle()
+      await spec.update({ id: 'a', name: 'worker', isolate: { foo: true } })
+      await spec.settle()
+      expect(apply.mock.calls).toHaveLength(1)
+      expect(seen).toEqual([])
+      expect(innerOf(spec)!.ctx.get('spec')).toBe(spec)
+    })
+
+    it('withdraws the service after the component has unloaded', async () => {
+      const release = Promise.withResolvers<void>()
+      const seen: unknown[] = []
+      modules.worker = (ctx: Context) => async () => {
+        seen.push(ctx.get('spec'))
+        await release.promise
+        seen.push(ctx.get('spec'))
+      }
+      const { fiber, spec } = await mount(root, { id: 'a', name: 'worker' })
+      await spec.settle()
+      const disposing = fiber.dispose()
+      await new Promise(resolve => setTimeout(resolve, 0))
+      release.resolve()
+      await disposing
+      expect(seen).toEqual([spec, spec])
+    })
+
+    describe('path()', () => {
+      const fibers: Fiber[] = []
+      // read once the fibers have loaded, since a spec binds itself on construction
+      const nested = () => fibers.map(fiber => fiber.ctx[Spec.key]!)
+
+      beforeEach(() => {
+        fibers.length = 0
+        modules.leaf = () => {}
+        // hosts the specs of its config, as an include does
+        modules.host = Object.assign((ctx: Context, config: SpecConfig[]) => {
+          for (const decl of config) fibers.push(create(withHost(ctx, {}), decl))
+        }, { inject: ['std:fs'] })
+        // creates the specs of its config under the inherited host, as a group does
+        modules.group = (ctx: Context, config: SpecConfig[]) => {
+          for (const decl of config) fibers.push(create(ctx, decl))
+        }
+      })
+
+      const ids = (spec: Spec) => spec.path()?.map(spec => spec.id)
+
+      async function settleAll(spec: Spec) {
+        await spec.settle()
+        for (const fiber of fibers) await fiber
+        for (const inner of nested()) await inner.settle()
+      }
+
+      it('passes through the specs that contain the hosts, but not through groups', async () => {
+        const { spec } = await mount(root, {
+          id: 'a',
+          name: 'host',
+          config: [{ id: 'g', name: 'group', config: [{ id: 'b', name: 'leaf' }] }],
+        })
+        await settleAll(spec)
+        const [group, leaf] = nested()
+        expect(ids(spec)).toEqual(['a'])
+        expect(ids(group)).toEqual(['a', 'g'])
+        expect(ids(leaf)).toEqual(['a', 'b'])
+        expect(leaf.path()![0]).toBe(spec)
+      })
+
+      it('stops before a spec without an id', async () => {
+        const { spec } = await mount(root, { name: 'host', config: [{ id: 'b', name: 'leaf' }] })
+        await settleAll(spec)
+        expect(spec.path()).toBeUndefined()
+        expect(ids(nested()[0])).toEqual(['b'])
+      })
+
+      it('tells apart equal ids under different hosts through the host of the first spec', async () => {
+        const config = [{ id: 'b', name: 'leaf' }]
+        const { spec: first } = await mount(root, { name: 'host', config })
+        const { spec: second } = await mount(root, { name: 'host', config })
+        await settleAll(first)
+        await settleAll(second)
+        const [path1, path2] = nested().map(spec => spec.path()!)
+        expect(path1.map(spec => spec.id)).toEqual(path2.map(spec => spec.id))
+        expect(path1[0].host).not.toBe(path2[0].host)
+      })
+
+      it('is available while the component unloads', async () => {
+        const seen: (string | undefined)[][] = []
+        modules.leaf = (ctx: Context) => () => {
+          seen.push(ctx.get('spec')!.path()!.map(spec => spec.id))
+        }
+        const { fiber, spec } = await mount(root, { id: 'a', name: 'host', config: [{ id: 'b', name: 'leaf' }] })
+        await settleAll(spec)
+        await fiber.dispose()
+        expect(seen).toEqual([['a', 'b']])
+      })
+    })
+  })
 })

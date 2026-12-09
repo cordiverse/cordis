@@ -13,6 +13,11 @@ export type { Importer } from './import.ts'
 declare module 'cordis' {
   interface Context {
     /**
+     * The nearest `Spec` instance of this context.
+     * @experimental
+     */
+    spec: Spec
+    /**
      * Active `Spec` instance bound to this context, if any.
      * @experimental
      */
@@ -168,6 +173,8 @@ export class Spec {
   private _baseUrl?: string
   /** The local realm: the symbol of each service isolated with `true`. */
   private _realm: Dict<symbol> = Object.create(null)
+  /** The realm in which this spec provides itself as the `spec` service. */
+  private _specRealm: symbol
   /** The resolved `inject`. */
   private _inject?: Dict
   /**
@@ -200,19 +207,28 @@ export class Spec {
       this._locate = (path, offset) => host.locate!(this, path, offset)
     }
 
-    // on the context of the spec fiber, so that `fiber.ctx[Spec.key]` reads it
-    ctx[Spec.key] = this
-    this.ctx = ctx.extend({ [Context.isolate]: Object.create(ctx[Context.isolate]) })
-    // before the first evaluation, whose errors the host may locate
-    callHost(host, host.attach, this)
+    this._specRealm = Symbol('spec')
+    const isolate = Object.create(ctx[Context.isolate])
+    isolate.spec = this._specRealm
+    this.ctx = ctx.extend({ [Context.isolate]: isolate })
 
-    ctx.effect(() => () => {
-      if (ctx[Spec.key] === this) delete ctx[Spec.key]
-      this._failure = undefined
-      this._stop()
-      const task = this._innerFiber?.then(noop, noop) ?? Promise.resolve()
-      callHost(host, host.detach, this, task)
-      return task
+    const self = this
+    // The disposers of an effect iterator are drained serially in reverse order,
+    // so the `spec` service is withdrawn after the inner fiber has unloaded.
+    ctx.effect(function* () {
+      yield self.ctx.reflect.provide('spec', self)
+      // on the context of the spec fiber, so that `fiber.ctx[Spec.key]` reads it
+      ctx[Spec.key] = self
+      // before the first evaluation, whose errors the host may locate
+      callHost(host, host.attach, self)
+      yield () => {
+        if (ctx[Spec.key] === self) delete ctx[Spec.key]
+        self._failure = undefined
+        self._stop()
+        const task = self._innerFiber?.then(noop, noop) ?? Promise.resolve()
+        callHost(host, host.detach, self, task)
+        return task
+      }
     }, 'spec')
 
     ctx.on('internal/update', (next: SpecConfig) => {
@@ -221,6 +237,24 @@ export class Spec {
 
     this._updateIsolate()
     this._update(config)
+  }
+
+  /** The `id` of the declaration, if any. */
+  get id() {
+    return this.config.id
+  }
+
+  /**
+   * Get the specs from the outermost one to this spec, through the specs that contain their hosts.
+   * - The ids of the returned specs locate this spec under the host of the first one.
+   * - The walk stops before a spec without an id.
+   * - Returns `undefined` if this spec has no id.
+   * @experimental
+   */
+  path(): Spec[] | undefined {
+    if (this.id === undefined) return
+    const outer = this.host.ctx.get('spec')
+    return [...outer?.path() ?? [], this]
   }
 
   /** Update the declaration through the spec fiber. */
@@ -334,6 +368,8 @@ export class Spec {
         ? this._realm[name] ??= Symbol(`${name}#${this.config.id ?? this.config.name}`)
         : accessGlobal(name, label)
     }
+    // the realm of the `spec` service is fixed, so it never takes part in the diff
+    newMap.spec = this._specRealm
 
     // step 2: generate service diff
     // `inside`: whether the provider resolves the name through the boundary
