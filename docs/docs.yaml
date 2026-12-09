@@ -1,3 +1,6 @@
 sidebar:
   guide:
     - index.md
+    - text: Essentials
+      items:
+        - essentials/effects.md

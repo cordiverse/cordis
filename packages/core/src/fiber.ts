@@ -478,33 +478,20 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    * Register a revertible effect on this fiber. Throws a `FiberError` if the fiber is not running.
    *
    * @param label - diagnostic label identifying the effect.
-   * @returns a callable, thenable handle whose invocation reverts the effect and whose `await` observes setup.
-   * @remarks
-   * ## Setup
-   *
-   * `execute` runs immediately and may return a disposer, `null`/`undefined`, a sync/async iterable yielding disposers, or a promise thereof.
-   *
-   * - Synchronous setup throws directly on error, draining already-collected disposers in reverse order without registering the effect (logging rollback failures via `ctx.logger.error` and waiting on any async rollback during fiber unload).
-   * - Asynchronous setup reports its outcome through `await dispose`, resolving to a disposer sharing the same teardown on fulfillment, or rejecting with the setup error and rolling back collected disposers on rejection.
-   *
-   * ## Teardown
-   *
-   * Calling the returned disposer (or unloading the fiber) starts a shared, idempotent teardown that drains collected disposers serially in LIFO order, folding multiple failures into a `SuppressedError` chain.
-   *
-   * - Returns synchronously when both setup and every collected disposer complete synchronously; otherwise returns a `Promise<void>` waiting for setup and all disposers to settle.
-   * - Reflects only teardown or rollback errors, never setup errors.
+   * @returns a function that reverts the effect; for an asynchronous setup, it can also be awaited until setup settles.
+   * @see https://cordis.dev/guide/cordis/essentials/effects
    */
-  effect<T>(execute: () => Disposable<T>, label?: string): Disposable<T>
-  effect(execute: () => SyncEffect, label?: string): Disposable<Awaitable<void>>
-  effect(execute: () => AsyncEffect, label?: string): AsyncDisposable<Promise<void>>
-  effect(execute: () => Effect, label?: string): AsyncDisposable<Awaitable<void>>
-  effect(execute: () => Effect, label?: string): any {
+  effect<T>(setup: () => Disposable<T>, label?: string): Disposable<T>
+  effect(setup: () => SyncEffect, label?: string): Disposable<Awaitable<void>>
+  effect(setup: () => AsyncEffect, label?: string): AsyncDisposable<Promise<void>>
+  effect(setup: () => Effect, label?: string): AsyncDisposable<Awaitable<void>>
+  effect(setup: () => Effect, label?: string): any {
     this.assertRunning()
 
     const disposables = new DisposableList<Disposable>()
     const dispose = () => drain(disposables)
     const runner: EffectRunner<boolean> = {
-      execute,
+      execute: setup,
       epoch: true,
       getStack: buildStack(),
     }
