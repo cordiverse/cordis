@@ -85,7 +85,7 @@ export class SpecRuntime {
     // step 3: update live inner fiber
     if (deepEqual(next.config, prev.config)) return
     this._report('reload', fiber!)
-    fiber!.update(next.config, true).catch((error) => {
+    fiber!.update(next.config).catch((error) => {
       if (!(error instanceof FiberError && error.code === 'UPDATE_SUPERSEDED')) {
         this.spec.host.ctx.logger.error(error)
       }
@@ -234,6 +234,8 @@ export class SpecRuntime {
         }
       },
       commit(config) {
+        // the declared config, applied by `update()`
+        if (Object.is(config, self.config.config)) return
         if (spec['_innerFiber'] !== this || this.uid === null || !this.parent.fiber.isRunning) return
         const schema = this.runtime?.Config
         const simplified = typeof schema?.['simplify'] === 'function' ? schema['simplify'](config) : config

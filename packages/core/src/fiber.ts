@@ -70,11 +70,10 @@ export const enum FiberState {
 
 interface Update extends PromiseWithResolvers<void> {
   config: any
-  commit: Fiber.Options['commit']
 }
 
-function createUpdate(config: any, commit: Fiber.Options['commit']): Update {
-  const update = { ...Promise.withResolvers<void>(), config, commit }
+function createUpdate(config: any): Update {
+  const update = { ...Promise.withResolvers<void>(), config }
   // a caller that drops the result cannot turn it into an unhandled rejection,
   // while `await update()` still observes it
   update.promise.catch(() => {})
@@ -392,7 +391,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    */
   private _applyUpdate(update: Update) {
     this.config = update.config
-    this._callback(update.commit, update.config)
+    this._callback(this.options.commit, update.config)
     update.resolve()
   }
 
@@ -896,12 +895,12 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    *
    * - Updates queued during an in-flight phase are resolved from latest to earliest when the phase ends; superseded updates reject with a `FiberError`.
    * - Rejects with a `FiberError` if the fiber is disposed, or with any configuration resolution error.
-   * - Applying an update invokes `options.commit` unless `noCommit` is `true`, then runs `internal/update` on an active fiber or reloads a failed fiber.
+   * - Applying an update invokes `options.commit`, then runs `internal/update` on an active fiber or reloads a failed fiber.
    * @experimental
    */
-  update(config: any, noCommit = false): Promise<void> {
+  update(config: any): Promise<void> {
     const fiber = this.ctx.fiber
-    const update = createUpdate(config, noCommit ? undefined : fiber.options.commit)
+    const update = createUpdate(config)
     if (fiber.uid === null) {
       update.reject(new FiberError('DISPOSED'))
       return update.promise

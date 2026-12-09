@@ -90,8 +90,7 @@ export class Group {
       if (!fiber) {
         this._children.set(decl.id!, this._create(decl))
       } else if (!deepEqual(prev.get(decl.id!), decl)) {
-        // a top-down update is not written back
-        fiber.update(decl, true)
+        fiber.update(decl)
       }
     }
     for (const [id, fiber] of this._children) {
@@ -114,6 +113,8 @@ export class Group {
       commit(next: SpecConfig) {
         // a child that has been removed or replaced is not written back
         if (group._children.get(id) !== this) return
+        // the declaration, applied by `_update()`
+        if (group.config.find(item => item.id === id) === next) return
         group.config = group.config.map(item => item.id === id ? next : item)
         group._revision++
         // the raw config of the group fiber, read again when it restarts,

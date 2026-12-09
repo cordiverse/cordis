@@ -881,16 +881,18 @@ describe('Spec', () => {
 
       for (const [action, inject] of [['update', []], ['dispose', []], ['update', ['dep']], ['dispose', ['dep']]] as const) {
         committed.length = 0
+        const next = { name: 'a', config: 0, inject: [...inject] }
         const { fiber, spec } = await mount(root, { name: 'a', config: 0, inject: [...inject] }, {
           commit(config) {
-            committed.push(config)
+            // the update below is made by this test, as the owner of the spec fiber
+            if (config !== next) committed.push(config)
           },
         })
         await spec.settle()
         const inner = innerOf(spec)!
 
         // put outer fiber into UPDATING, then permanently dispose it (uid becomes null while state is UPDATING)
-        void spec.update({ name: 'a', config: 0, inject: [...inject] }, true)
+        void spec.update(next)
         const disposing = fiber.dispose()
         expect(fiber.uid).toBe(null)
         expect(fiber.state).toBe(FiberState.UPDATING)
