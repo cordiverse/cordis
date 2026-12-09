@@ -254,7 +254,7 @@ export function routeJournal(journal: Journal, data: SpecConfig[], patches: Patc
     patched ||= embedded
 
     // an entry at the top of a patch list belongs to the group the patch targets
-    if (record.parent !== undefined && (current.parent ?? base) !== record.parent) {
+    if (record.parent !== undefined && ((current.parent ?? base) !== record.parent || current.position !== record.position)) {
       const target = destination(record.parent)
       if (!target) {
         // as in `applyJournal()`, the entry stays where it is

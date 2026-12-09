@@ -167,7 +167,9 @@ export function applyJournal(
       continue
     }
     applyChanges(flat.options, record.changes, key => filter(id, key))
-    if (record.parent !== undefined && flat.parent !== record.parent) {
+    // `record.parent` carries the whole placement: a same-parent position
+    // change needs the move as much as a transfer does
+    if (record.parent !== undefined && (flat.parent !== record.parent || flat.position !== record.position)) {
       detach(data, id)
       if (!place(data, flat.options, record.parent, record.position)) {
         warn('cannot transfer entry %C: group %C not found', id, record.parent)
