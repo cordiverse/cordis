@@ -96,6 +96,37 @@ describe('@cordisjs/server-proxy', () => {
     })
   })
 
+  it('forwards WebSocket messages in order with their frame types', async () => {
+    upstream.std.server.ws('/echo', async (req, accept) => {
+      const socket = await accept()
+      socket.on('message', (data, isBinary) => {
+        socket.send(data, { binary: isBinary })
+        socket.send('end')
+      })
+    })
+
+    const socket = new WebSocket(proxyUrl.replace(/^http/, 'ws') + '/echo')
+    socket.binaryType = 'arraybuffer'
+    await once(socket, 'open')
+    try {
+      const received: unknown[] = []
+      const done = new Promise<void>((resolve) => {
+        socket.addEventListener('message', ({ data }) => {
+          received.push(data)
+          if (received.length === 2) resolve()
+        })
+      })
+      const payload = Uint8Array.of(0x00, 0xff, 0x80)
+      socket.send(payload)
+      await done
+      expect(received[0]).to.be.instanceOf(ArrayBuffer)
+      expect(new Uint8Array(received[0] as ArrayBuffer)).to.deep.equal(payload)
+      expect(received[1]).to.equal('end')
+    } finally {
+      socket.close()
+    }
+  })
+
   describe('GET requests', () => {
     it('should proxy a simple GET request', async () => {
       upstream.std.server.get('/hello', async (req, res, next) => {
