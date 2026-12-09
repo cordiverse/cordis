@@ -1,4 +1,5 @@
-import { Context } from 'cordis'
+import { Context, Fiber } from 'cordis'
+import { once } from 'node:events'
 import http from 'node:http'
 import { json } from 'node:stream/consumers'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -14,6 +15,7 @@ function sleep(ms = 0) {
 describe('@cordisjs/server-proxy', () => {
   let upstream: Context
   let proxy: Context
+  let proxyFiber: Fiber<void>
   let upstreamUrl: string
   let proxyUrl: string
 
@@ -34,9 +36,10 @@ describe('@cordisjs/server-proxy', () => {
       port: 0,
     })
     await proxy.use(HTTP)
-    await proxy.use(Proxy, {
+    proxyFiber = proxy.use(Proxy, {
       target: upstreamUrl + '/',
     })
+    await proxyFiber
     proxyUrl = proxy.std.server.publicUrl
   })
 
@@ -44,6 +47,53 @@ describe('@cordisjs/server-proxy', () => {
     await proxy?.fiber.dispose()
     await upstream?.fiber.dispose()
     await sleep()
+  })
+
+  describe('configuration updates', () => {
+    it('keeps existing WebSockets on their target and uses the new target for new connections', async () => {
+      upstream.std.server.ws('{/*path}', async (req, accept) => {
+        const socket = await accept()
+        socket.on('message', () => socket.send(req.path))
+      })
+      const url = proxyUrl.replace(/^http/, 'ws') + '/echo'
+      async function readPath(socket: WebSocket) {
+        const message = once(socket, 'message')
+        socket.send('path')
+        return (await message)[0].data
+      }
+
+      const existing = new WebSocket(url)
+      await once(existing, 'open')
+      await proxyFiber.update({ target: upstreamUrl + '/api/' })
+      expect(await readPath(existing)).to.equal('/echo')
+      existing.close()
+
+      const fresh = new WebSocket(url)
+      await once(fresh, 'open')
+      expect(await readPath(fresh)).to.equal('/api/echo')
+      fresh.close()
+    })
+
+    it('uses one forwarding policy for each HTTP request and its response', async () => {
+      const headers = { 'set-cookie': 'a=1' }
+      upstream.std.server.get('/headers', async () => {
+        await proxyFiber.update({
+          target: upstreamUrl + '/api/',
+          requestHeaders: { authorization: 'x-auth' },
+          isolateOrigin: true,
+        })
+        return new Response(null, { headers })
+      })
+      upstream.std.server.get('/api/headers', async req => new Response(req.headers.get('authorization'), { headers }))
+
+      const url = proxyUrl + '/headers'
+      const initial = await fetch(url)
+      expect(initial.headers.get('set-cookie')).to.equal('a=1')
+
+      const updated = await fetch(url, { headers: { 'x-auth': 'api' } })
+      expect(await updated.text()).to.equal('api')
+      expect(updated.headers.get('set-cookie')).to.equal(null)
+    })
   })
 
   describe('GET requests', () => {
