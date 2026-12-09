@@ -49,30 +49,63 @@ function blockedHeaders(incoming: Headers, reserved: Iterable<string>) {
   return blocked
 }
 
+interface Policy {
+  target: string
+  isolateOrigin: boolean
+  contains: (url: URL) => boolean
+  headerSources: ReadonlyMap<string, string>
+  skipPassthrough: ReadonlySet<string>
+}
+
+// Whether a URL lies under the target, as `ctx.std.fs.mount()` matches a prefix:
+// the empty string contains every URL, a scheme the URLs of that scheme, and
+// a URL the URLs that start with it. Below a URL, the forwarded URL and the
+// target are also compared with their encoded separators decoded, as an
+// upstream that decodes them before it normalizes the path would take
+// `..%2F` out of the target.
+function createPolicy({ target, isolateOrigin = false, requestHeaders }: Proxy.Config): Policy {
+  let contains: (url: URL) => boolean
+  if (target === '') {
+    contains = () => true
+  } else if (schemeRegExp.test(target)) {
+    const protocol = target.toLowerCase()
+    contains = url => url.protocol === protocol
+  } else {
+    const decode = (url: URL) => new URL(url.origin + url.pathname.replace(/%2f|%5c/gi, '/')).href
+    const base = new URL(target)
+    const decoded = decode(base)
+    contains = url => url.href.startsWith(base.href) && decode(url).startsWith(decoded)
+  }
+
+  const headerSources = new Map<string, string>()
+  for (const [name, source] of Object.entries(requestHeaders ?? {})) {
+    const output = name.toLowerCase()
+    const input = source.toLowerCase()
+    const reserved = [output, input].find(field => reservedRequestHeaders.has(field))
+    if (reserved) {
+      throw new TypeError(`Invalid requestHeaders mapping "${name}" from "${source}": "${reserved}" is reserved by the proxy.`)
+    }
+    if (input === 'cookie' && isolateOrigin) {
+      throw new TypeError(`Invalid requestHeaders mapping "${name}" from "${source}": isolateOrigin filters the incoming Cookie header.`)
+    }
+    headerSources.set(output, input)
+  }
+  const skipPassthrough = new Set([...headerSources.keys(), ...headerSources.values()])
+  if (isolateOrigin) skipPassthrough.add('cookie')
+
+  return { target, isolateOrigin, contains, headerSources, skipPassthrough }
+}
+
 /** Reverse-proxy HTTP and WebSocket requests from `std:server` to an upstream target. */
 const Proxy = defineComponent({
   name: 'server:proxy',
   inject: ['std:http', 'std:server'],
   Config,
   apply(ctx, config: Proxy.Config) {
-    // Whether a URL lies under the target, as `ctx.std.fs.mount()` matches a prefix:
-    // the empty string contains every URL, a scheme the URLs of that scheme, and
-    // a URL the URLs that start with it. Below a URL, the forwarded URL and the
-    // target are also compared with their encoded separators decoded, as an
-    // upstream that decodes them before it normalizes the path would take
-    // `..%2F` out of the target.
-    let contains: (url: URL) => boolean
-    if (config.target === '') {
-      contains = () => true
-    } else if (schemeRegExp.test(config.target)) {
-      const protocol = config.target.toLowerCase()
-      contains = url => url.protocol === protocol
-    } else {
-      const decode = (url: URL) => new URL(url.origin + url.pathname.replace(/%2f|%5c/gi, '/')).href
-      const target = new URL(config.target)
-      const decoded = decode(target)
-      contains = url => url.href.startsWith(target.href) && decode(url).startsWith(decoded)
-    }
+    let currentPolicy = createPolicy(config)
+    ctx.on('internal/update', (next: Proxy.Config) => {
+      currentPolicy = createPolicy(next)
+    })
 
     // the path prefix of the routes, which the router removes before it matches them
     const prefix = ctx.std.server[Service.resolveIntercept]().path ?? ''
@@ -82,43 +115,27 @@ const Proxy = defineComponent({
     // decoding, and the forwarded URL is the target followed by the path under
     // the routes, without its leading `/`, and the query. The parser removes dot
     // segments, which may lead out of the target.
-    function locate(req: Request, protocols: string[]) {
+    function locate(req: Request, protocols: string[], policy: Policy) {
       const path = req.path.slice(prefix.length).replace(/^\//, '')
       let url: URL
       try {
-        url = new URL(config.target + path + req.url.slice(req.path.length))
+        url = new URL(policy.target + path + req.url.slice(req.path.length))
       } catch {
         return
       }
-      if (contains(url) && protocols.includes(url.protocol)) return url
+      if (policy.contains(url) && protocols.includes(url.protocol)) return url
     }
 
     const bodyMethods = new Set(['POST', 'PUT', 'PATCH'])
 
-    const sources = new Map<string, string>()
-    for (const [name, source] of Object.entries(config.requestHeaders ?? {})) {
-      const output = name.toLowerCase()
-      const input = source.toLowerCase()
-      const reserved = [output, input].find(field => reservedRequestHeaders.has(field))
-      if (reserved) {
-        throw new TypeError(`Invalid requestHeaders mapping "${name}" from "${source}": "${reserved}" is reserved by the proxy.`)
-      }
-      if (input === 'cookie' && config.isolateOrigin) {
-        throw new TypeError(`Invalid requestHeaders mapping "${name}" from "${source}": isolateOrigin filters the incoming Cookie header.`)
-      }
-      sources.set(output, input)
-    }
-    const skipPassthrough = new Set([...sources.keys(), ...sources.values()])
-    if (config.isolateOrigin) skipPassthrough.add('cookie')
-
-    function forwardRequestHeaders(incoming: Headers, reserved: Iterable<string> = reservedRequestHeaders) {
+    function forwardRequestHeaders(incoming: Headers, policy: Policy, reserved: Iterable<string> = reservedRequestHeaders) {
       const blocked = blockedHeaders(incoming, reserved)
       const headers = new Headers()
       for (const [name, value] of incoming) {
-        if (!blocked.has(name) && !skipPassthrough.has(name)) headers.append(name, value)
+        if (!blocked.has(name) && !policy.skipPassthrough.has(name)) headers.append(name, value)
       }
       // Read all mappings from the original request so their order has no effect.
-      for (const [name, source] of sources) {
+      for (const [name, source] of policy.headerSources) {
         if (blocked.has(name) || blocked.has(source)) continue
         const value = incoming.get(source)
         if (value !== null) headers.set(name, value)
@@ -127,12 +144,13 @@ const Proxy = defineComponent({
     }
 
     ctx.std.server.all('{/*path}', async (req, res, next) => {
-      const url = locate(req, ['http:', 'https:'])
+      const policy = currentPolicy
+      const url = locate(req, ['http:', 'https:'], policy)
       if (!url) return new Response(null, { status: 400, statusText: 'Bad Request' })
       ctx.logger?.debug('%s %s -> %s', req.method, req.url, url.href)
       const response = await ctx.std.http(url.href, {
         method: req.method as any,
-        headers: forwardRequestHeaders(req.headers),
+        headers: forwardRequestHeaders(req.headers, policy),
         data: bodyMethods.has(req.method) ? req.body : undefined,
       }) as unknown as Response
       const blocked = blockedHeaders(response.headers, reservedResponseHeaders)
@@ -140,7 +158,7 @@ const Proxy = defineComponent({
       for (const [name, value] of response.headers) {
         if (!blocked.has(name)) headers.append(name, value)
       }
-      if (config.isolateOrigin) {
+      if (policy.isolateOrigin) {
         headers.delete('set-cookie')
         headers.delete('clear-site-data')
         // A document of the upstream runs in an opaque origin.
@@ -155,7 +173,8 @@ const Proxy = defineComponent({
     })
 
     ctx.std.server.ws('{/*path}', async (req, accept) => {
-      const wsUrl = locate(req, ['http:', 'https:', 'ws:', 'wss:'])
+      const policy = currentPolicy
+      const wsUrl = locate(req, ['http:', 'https:', 'ws:', 'wss:'], policy)
       if (!wsUrl) {
         ctx.logger?.debug('WS %s is outside the target', req.url)
         return
@@ -163,7 +182,7 @@ const Proxy = defineComponent({
       wsUrl.protocol = wsUrl.protocol.replace(/^http/, 'ws')
       ctx.logger?.debug('WS %s -> %s', req.url, wsUrl.href)
 
-      const headers = forwardRequestHeaders(req.headers, wsHandshakeHeaders)
+      const headers = forwardRequestHeaders(req.headers, policy, wsHandshakeHeaders)
       const upstream = ctx.std.http.ws(wsUrl.href, { headers })
 
       // WebSocket.close() spec: only 1000 or 3000-4999 are allowed from user code;
