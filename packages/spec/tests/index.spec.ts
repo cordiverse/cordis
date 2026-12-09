@@ -1545,4 +1545,85 @@ describe('Spec', () => {
       })
     })
   })
+
+  describe('state', () => {
+    it('reports PENDING while the services of inject or of the component are unavailable', async () => {
+      modules.worker = () => {}
+      modules.consumer = Object.assign(() => {}, { inject: ['service'] })
+      const { spec: outer } = await mount(root, { name: 'worker', inject: ['dep'] })
+      const { spec: inner } = await mount(root, { name: 'consumer' })
+      await outer.settle()
+      await inner.settle()
+      expect(outer.state).toBe(FiberState.PENDING)
+      expect(inner.state).toBe(FiberState.PENDING)
+
+      root.provide('dep', {})
+      root.provide('service', {})
+      await outer.settle()
+      await inner.settle()
+      expect(outer.state).toBe(FiberState.ACTIVE)
+      expect(inner.state).toBe(FiberState.ACTIVE)
+    })
+
+    it('reports LOADING while the component is imported', async () => {
+      const gate = Promise.withResolvers<void>()
+      const entered = Promise.withResolvers<void>()
+      setImporter(async () => {
+        entered.resolve()
+        await gate.promise
+        return { default: () => {} }
+      })
+      const { spec } = await mount(root, { name: 'worker' })
+      await entered.promise
+      expect(spec.state).toBe(FiberState.LOADING)
+
+      gate.resolve()
+      await spec.settle()
+      expect(spec.state).toBe(FiberState.ACTIVE)
+    })
+
+    it('reports FAILED when a value cannot be evaluated or the component cannot be imported', async () => {
+      modules.worker = () => {}
+      root.provide('dep', {})
+      const { spec } = await mount(root, { name: 'missing' })
+      await expect(spec.settle()).rejects.toThrow(/Cannot find module/)
+      expect(spec.state).toBe(FiberState.FAILED)
+
+      await spec.update({ name: 'worker', inject: { dep: { __jsExpr: 'missingVar' } } })
+      await expect(spec.settle()).rejects.toThrow(/missingVar/)
+      expect(spec.state).toBe(FiberState.FAILED)
+
+      await spec.update({ name: 'worker', disabled: { __jsExpr: 'missingVar' }, inject: ['dep'] })
+      await expect(spec.settle()).rejects.toThrow(/missingVar/)
+      expect(spec.state).toBe(FiberState.FAILED)
+
+      await spec.update({ name: 'worker', inject: ['dep'] })
+      await spec.settle()
+      expect(spec.state).toBe(FiberState.ACTIVE)
+    })
+
+    it('reports undefined when the component is disabled', async () => {
+      let component!: Context
+      modules.worker = (ctx: Context) => {
+        component = ctx
+      }
+      root.provide('dep', {})
+      const { spec } = await mount(root, { name: 'worker', disabled: true })
+      await spec.settle()
+      expect(spec.state).toBeUndefined()
+
+      await spec.update({ name: 'worker', disabled: { __jsExpr: '!!dep' }, inject: ['dep'] })
+      await spec.settle()
+      expect(spec.state).toBeUndefined()
+
+      await spec.update({ name: 'worker' })
+      await spec.settle()
+      expect(spec.state).toBe(FiberState.ACTIVE)
+
+      // a component that disposes itself disables the declaration
+      await component.fiber.dispose()
+      await spec.settle()
+      expect(spec.state).toBeUndefined()
+    })
+  })
 })
