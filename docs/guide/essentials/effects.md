@@ -1,5 +1,5 @@
 ---
-description: Register side effects with ctx.effect(), control their teardown and failures, and understand how components run as effects.
+description: Register side effects with ctx.effect(), control their disposal and failures, and understand how components run as effects.
 ---
 
 # Effects
@@ -8,7 +8,7 @@ description: Register side effects with ctx.effect(), control their teardown and
 
 ## Registering Effects
 
-`ctx.effect(setup)` runs `setup` immediately and collects any teardown functions that `setup` returns or yields, so teardown can be invoked either manually, or automatically when the component is disposed. `setup` can take various forms depending on whether the effect is synchronous or asynchronous, and whether it involves one step or several.
+`ctx.effect(setup)` runs `setup` immediately and collects any teardown functions that `setup` returns or yields, so the effect can be disposed either manually, or automatically when the component is disposed. `setup` can take various forms depending on whether the effect is synchronous or asynchronous, and whether it involves one step or several.
 
 ### Functions
 
@@ -28,7 +28,7 @@ ctx.effect(() => {
 
 ### Async Functions
 
-Both setup and teardown can be asynchronous. When `setup` returns a [`Promise`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise), Cordis waits for the promise to resolve before collecting the teardown function; if the teardown function itself returns a [`Promise`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise), Cordis awaits that promise during teardown:
+Both setup and teardown can be asynchronous. When `setup` returns a [`Promise`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise), Cordis waits for the promise to resolve before collecting the teardown function; if the teardown function itself returns a [`Promise`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise), Cordis awaits that promise during disposal:
 
 ```ts twoslash
 import { Context } from 'cordis'
@@ -45,7 +45,7 @@ ctx.effect(async () => {
 
 ### Generators
 
-When an effect acquires several resources in sequence, `setup` can be a generator function (or return any sync iterable) that yields each teardown function immediately after acquiring the corresponding resource. During teardown, Cordis runs the yielded teardown functions serially in reverse (LIFO) order:
+When an effect acquires several resources in sequence, `setup` can be a generator function (or return any sync iterable) that yields each teardown function immediately after acquiring the corresponding resource. During disposal, Cordis runs the yielded teardown functions serially in reverse (LIFO) order:
 
 ```ts twoslash
 import { Context } from 'cordis'
@@ -64,7 +64,7 @@ ctx.effect(function* () {
 
 ### Async Generators
 
-Asynchronous steps and multi-step sequences combine in an `async function*` generator (or any async iterable), mixing synchronous and asynchronous setup and teardown steps freely. If teardown begins before the iterator finishes, Cordis closes the iterator via `return()` and runs every teardown function yielded so far in reverse order:
+Asynchronous steps and multi-step sequences combine in an `async function*` generator (or any async iterable), mixing synchronous and asynchronous setup and teardown steps freely. If disposal begins before the iterator finishes, Cordis closes the iterator via `return()` and runs every teardown function yielded so far in reverse order:
 
 ```ts twoslash
 import { Context } from 'cordis'
@@ -87,7 +87,7 @@ Every call to `ctx.effect()` returns a handle for controlling the effect: stoppi
 
 ### Stopping an Effect
 
-Calling the returned `dispose` function starts teardown immediately and detaches the effect from the component once teardown settles:
+Calling the returned `dispose` function starts disposal immediately and detaches the effect from the component once disposal settles:
 
 ```ts twoslash
 import { Context } from 'cordis'
@@ -101,16 +101,16 @@ const dispose = ctx.effect(() => {
 dispose()
 ```
 
-Teardown runs at most once even if `dispose()` is called multiple times. When setup or teardown is asynchronous, `dispose()` returns a [`Promise`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise) that settles once teardown finishes, and subsequent calls return the same promise so every caller can await the ongoing teardown.
+Disposal runs at most once even if `dispose()` is called multiple times. When setup or teardown is asynchronous, `dispose()` returns a [`Promise`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise) that settles once disposal finishes, and subsequent calls return the same promise so every caller can await the ongoing disposal.
 
-If teardown fails, calling `dispose()` propagates the error to the caller, throwing synchronously when both setup and teardown are synchronous or rejecting the returned promise when either is asynchronous. During automatic component disposal, Cordis logs teardown errors through `ctx.logger.error()` instead, so other effects on the component still revert.
+If a teardown function fails, calling `dispose()` propagates the error to the caller, throwing synchronously when both setup and teardown are synchronous or rejecting the returned promise when either is asynchronous. During automatic component disposal, Cordis logs teardown errors through `ctx.logger.error()` instead, so other effects on the component still revert.
 
 ### Observing Setup
 
 How setup completion and setup failures are observed depends on whether `setup` is synchronous or asynchronous:
 
 - **Synchronous setup**: runs immediately during `ctx.effect()`. If `setup` throws synchronously, `ctx.effect()` throws that error directly and does not register the effect. Any teardown functions yielded before the throw are rolled back in reverse order; rollback errors are logged, and any asynchronous rollback is still awaited when the component is disposed.
-- **Asynchronous setup**: does not throw from `ctx.effect()`. Instead, the returned handle is also a [`Promise`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise). Awaiting the handle waits until setup settles, resolving to a `dispose` function sharing the same teardown on success, or rejecting with the setup error on failure after rolling back any teardown functions collected so far.
+- **Asynchronous setup**: does not throw from `ctx.effect()`. Instead, the returned handle is also a [`Promise`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise). Awaiting the handle waits until setup settles, resolving to a `dispose` function sharing the same disposal on success, or rejecting with the setup error on failure after rolling back any teardown functions collected so far.
 
 ```ts twoslash
 import { Context } from 'cordis'
@@ -126,11 +126,11 @@ const dispose = await handle
 await dispose()
 ```
 
-Calling `handle()` while asynchronous setup is still in flight waits for setup to finish and then runs teardown. Calling `handle()` or `dispose()` propagates only teardown or rollback errors and does not rethrow setup errors.
+Calling `handle()` while asynchronous setup is still in flight waits for setup to finish and then disposes the effect. Calling `handle()` or `dispose()` propagates only teardown or rollback errors and does not rethrow setup errors.
 
 ### Suppressed Errors
 
-When a teardown function fails, Cordis still runs every remaining teardown function in the effect. If multiple teardown functions fail during the same teardown, Cordis combines the errors into a [`SuppressedError`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/SuppressedError) chain, where `error` holds the newer failure and `suppressed` holds the earlier one:
+When a teardown function fails, Cordis still runs every remaining teardown function in the effect. If multiple teardown functions fail during disposal, Cordis combines the errors into a [`SuppressedError`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/SuppressedError) chain, where `error` holds the newer failure and `suppressed` holds the earlier one:
 
 ```ts twoslash
 import assert from 'node:assert'
@@ -145,13 +145,13 @@ const dispose = ctx.effect(function* () {
 
 try {
   dispose()
-} catch (err) {
-  // Teardown functions run in reverse order: 'third', then 'second', then 'first'.
-  assert(err instanceof SuppressedError)
-  assert.equal(err.error.message, 'first')
-  assert(err.suppressed instanceof SuppressedError)
-  assert.equal(err.suppressed.error.message, 'second')
-  assert.equal(err.suppressed.suppressed.message, 'third')
+} catch (e) {
+  // Teardown functions run in reverse order.
+  assert(e instanceof SuppressedError)
+  assert.equal(e.error.message, 'first')
+  assert(e.suppressed instanceof SuppressedError)
+  assert.equal(e.suppressed.error.message, 'second')
+  assert.equal(e.suppressed.suppressed.message, 'third')
 }
 ```
 
@@ -161,11 +161,25 @@ Components build directly on the effect model: a component's body is itself an e
 
 ### Components as Effects
 
-A function component, an object component's `apply()` method, and a class component's `[Service.init]()` method are all executed as effects. Any component can therefore return a teardown function, be `async`, or return a sync or async iterator, following the same setup, rollback and teardown semantics as `ctx.effect()`.
+A function component, an object component's `apply()` method, and a class component's `[Service.init]()` method are all executed as effects. Any component can therefore return a teardown function, be `async`, or return a sync or async iterator, following the same setup, rollback and disposal semantics as `ctx.effect()`:
+
+```ts twoslash
+import { Context } from 'cordis'
+declare function openDatabase(): Promise<{ close(): Promise<void> }>
+declare function startServer(db: { close(): Promise<void> }): Promise<{ close(): Promise<void> }>
+// ---cut---
+export async function* app(ctx: Context) {
+  const db = await openDatabase()
+  yield () => db.close()
+
+  const server = await startServer(db)
+  yield () => server.close()
+}
+```
 
 ### Concurrent and Serial Teardown
 
-At the component level, effects registered through `ctx.effect()` are unordered with respect to one another; only teardown functions yielded from the same iterator have a guaranteed teardown order:
+At the component level, effects registered through `ctx.effect()` are unordered with respect to one another; only teardown functions yielded from the same iterator have a guaranteed execution order:
 
 - **Concurrent teardown**: effects attached directly to a component, whether created during initialization or later at runtime, run concurrently when the component is disposed without waiting for one another to finish.
 - **Serial teardown**: teardown functions yielded from a single iterator effect run serially in reverse (LIFO) order, so each teardown finishes before the previous one starts.

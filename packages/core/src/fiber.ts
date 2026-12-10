@@ -44,6 +44,11 @@ interface EffectNode {
   settled?: boolean
 }
 
+interface Execution {
+  controller?: AbortController
+  tasks: Set<Promise<unknown>>
+}
+
 interface EffectRunner<T> {
   epoch: T
   execute: () => any
@@ -192,6 +197,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   private readonly _effects = new WeakMap<Disposable, EffectNode>()
 
   private _failure: { error: unknown } | undefined
+  private _execution: Execution | undefined
   private _instance: T | undefined
   private _revision = 0
   private _runner: EffectRunner<string>
@@ -312,6 +318,29 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       this._state === FiberState.ACTIVE ||
       this._state === FiberState.UPDATING
     )
+  }
+
+  /**
+   * Abort signal for this fiber, aborted when the fiber starts unloading.
+   * @experimental
+   */
+  get signal(): AbortSignal {
+    if (!this.isRunning) return AbortSignal.abort()
+    const execution = this._execution ??= { tasks: new Set() }
+    return (execution.controller ??= new AbortController()).signal
+  }
+
+  /**
+   * Run `callback` as an active task on this fiber, delaying effect disposal during unloading until the task settles.
+   * Throws a `FiberError` if the fiber is not running.
+   * @experimental
+   */
+  task<T>(callback: () => Awaitable<T>): Promise<T> {
+    this.assertRunning()
+    const execution = this._execution ??= { tasks: new Set() }
+    const promise = Promise.resolve(callback()).finally(() => execution.tasks.delete(promise))
+    execution.tasks.add(promise)
+    return promise
   }
 
   /** Whether this fiber is in a lifecycle state that provides services (`ACTIVE` or `UPDATING`). */
@@ -595,7 +624,6 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     const wasReady = this.isReady
     this._state = callback() ?? this._getState()
     if (oldState === this._state) return
-    // FIXME internal/fiber-info
     // a listener cannot interrupt the transition that published the state
     this._callback(() => this.ctx.emit('internal/status', this, oldState))
 
@@ -768,6 +796,10 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     // An effect setup that triggered this unload must register its disposer
     // or pending rollback before the list is drained.
     await Promise.resolve()
+    const execution = this._execution
+    this._execution = undefined
+    // aborted after the transition completes, so that abort listeners may change the state
+    execution?.controller?.abort()
     // Dependents are notified when this fiber leaves ACTIVE, but may still
     // access its services during their own teardown, so the effects of this
     // fiber are only disposed after every dependent has unloaded.
@@ -775,6 +807,9 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       await new Promise<void>((resolve) => this._release = resolve)
     }
     this._release = undefined
+    // Tasks may still use the effects and required services of this fiber.
+    // No task is registered once the fiber stops running, so the set only shrinks.
+    if (execution) await Promise.allSettled(execution.tasks)
     // Disposers are started in the reverse order of registration and run
     // concurrently; the order does not make one teardown wait for another.
     // Effects that depend on one another use an effect iterator or a service.
