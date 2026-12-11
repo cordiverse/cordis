@@ -445,7 +445,7 @@ export class Http extends Service<Http.Intercept> {
   }
 
   private defaultDecoder(response: Response) {
-    const type = response.headers.get('content-type')
+    const type = response.headers.get('content-type')?.toLowerCase()
     if (type?.startsWith('application/json')) {
       return response.json()
     } else if (type?.startsWith('text/')) {
