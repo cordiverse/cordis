@@ -265,13 +265,16 @@ function normalizeMethod(method: string) {
 const validateStatus = (status: number) => status < 400
 
 function mergeConfig(target: Http.Config, source?: Http.Config): Http.Config {
+  const headers = new Map<string, [string, unknown]>()
+  for (const config of [target, source]) {
+    for (const [name, value] of Object.entries(config?.headers ?? {})) {
+      headers.set(name.toLowerCase(), [name, value])
+    }
+  }
   return {
     ...target,
     ...source,
-    headers: {
-      ...target?.headers,
-      ...source?.headers,
-    },
+    headers: Object.fromEntries(headers.values()),
   }
 }
 
@@ -426,7 +429,7 @@ export class Http extends Service<Http.Intercept> {
   }
 
   private resolveConfig(init?: Http.RequestConfig): Http.RequestConfig {
-    return { ...this.config, ...this[Service.resolveIntercept](), ...init }
+    return mergeConfig(mergeConfig(this.config, this[Service.resolveIntercept]()), init)
   }
 
   private resolveURL(url: string | URL, config: Http.RequestConfig, isWebSocket = false) {
