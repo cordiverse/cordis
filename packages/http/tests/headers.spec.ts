@@ -53,4 +53,17 @@ describe('HTTP header inheritance', () => {
     expect(headers['x-default']).to.equal('default')
     expect((await http.get(url)).authorization).to.equal('Bearer inherited')
   })
+
+  it.each([
+    { headers: new Headers({ authorization: 'Bearer request', 'X-Request': 'request' }) },
+    { headers: [['authorization', 'Bearer request'], ['X-Request', 'request']] },
+  ])('merges a Fetch-compatible header input without dropping entries: %j', async ({ headers }) => {
+    const http = ctx.std.http.extend({ headers: { Authorization: 'Bearer inherited', 'X-Default': 'default' } })
+
+    const result = await http.get(url, { headers })
+
+    expect(result.authorization).to.equal('Bearer request')
+    expect(result['x-default']).to.equal('default')
+    expect(result['x-request']).to.equal('request')
+  })
 })
