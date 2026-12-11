@@ -725,6 +725,118 @@ describe('await fiber', () => {
   })
 })
 
+describe('fiber.then()', () => {
+  // a component whose instance is a thenable that rejects
+  class Thenable {
+    then(_: unknown, onRejected?: (reason: unknown) => unknown) {
+      return Promise.reject(new Error('adopted')).then(undefined, onRejected)
+    }
+  }
+
+  it('passes the instance as is to onFulfilled', async () => {
+    const root = new Context()
+    const fiber = root.use(Thenable)
+    const onRejected = vi.fn()
+    const instance = await fiber.then(value => ({ value }), onRejected)
+    expect(instance.value).toBeInstanceOf(Thenable)
+    expect(onRejected).not.toHaveBeenCalled()
+  })
+
+  it('adopts the instance where it resolves a promise', async () => {
+    const root = new Context()
+    const fiber = root.use(Thenable)
+    await expect(fiber).rejects.toThrow('adopted')
+    await expect(fiber.then()).rejects.toThrow('adopted')
+    expect(fiber.state).to.equal(FiberState.ACTIVE)
+  })
+})
+
+describe('fiber.settled', () => {
+  class Foo {
+    constructor(public ctx: Context) {}
+  }
+
+  it('is undefined while a lifecycle phase is in flight', async () => {
+    const root = new Context()
+    const release = Promise.withResolvers<void>()
+    const fiber = root.use(async () => {
+      await release.promise
+    })
+    await new Promise<void>(resolve => setTimeout(resolve))
+    expect(fiber.state).to.equal(FiberState.LOADING)
+    expect(fiber.settled).to.equal(undefined)
+    release.resolve()
+    await fiber
+    expect(fiber.settled).to.deep.equal({ state: FiberState.ACTIVE, value: undefined })
+  })
+
+  it('reports the instance of an active fiber', async () => {
+    const root = new Context()
+    const fiber = root.use(Foo)
+    const instance = await fiber
+    const settled = fiber.settled
+    expect(settled?.state).to.equal(FiberState.ACTIVE)
+    expect(settled?.state === FiberState.ACTIVE && settled.value).to.equal(instance)
+  })
+
+  it('reports the failure of a failed fiber', async () => {
+    const root = new Context()
+    const error = new Error('boom')
+    const fiber = root.use(() => {
+      throw error
+    })
+    await expect(fiber).rejects.toBe(error)
+    expect(fiber.settled).to.deep.equal({ state: FiberState.FAILED, error })
+  })
+
+  it('reports the unavailable services of a pending fiber', async () => {
+    const root = new Context()
+    const fiber = root.inject(['foo', 'bar'], () => {})
+    await fiber
+    expect(fiber.settled).to.deep.equal({ state: FiberState.PENDING, missing: ['foo', 'bar'] })
+
+    const dispose = root.provide('foo', 1)
+    await fiber
+    expect(fiber.settled).to.deep.equal({ state: FiberState.PENDING, missing: ['bar'] })
+
+    root.provide('bar', 1)
+    await fiber
+    expect(fiber.settled?.state).to.equal(FiberState.ACTIVE)
+
+    dispose()
+    await fiber
+    expect(fiber.settled).to.deep.equal({ state: FiberState.PENDING, missing: ['foo'] })
+  })
+
+  it('reports the failure until a failed fiber is disposed', async () => {
+    const root = new Context()
+    const error = new Error('boom')
+    const fiber = root.use(() => {
+      throw error
+    })
+    await expect(fiber).rejects.toBe(error)
+
+    const settled: unknown[] = []
+    let waiting: Promise<unknown> | undefined
+    root.on('internal/fiber', (current) => {
+      if (current === fiber) settled.push(fiber.settled)
+    })
+    root.on('internal/status', (current) => {
+      if (current !== fiber) return
+      settled.push(fiber.settled)
+      waiting = fiber.await()
+    })
+    await fiber.dispose()
+
+    expect(settled).to.deep.equal([
+      { state: FiberState.FAILED, error },
+      { state: FiberState.DISPOSED },
+    ])
+    // a fiber that has published DISPOSED no longer reports its failure
+    await expect(waiting).resolves.toBe(undefined)
+  })
+})
+
 // config is resolved on every reload, so an invalid config can only be
 // detected up front while the dependencies are satisfied
 describe('Fiber: config validation', () => {

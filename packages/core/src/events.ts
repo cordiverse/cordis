@@ -314,7 +314,7 @@ export interface Events {
   'internal/fiber'(fiber: Fiber): void
   /**
    * A fiber was reassigned to a replacement component by `registry.replace()`,
-   * before its dependencies are re-checked and the fiber restarts.
+   * after its dependencies are re-checked and before the fiber restarts.
    * Listeners must not change the fiber's state.
    * @experimental
    * @mode emit
