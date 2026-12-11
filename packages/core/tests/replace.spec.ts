@@ -46,6 +46,23 @@ describe('registry.replace()', () => {
     expect(runtimes).to.deep.equal([root.registry.get(next), root.registry.get(next)])
   })
 
+  it('emits internal/replace with the new dependencies and the previous state', async () => {
+    const root = new Context()
+    root.provide('available', {})
+    const old = { inject: ['missing'], apply: () => {} }
+    const next = { inject: ['available', 'other'], apply: () => {} }
+    const fiber = root.use(old)
+    await fiber
+    expect(fiber.state).to.equal(FiberState.PENDING)
+
+    const settled: unknown[] = []
+    root.on('internal/replace', (fiber) => {
+      settled.push(fiber.settled)
+    })
+    root.registry.replace(old, next)
+    expect(settled).to.deep.equal([{ state: FiberState.PENDING, missing: ['other'] }])
+  })
+
   it('logs errors from internal/replace listeners without interrupting replacement', async () => {
     const root = new Context()
     const logs = captureLogs(root)

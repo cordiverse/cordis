@@ -126,6 +126,16 @@ export namespace Fiber {
     /** Callback invoked synchronously during fiber disposal. Must not change the fiber's state. */
     dispose?: (this: Fiber) => void
   }
+
+  /**
+   * Result of a fiber in a settled lifecycle state.
+   * @experimental
+   */
+  export type Settled<T = unknown> =
+    | { state: FiberState.ACTIVE; value: T | undefined }
+    | { state: FiberState.FAILED; error: unknown }
+    | { state: FiberState.PENDING; missing: string[] }
+    | { state: FiberState.DISPOSED }
 }
 
 function drain(disposables: DisposableList<Disposable>): void | Promise<void> {
@@ -265,7 +275,6 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
         this._refresh()
         return async () => {
           this.uid = null
-          this._failure = undefined
           // a later update is rejected by `update()`, so the stack stays empty
           for (const update of this._pendingUpdates.splice(0)) {
             update.reject(new FiberError('UPDATE_SUPERSEDED'))
@@ -286,6 +295,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
           // `_setEpoch()` above returns early for a fiber that was not ACTIVE,
           // so the cached state is not refreshed. Re-derive it now that
           // `uid` is null; the empty callback falls through to `_getState()`.
+          this._failure = undefined
           this._updateState(() => {})
         }
       }, 'ctx.use()')
@@ -309,6 +319,24 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   /** Current lifecycle state of this fiber. */
   get state() {
     return this._state
+  }
+
+  /**
+   * The result of this fiber in a settled lifecycle state, or `undefined` while a lifecycle phase is in flight:
+   * - `ACTIVE`: `value` is the instance of the current execution, if the component is a class;
+   * - `FAILED`: `error` is the failure;
+   * - `PENDING`: `missing` lists the required services that are currently unavailable;
+   * - `DISPOSED`: no further information.
+   * @experimental
+   */
+  get settled(): Fiber.Settled<T> | undefined {
+    const state = this._state
+    switch (state) {
+      case FiberState.ACTIVE: return { state, value: this._instance }
+      case FiberState.FAILED: return { state, error: this._failure!.error }
+      case FiberState.PENDING: return { state, missing: Object.keys(this.inject).filter(name => !this._store[name]) }
+      case FiberState.DISPOSED: return { state }
+    }
   }
 
   /** Whether this fiber is in a running lifecycle state (`LOADING`, `ACTIVE` or `UPDATING`) and has not been disposed. */
@@ -655,11 +683,11 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       this.runtime = runtime
     }
     this.inject = inject
-    this._callback(() => this.ctx.emit('internal/replace', this))
     this._store = Object.create(null)
     for (const name of Object.keys(this.inject)) {
       this._checkImpl(name)
     }
+    this._callback(() => this.ctx.emit('internal/replace', this))
     this._failure = undefined
     this._revision++
     this._refresh()
@@ -847,26 +875,42 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     if (this._pendingUpdates.length) this._updateInactive()
   }
 
-  /** @deprecated Use `await fiber` or `fiber.then()` instead. */
-  async await(): Promise<T | undefined> {
+  private async _settle(): Promise<Fiber.Settled<T>> {
     while (this._inertia) {
       await this._inertia
     }
-    if (this._failure) throw this._failure.error
-    if (this._state === FiberState.ACTIVE) return this._instance
+    // a fiber without a phase in flight is in a settled state
+    return this.settled!
+  }
+
+  /** @deprecated Use `await fiber` or `fiber.then()` instead. */
+  async await(): Promise<T | undefined> {
+    const settled = await this._settle()
+    if (settled.state === FiberState.FAILED) throw settled.error
+    if (settled.state === FiberState.ACTIVE) return settled.value
   }
 
   /**
-   * Wait until the fiber is in a *settled* state, i.e. `ACTIVE`, `PENDING`, `FAILED` or `DISPOSED`. The promise is
-   * - rejected with the failure, if the fiber is `FAILED`;
-   * - resolved with the instance of the current execution, if the fiber is `ACTIVE` and its component is a class;
-   * - resolved with `undefined` otherwise.
+   * Wait until the fiber reaches a settled state (`ACTIVE`, `PENDING`, `FAILED` or `DISPOSED`), then call:
+   * - `onRejected` with the failure, if `FAILED`;
+   * - `onFulfilled` with the instance of the current execution, if `ACTIVE` and its component is a class;
+   * - `onFulfilled` with `undefined` otherwise.
+   *
+   * Unlike a `Promise`, `onFulfilled` receives a thenable instance as is without unwrapping it;
+   * `await fiber` and `fiber.then()` without `onFulfilled` still unwrap it through `Promise` resolution.
    */
   then<R1 = T | undefined, R2 = never>(
-    onFulfilled?: ((value: T | undefined) => R1 | PromiseLike<R1>) | null,
-    onRejected?: ((reason: any) => R2 | PromiseLike<R2>) | null,
-  ): Promise<R1 | R2> {
-    return this.await().then(onFulfilled, onRejected)
+    onFulfilled?: ((value: T | undefined) => R1) | null,
+    onRejected?: ((reason: unknown) => R2) | null,
+  ): Promise<Awaited<R1 | R2>> {
+    return this._settle().then((settled) => {
+      if (settled.state === FiberState.FAILED) {
+        if (!onRejected) throw settled.error
+        return onRejected(settled.error)
+      }
+      const value = settled.state === FiberState.ACTIVE ? settled.value : undefined
+      return onFulfilled ? onFulfilled(value) : value
+    }) as Promise<Awaited<R1 | R2>>
   }
 
   private _bump() {
