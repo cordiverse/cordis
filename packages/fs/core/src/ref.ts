@@ -124,11 +124,15 @@ export class FileRef extends EntryRef {
     const chunks: Uint8Array[] = []
     let length = 0
     const reader = this.stream(options).getReader()
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      chunks.push(value)
-      length += value.byteLength
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        chunks.push(value)
+        length += value.byteLength
+      }
+    } finally {
+      reader.releaseLock()
     }
     // a chunk that spans its whole buffer is returned without a copy
     if (chunks.length === 1) {
