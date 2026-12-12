@@ -226,7 +226,13 @@ export class Command<A extends any[] = any[], O extends {} = {}> {
     let option: Option | undefined
     let names: string | string[]
     let quotes: [string, string] | undefined
+    // the values of the options given by an alias preset, keyed by the option name,
+    // unless the input sets them
     const _options: Dict = Object.create(null)
+    for (const [name, value] of Object.entries(options)) {
+      const option = this._optionDict[name]
+      if (option) _options[option.source] = value
+    }
 
     const isParam = (content: string) => {
       return content[0] !== '-'
@@ -351,6 +357,14 @@ export class Command<A extends any[] = any[], O extends {} = {}> {
     }
 
     return { args, options, command: this }
+  }
+
+  /**
+   * The preset arguments and options registered for the alias `name`.
+   * @internal
+   */
+  aliasPreset(name: string) {
+    return this._aliases[name]
   }
 
   /** Set the handler invoked when this command executes. */

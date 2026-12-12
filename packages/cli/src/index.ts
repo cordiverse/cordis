@@ -1,6 +1,6 @@
 import { Context, DisposableList, Service } from 'cordis'
 import { Dict, hyphenate, Time } from 'cosmokit'
-import { CliSyntaxError, Command, CommandConfig, ParseArgument } from './command.ts'
+import { CliSyntaxError, Command, CommandAlias, CommandConfig, ParseArgument } from './command.ts'
 import { Input } from './parser.ts'
 import help from './help.ts'
 import kleur from 'kleur'
@@ -236,6 +236,7 @@ export class Cli extends Service {
     // Start from root command if it exists, otherwise require a command token
     let resolved = this._aliases['']
     let name = ''
+    const presets: CommandAlias[] = []
 
     // Try to resolve command from input tokens
     while (!input.isEmpty()) {
@@ -243,6 +244,8 @@ export class Cli extends Service {
       const subName = name ? `${name}.${token.content}` : token.content
       const sub = this._aliases[subName]
       if (sub) {
+        const preset = sub.aliasPreset(subName)
+        if (preset) presets.push(preset)
         resolved = sub
         name = subName
       } else {
@@ -257,6 +260,14 @@ export class Cli extends Service {
     }
 
     try {
+      for (const preset of presets) {
+        if (preset.options) options = { ...preset.options, ...options }
+        if (preset.args?.length) {
+          const parsed = resolved.parse(new Input.Argv(preset.args.map(String)), args, options)
+          args = parsed.args
+          options = parsed.options
+        }
+      }
       const argv = resolved.parse(input, args, options)
       return await resolved.execute(argv) as string | undefined
     } catch (error: any) {
