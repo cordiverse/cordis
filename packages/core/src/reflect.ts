@@ -132,7 +132,10 @@ export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl
   }
 }
 
-/** Reflection service installed as `ctx.reflect`, backing the context proxy, service store, accessors and mixins. */
+/**
+ * Reflection service installed as `ctx.reflect`, backing the context proxy, service store, accessors and mixins.
+ * @instance reflect
+ */
 export class ReflectService {
   /** Proxy traps implementing property resolution on `Context`. */
   private static handler: ProxyHandler<Context> = {
@@ -205,11 +208,13 @@ export class ReflectService {
   /**
    * Map from isolation realm symbols to active service implementation records.
    * @experimental
+   * @hidden
    */
   store: Dict<Impl, symbol> = Object.create(null)
   private props: Dict<Property> = Object.create(null)
   private _implCounter = 0
 
+  /** @hidden */
   constructor(private ctx: Context) {
     defineProperty(this, symbols.tracker, {
       property: 'ctx',
@@ -231,6 +236,7 @@ export class ReflectService {
    * - Otherwise, returns `undefined`.
    */
   get<K extends string & keyof Context>(name: K): undefined | Context[K]
+  /** @hidden */
   get(name: string): any
   get(name: string) {
     const impl = this._getImpl(name, false)
@@ -257,6 +263,7 @@ export class ReflectService {
    * @experimental
    */
   set<K extends string & keyof Context>(name: K, value: undefined | Context[K]): boolean
+  /** @hidden */
   set(name: string, value: any): boolean
   set(name: string, value: any) {
     const key = this.ctx[symbols.isolate][name]
@@ -281,6 +288,7 @@ export class ReflectService {
    * @experimental
    */
   provide<K extends string & keyof Context>(name: K, value?: Context[K], check?: () => boolean): Disposable<Promise<void>>
+  /** @hidden */
   provide(name: string, value?: any, check?: () => boolean): Disposable<Promise<void>>
   provide(name: string, value?: any, check?: () => boolean) {
     return this.ctx.fiber.effect(() => {
@@ -351,6 +359,7 @@ export class ReflectService {
    * Define a computed context property backed by `get` and optional `set` hooks.
    * Throws if `name` is already declared.
    * @experimental
+   * @hidden
    */
   accessor(name: string, options: Omit<Property.Accessor, 'type'>) {
     return this.ctx.fiber.effect(() => {
@@ -365,6 +374,7 @@ export class ReflectService {
   /**
    * Expose `name:key` as `ctx[name][key]` in the accessing context.
    * @experimental
+   * @hidden
    */
   namespace(name: string) {
     const target = Object.freeze(Object.create(null))
@@ -378,14 +388,12 @@ export class ReflectService {
    * Forward selected members of service `name` onto `ctx` as accessors.
    * @param mixins - property names to forward as-is, or a map from source keys to context keys.
    * @experimental
+   * @hidden
    */
   mixin<K extends string & keyof Context>(name: K, mixins: readonly (string & keyof Context & keyof Context[K])[] | Dict<string>): Disposable<Promise<void>>
-  /**
-   * Forward selected members of `source` onto `ctx` as accessors.
-   * @param mixins - property names to forward as-is, or a map from source keys to context keys.
-   * @experimental
-   */
+  /** @hidden */
   mixin<T extends {}>(source: T, mixins: readonly (string & keyof Context & keyof T)[] | Dict<string>): Disposable<Promise<void>>
+  /** @hidden */
   mixin(source: any, mixins: readonly string[] | Dict<string>): Disposable<Promise<void>>
   mixin(source: any, mixins: readonly string[] | Dict<string>) {
     const self = this

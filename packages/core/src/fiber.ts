@@ -55,21 +55,21 @@ interface EffectRunner<T> {
   getStack: () => string[]
 }
 
-/** Lifecycle state of a `Fiber`. */
+/** Lifecycle state of a {@link Fiber}. */
 export const enum FiberState {
-  /** Waiting for required services to become available. */
+  /** Waiting for required services in `inject` to become ready. */
   PENDING,
-  /** Executing the component callback or constructor and its initialization effect. */
+  /** Executing the component and its initialization effect. */
   LOADING,
   /** Loaded and providing its services. */
   ACTIVE,
-  /** Failed during configuration resolution, loading or updating; recovers via `restart()`, `update()` or `registry.replace()`. */
+  /** Failed during loading or updating. */
   FAILED,
-  /** Permanently disposed; cannot be restarted or updated. */
+  /** Permanently disposed. */
   DISPOSED,
-  /** Waiting for dependent fibers to unload and running registered disposers. */
+  /** Waiting for dependent fibers and active tasks, and then reverting registered effects. */
   UNLOADING,
-  /** Applying an update through `internal/update` while continuing to provide its services. */
+  /** Applying a configuration update while continuing to provide its services. */
   UPDATING,
 }
 
@@ -87,29 +87,33 @@ function createUpdate(config: any): Update {
 
 /**
  * Error thrown when an operation is invalid for the fiber's current lifecycle state.
+ * @instance error
  * @experimental
  */
 export class FiberError extends Error {
-  /** @param message - optional message overriding `FiberError.Code[code]`. */
+  /** @hidden */
   constructor(
     /** Machine-readable error code. */
     public code: FiberError.Code,
     message?: string,
   ) {
-    super(message ?? FiberError.Code[code])
+    super(message ?? FiberError.messages[code])
   }
 }
 
 /** @experimental */
 export namespace FiberError {
-  export type Code = keyof typeof Code
+  export type Code = keyof typeof messages
 
-  /** Machine-readable error codes and their default messages. */
-  export const Code = {
+  /**
+   * Machine-readable error codes and their default messages.
+   * @hidden
+   */
+  export const messages = {
     NOT_RUNNING: 'cannot create effect on a fiber that is not running',
     DISPOSED: 'fiber has been disposed',
     UPDATE_SUPERSEDED: 'update superseded before it was applied',
-  } as const
+  }
 }
 
 const INACTIVE = '__INACTIVE__'
@@ -183,13 +187,15 @@ function drain(disposables: DisposableList<Disposable>): void | Promise<void> {
 }
 
 /**
- * Runtime instantiation of a component created by `ctx.use()`, managing its
- * dependency state, configuration, effects and lifecycle transitions.
+ * Represents an instantiation of a component, managing its lifecycle, effects,
+ * configuration updates and active tasks.
+ * @see https://cordis.dev/guide/cordis/advanced/fiber
  */
 export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   /**
    * Unique identifier within the registry; `0` for the root fiber and `null` once disposed.
    * @experimental
+   * @hidden
    */
   uid: number | null
   /** Context created for this fiber's component. */
@@ -216,25 +222,39 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   private _remove: (() => void) | undefined
   private _pendingUpdates: Update[] = []
 
-  /** @experimental */
+  /**
+   * @experimental
+   * @hidden
+   */
   constructor(
-    /** Parent context on which the component was instantiated. */
+    /**
+     * Parent context on which the component was instantiated.
+     * @experimental
+     * @hidden
+     */
     public parent: Context,
-    /** Raw configuration retained for the fiber. */
+    /**
+     * Raw configuration retained for the fiber.
+     * @experimental
+     * @hidden
+     */
     public config: any,
     /**
      * Normalized dependency map of required services and interception metadata.
      * @experimental
+     * @hidden
      */
     public inject: Dict<any>,
     /**
      * Shared component runtime, or `null` for the root fiber.
      * @experimental
+     * @hidden
      */
     public runtime: Component.Runtime | null,
     /**
      * Lifecycle hooks and stack-capture options for the fiber.
      * @experimental
+     * @hidden
      */
     readonly options: Fiber.Options = {},
   ) {
@@ -316,18 +336,23 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     }
   }
 
-  /** Current lifecycle state of this fiber. */
+  /**
+   * Current lifecycle state of this fiber.
+   * @see https://cordis.dev/guide/cordis/advanced/fiber#lifecycle
+   */
   get state() {
     return this._state
   }
 
   /**
    * The result of this fiber in a settled lifecycle state, or `undefined` while a lifecycle phase is in flight:
-   * - `ACTIVE`: `value` is the instance of the current execution, if the component is a class;
-   * - `FAILED`: `error` is the failure;
-   * - `PENDING`: `missing` lists the required services that are currently unavailable;
-   * - `DISPOSED`: no further information.
+   * - {@link FiberState.ACTIVE}: `value` is the instance of the current execution, if the component is a class;
+   * - {@link FiberState.FAILED}: `error` is the failure;
+   * - {@link FiberState.PENDING}: `missing` lists the required services that are currently unavailable;
+   * - {@link FiberState.DISPOSED}: no further information.
    * @experimental
+   * @expand Settled
+   * @see https://cordis.dev/guide/cordis/advanced/fiber#settled-and-inertial-states
    */
   get settled(): Fiber.Settled<T> | undefined {
     const state = this._state
@@ -339,7 +364,11 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     }
   }
 
-  /** Whether this fiber is in a running lifecycle state (`LOADING`, `ACTIVE` or `UPDATING`) and has not been disposed. */
+  /**
+   * Whether this fiber is in a running lifecycle state ({@link FiberState.LOADING},
+   * {@link FiberState.ACTIVE} or {@link FiberState.UPDATING}) and has not been disposed.
+   * @see https://cordis.dev/guide/cordis/advanced/fiber#running-states
+   */
   get isRunning() {
     return this.uid !== null && (
       this._state === FiberState.LOADING ||
@@ -351,6 +380,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   /**
    * Abort signal for this fiber, aborted when the fiber starts unloading.
    * @experimental
+   * @see https://cordis.dev/guide/cordis/advanced/fiber#abort-signal
    */
   get signal(): AbortSignal {
     if (!this.isRunning) return AbortSignal.abort()
@@ -360,8 +390,9 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
 
   /**
    * Run `callback` as an active task on this fiber, delaying effect disposal during unloading until the task settles.
-   * Throws a `FiberError` if the fiber is not running.
+   * Throws a {@link FiberError} if the fiber is not running.
    * @experimental
+   * @see https://cordis.dev/guide/cordis/advanced/fiber#tasks
    */
   task<T>(callback: () => Awaitable<T>): Promise<T> {
     this.assertRunning()
@@ -371,21 +402,28 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     return promise
   }
 
-  /** Whether this fiber is in a lifecycle state that provides services (`ACTIVE` or `UPDATING`). */
+  /**
+   * Whether this fiber is in a lifecycle state that provides services ({@link FiberState.ACTIVE} or
+   * {@link FiberState.UPDATING}).
+   * @see https://cordis.dev/guide/cordis/advanced/fiber#ready-states
+   */
   get isReady() {
     return this._state === FiberState.ACTIVE || this._state === FiberState.UPDATING
   }
 
   /**
-   * Promise for the in-flight lifecycle phase (`LOADING`, `UPDATING` or `UNLOADING`), or `undefined` when settled.
+   * Promise for the in-flight lifecycle phase ({@link FiberState.LOADING},
+   * {@link FiberState.UPDATING} or {@link FiberState.UNLOADING}),
+   * or `undefined` when settled.
    * @experimental
+   * @see https://cordis.dev/guide/cordis/advanced/fiber#settled-and-inertial-states
    */
   get inertia() {
     return this._inertia
   }
 
   /**
-   * Detach an effect disposer created by `effect()` from this fiber so that
+   * Detach an effect disposer created by {@link Fiber.effect} from this fiber so that
    * the caller becomes responsible for calling it.
    * @experimental
    */
@@ -393,7 +431,11 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     this._effects.get(dispose)?.remove()
   }
 
-  /** Display name inherited from the nearest named ancestor fiber, or `'root'`. */
+  /**
+   * Display name inherited from the nearest named ancestor fiber, or `'root'`.
+   * @experimental
+   * @hidden
+   */
   get name() {
     let fiber: Fiber = this
     do {
@@ -404,7 +446,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   /**
-   * Throw a `FiberError` if this fiber is not running.
+   * Throw a {@link FiberError} if this fiber is not running.
    * @experimental
    */
   assertRunning() {
@@ -532,14 +574,22 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   /**
-   * Register a revertible effect on this fiber. Throws a `FiberError` if the fiber is not running.
+   * Register a revertible effect on this fiber. Throws a {@link FiberError} if the fiber is not running.
    *
    * @param label - diagnostic label identifying the effect.
    * @returns a function that reverts the effect; for an asynchronous setup, it can also be awaited until setup settles.
+   * @expand Effect
+   * @expand SyncEffect
+   * @expand AsyncEffect
+   * @expand Disposable
+   * @expand AsyncDisposable
    * @see https://cordis.dev/guide/cordis/essentials/effects
+   * @hidden
    */
   effect<T>(setup: () => Disposable<T>, label?: string): Disposable<T>
+  /** @hidden */
   effect(setup: () => SyncEffect, label?: string): Disposable<Awaitable<void>>
+  /** @hidden */
   effect(setup: () => AsyncEffect, label?: string): AsyncDisposable<Promise<void>>
   effect(setup: () => Effect, label?: string): AsyncDisposable<Awaitable<void>>
   effect(setup: () => Effect, label?: string): any {
@@ -621,8 +671,9 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   /**
-   * Return the diagnostic `EffectMetadata` trees of all effects currently registered on this fiber.
+   * Return the diagnostic {@link EffectMetadata} trees of all effects currently registered on this fiber.
    * @experimental
+   * @hidden
    */
   getEffects() {
     const collect = (disposables: DisposableList<Disposable>): EffectMetadata[] => {
@@ -883,7 +934,10 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     return this.settled!
   }
 
-  /** @deprecated Use `await fiber` or `fiber.then()` instead. */
+  /**
+   * @deprecated Use `await fiber` or {@link Fiber.then} instead.
+   * @hidden
+   */
   async await(): Promise<T | undefined> {
     const settled = await this._settle()
     if (settled.state === FiberState.FAILED) throw settled.error
@@ -891,13 +945,15 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   /**
-   * Wait until the fiber reaches a settled state (`ACTIVE`, `PENDING`, `FAILED` or `DISPOSED`), then call:
-   * - `onRejected` with the failure, if `FAILED`;
-   * - `onFulfilled` with the instance of the current execution, if `ACTIVE` and its component is a class;
+   * Wait until the fiber reaches a settled state ({@link FiberState.ACTIVE}, {@link FiberState.PENDING},
+   * {@link FiberState.FAILED} or {@link FiberState.DISPOSED}), then call:
+   * - `onRejected` with the failure, if {@link FiberState.FAILED};
+   * - `onFulfilled` with the instance of the current execution, if {@link FiberState.ACTIVE} and its component is a class;
    * - `onFulfilled` with `undefined` otherwise.
    *
    * Unlike a `Promise`, `onFulfilled` receives a thenable instance as is without unwrapping it;
-   * `await fiber` and `fiber.then()` without `onFulfilled` still unwrap it through `Promise` resolution.
+   * `await fiber` and {@link Fiber.then} without `onFulfilled` still unwrap it through `Promise` resolution.
+   * @see https://cordis.dev/guide/cordis/advanced/fiber#settled-and-inertial-states
    */
   then<R1 = T | undefined, R2 = never>(
     onFulfilled?: ((value: T | undefined) => R1) | null,
@@ -920,7 +976,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
 
   /**
    * Schedule a reload of this fiber with its current configuration.
-   * Throws a `FiberError` if disposed.
+   * Throws a {@link FiberError} if disposed.
    * @experimental
    */
   restart() {
@@ -959,10 +1015,11 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    * Queue a configuration update for this fiber and return a promise that
    * settles when the update is applied or rejected.
    *
-   * - Updates queued during an in-flight phase are resolved from latest to earliest when the phase ends; superseded updates reject with a `FiberError`.
-   * - Rejects with a `FiberError` if the fiber is disposed, or with any configuration resolution error.
-   * - Applying an update invokes `options.commit`, then runs `internal/update` on an active fiber or reloads a failed fiber.
+   * - Updates queued during an in-flight phase are resolved from latest to earliest when the phase ends; superseded updates reject with a {@link FiberError}.
+   * - Rejects with a {@link FiberError} if the fiber is disposed, or with any configuration resolution error.
+   * - Applying an update runs `internal/update` on an active fiber or reloads a failed fiber.
    * @experimental
+   * @see https://cordis.dev/guide/cordis/advanced/fiber#triggering-an-update
    */
   update(config: any): Promise<void> {
     const fiber = this.ctx.fiber

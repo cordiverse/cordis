@@ -11,7 +11,10 @@ export * from './body.ts'
 
 declare module 'cordis' {
   interface Context {
-    /** HTTP and WebSocket server service. */
+    /**
+     * HTTP and WebSocket server service.
+     * @rename std.server
+     */
     'std:server': Server
   }
 

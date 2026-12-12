@@ -22,7 +22,10 @@ export * from './watcher.ts'
 
 declare module 'cordis' {
   interface Context {
-    /** File system service routing operations by location prefix. */
+    /**
+     * File system service routing operations by location prefix.
+     * @rename std.fs
+     */
     'std:fs': Fs
   }
 }

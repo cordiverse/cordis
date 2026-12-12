@@ -6,7 +6,10 @@ import z from 'schemastery'
 
 declare module 'cordis' {
   interface Context {
-    /** Frozen environment variables merged from `.env` files and `process.env`. */
+    /**
+     * Frozen environment variables merged from `.env` files and `process.env`.
+     * @rename std.env
+     */
     'std:env': Readonly<Record<string, string | undefined>>
   }
 }
