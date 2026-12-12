@@ -138,21 +138,21 @@ export namespace ReflectService {
     /**
      * A service binding was refreshed in the matching isolation realm.
      * @experimental
-     * @mode emit
+     * @dispatch emit
      */
     service(this: Context, name: string, value: any): void
     /**
      * Intercept a non-accessor service property read on a component context proxy.
      * Throwing `error` produces an `Error` with the caller's stack trace.
      * @experimental
-     * @mode waterfall
+     * @dispatch cascade
      */
     get(ctx: Context, name: string, error: Error, next: () => any): any
     /**
      * Intercept a non-accessor service property assignment on a context proxy.
      * Throwing `error` produces an `Error` with the caller's stack trace.
      * @experimental
-     * @mode waterfall
+     * @dispatch cascade
      */
     set(ctx: Context, name: string, value: any, error: Error, next: () => boolean): boolean
   }
@@ -186,7 +186,7 @@ export class ReflectService {
         // a fiber-less def site cannot declare `inject` at all, so it keeps the unchecked root access.
         const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
         if (!defSite.fiber.runtime) return getTraceable(ctx, ctx.reflect._getImpl(prop, false)?.value)
-        return target.reflect['_events'].waterfall('get', ctx, prop, error, () => {
+        return target.reflect['_events'].cascade('get', ctx, prop, error, () => {
           const result = locate(defSite, prop)
           if (!result) throw error
           if (result.impl) return getTraceable(ctx, result.impl.value)
@@ -216,7 +216,7 @@ export class ReflectService {
           return def.set.call(ctx, value, ctx[symbols.receiver], error)
         }
 
-        return target.reflect['_events'].waterfall('set', ctx, prop, value, error, () => {
+        return target.reflect['_events'].cascade('set', ctx, prop, value, error, () => {
           return ctx.reflect.set(prop, value)
         })
       } catch (e: any) {
@@ -259,7 +259,7 @@ export class ReflectService {
     this.mixin('reflect', ['get', 'set', 'provide'])
     this.mixin('fiber', ['runtime', 'effect'])
     this.mixin('registry', ['inject', 'use', 'plugin'])
-    this.mixin('events', ['on', 'once', 'parallel', 'emit', 'serial', 'bail', 'waterfall'])
+    this.mixin('events', ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade', 'parallel', 'serial', 'waterfall'])
   }
 
   /**

@@ -22,25 +22,25 @@ declare module 'cordis' {
     /**
      * Dispatched for each incoming HTTP request with a well-formed path; default route matching runs at the end of the chain.
      * @experimental
-     * @mode waterfall
+     * @dispatch cascade
      */
     'server/request'(this: Server, req: Request, res: Response, next: () => Promise<void>): Promise<void>
     /**
      * Dispatched after a route's path matches a request; returning a truthy value rejects the match.
      * @experimental
-     * @mode bail
+     * @dispatch bail
      */
     'server/route-check'(this: Server, req: Request, route: Route): boolean | void
     /**
      * Dispatched around invoking a matched HTTP route handler.
      * @experimental
-     * @mode waterfall
+     * @dispatch cascade
      */
     'server/route-request'(this: Server, req: Request, res: Response, route: HttpRoute, next: () => Promise<globalThis.Response | void>): Promise<globalThis.Response | void>
     /**
      * Dispatched for each incoming HTTP upgrade request with a well-formed path before WebSocket route matching.
      * @experimental
-     * @mode waterfall
+     * @dispatch cascade
      */
     'server/upgrade'(this: Server, req: Request, next: () => Promise<void>): Promise<void>
   }
@@ -255,7 +255,7 @@ class Server extends Service<Server.Intercept> {
       })
       try {
         if (isEncoded(req.path)) {
-          await this.ctx.waterfall(this, 'server/request', req, res, async () => {})
+          await this.ctx.cascade(this, 'server/request', req, res, async () => {})
         } else {
           res.status = 400
         }
@@ -284,7 +284,7 @@ class Server extends Service<Server.Intercept> {
           const params = route.check(req)
           if (!params) continue
           const matched = Object.assign(Object.create(req), { params })
-          return this.ctx.waterfall(this, 'server/route-request', matched, res, route, () => {
+          return this.ctx.cascade(this, 'server/route-request', matched, res, route, () => {
             return route['callback'](matched, res, () => runRoute(i + 1))
           })
         }
@@ -333,7 +333,7 @@ class Server extends Service<Server.Intercept> {
         return
       }
       this.ctx.logger?.('server:ws').debug('upgrade %s', req.path)
-      await this.ctx.waterfall(this, 'server/upgrade', req, async () => {
+      await this.ctx.cascade(this, 'server/upgrade', req, async () => {
         for (const route of this.wsRoutes) {
           const params = route.check(req)
           if (!params) continue

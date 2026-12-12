@@ -95,13 +95,26 @@ describe('Events', () => {
 
     root.emit(event, 1)
     expect(root.bail(event, 2)).to.equal(2)
-    expect(await root.serial(event, 3)).to.equal(3)
-    await root.parallel(event, 4)
+    expect(await root.bailAsync(event, 3)).to.equal(3)
+    await root.emitAsync(event, 4)
     expect(callback.mock.calls.map(call => call.arguments[0])).to.deep.equal([1, 2, 3, 4])
 
     dispose()
     root.emit(event, 5)
     expect(callback.mock.calls).to.have.length(4)
+  })
+
+  it('forwards deprecated dispatch methods to their replacements', async () => {
+    const { root } = setup()
+    const event = Symbol('event')
+    const callback = mock.fn((value: number) => value)
+    root.on(event, callback)
+    root.on('test/cascade', (value, next) => value + next())
+
+    await root.parallel(event, 1)
+    expect(await root.serial(event, 2)).to.equal(2)
+    expect(root.waterfall('test/cascade', 1, () => 2)).to.equal(3)
+    expect(callback.mock.calls.map(call => call.arguments[0])).to.deep.equal([1, 2])
   })
 
   it('supports symbol event names with ctx.once()', () => {
@@ -206,21 +219,21 @@ describe('Events', () => {
     expect(callback.mock.calls).to.have.length(1)
   })
 
-  it('ctx.once() runs once across concurrent serial dispatches', async () => {
+  it('ctx.once() runs once across concurrent bailAsync dispatches', async () => {
     const { root } = setup()
     const barrier = Promise.withResolvers<void>()
     root.on(event, () => barrier.promise)
     const callback = mock.fn()
     root.once(event, callback)
 
-    const first = root.serial(event)
-    const second = root.serial(event)
+    const first = root.bailAsync(event)
+    const second = root.bailAsync(event)
     barrier.resolve()
     await Promise.all([first, second])
     expect(callback.mock.calls).to.have.length(1)
   })
 
-  it.each(['emit', 'parallel', 'serial', 'bail'] as const)('%s skips listeners removed during dispatch', async (mode) => {
+  it.each(['emit', 'emitAsync', 'bail', 'bailAsync'] as const)('%s skips listeners removed during dispatch', async (mode) => {
     const { root } = setup()
     let dispose!: () => void
     root.on(event, () => { dispose() })
@@ -234,7 +247,7 @@ describe('Events', () => {
     expect(remaining.mock.calls).to.have.length(1)
   })
 
-  it.each(['emit', 'parallel', 'serial', 'bail'] as const)('%s defers added listeners until the next dispatch', async (mode) => {
+  it.each(['emit', 'emitAsync', 'bail', 'bailAsync'] as const)('%s defers added listeners until the next dispatch', async (mode) => {
     const { root } = setup()
     const added = mock.fn()
     root.on(event, () => { root.on(event, added) })
@@ -253,72 +266,72 @@ describe('Events', () => {
     child = root.use((ctx: Context) => { ctx.on(event, removed) })
     await child
 
-    await root.serial(event)
+    await root.bailAsync(event)
     expect(removed.mock.calls).to.have.length(0)
   })
 
-  it('waterfall continues past a removed listener', () => {
+  it('cascade continues past a removed listener', () => {
     const { root } = setup()
     let dispose!: () => void
-    root.on('test/waterfall', (value, next) => {
+    root.on('test/cascade', (value, next) => {
       dispose()
       return value + next()
     })
-    const removed = mock.fn<Events['test/waterfall']>((value, next) => value + next())
-    dispose = root.on('test/waterfall', removed)
-    const remaining = mock.fn<Events['test/waterfall']>((value, next) => value + next())
-    root.on('test/waterfall', remaining)
+    const removed = mock.fn<Events['test/cascade']>((value, next) => value + next())
+    dispose = root.on('test/cascade', removed)
+    const remaining = mock.fn<Events['test/cascade']>((value, next) => value + next())
+    root.on('test/cascade', remaining)
     const terminal = mock.fn(() => 2)
 
-    expect(root.waterfall('test/waterfall', 1, terminal)).to.equal(4)
+    expect(root.cascade('test/cascade', 1, terminal)).to.equal(4)
     expect(removed.mock.calls).to.have.length(0)
     expect(remaining.mock.calls).to.have.length(1)
     expect(terminal.mock.calls).to.have.length(1)
   })
 
-  it('waterfall defers added listeners until the next dispatch', () => {
+  it('cascade defers added listeners until the next dispatch', () => {
     const { root } = setup()
-    const added = mock.fn<Events['test/waterfall']>((value, next) => value + next())
-    root.on('test/waterfall', (value, next) => {
-      root.on('test/waterfall', added)
+    const added = mock.fn<Events['test/cascade']>((value, next) => value + next())
+    root.on('test/cascade', (value, next) => {
+      root.on('test/cascade', added)
       return next()
     })
 
-    expect(root.waterfall('test/waterfall', 1, () => 2)).to.equal(2)
+    expect(root.cascade('test/cascade', 1, () => 2)).to.equal(2)
     expect(added.mock.calls).to.have.length(0)
-    expect(root.waterfall('test/waterfall', 1, () => 2)).to.equal(3)
+    expect(root.cascade('test/cascade', 1, () => 2)).to.equal(3)
     expect(added.mock.calls).to.have.length(1)
   })
 
-  it('waterfall continues after a recursive dispatch has consumed a once listener', () => {
+  it('cascade continues after a recursive dispatch has consumed a once listener', () => {
     const { root } = setup()
     let nested = false
-    root.on('test/waterfall', (value, next) => {
+    root.on('test/cascade', (value, next) => {
       if (!nested) {
         nested = true
-        root.waterfall('test/waterfall', value, () => 2)
+        root.cascade('test/cascade', value, () => 2)
       }
       return next()
     })
-    const once = mock.fn<Events['test/waterfall']>((value, next) => value + next())
-    root.once('test/waterfall', once)
-    root.on('test/waterfall', (value, next) => value + next())
+    const once = mock.fn<Events['test/cascade']>((value, next) => value + next())
+    root.once('test/cascade', once)
+    root.on('test/cascade', (value, next) => value + next())
 
-    expect(root.waterfall('test/waterfall', 1, () => 2)).to.equal(3)
+    expect(root.cascade('test/cascade', 1, () => 2)).to.equal(3)
     expect(once.mock.calls).to.have.length(1)
   })
 
-  it('ctx.parallel()', async () => {
+  it('ctx.emitAsync()', async () => {
     const { root } = setup()
-    await root.parallel(event)
+    await root.emitAsync(event)
     const callback = mock.fn()
     root.extend(new Filter(true)).on(event, callback)
 
-    await root.parallel(event)
+    await root.emitAsync(event)
     expect(callback.mock.calls).to.have.length(1)
-    await root.parallel(new Session(false), event)
+    await root.emitAsync(new Session(false), event)
     expect(callback.mock.calls).to.have.length(1)
-    await root.parallel(new Session(true), event)
+    await root.emitAsync(new Session(true), event)
     expect(callback.mock.calls).to.have.length(2)
 
     // a rejecting listener must not short-circuit the others
@@ -331,7 +344,7 @@ describe('Events', () => {
     callback.mock.mockImplementation(() => {
       throw new Error('test')
     })
-    const error = await root.parallel(event).catch(e => e)
+    const error = await root.emitAsync(event).catch(e => e)
     expect(error).to.be.instanceof(AggregateError)
     expect(error.message).to.equal('one or more listeners of event "custom-event" failed')
     expect(error.errors.map((e: Error) => e.message)).to.have.members(['test', 'async'])
@@ -339,15 +352,15 @@ describe('Events', () => {
     dispose()
   })
 
-  it('ctx.parallel() labels symbol events', async () => {
+  it('ctx.emitAsync() labels symbol events', async () => {
     const { root } = setup()
-    const event = Symbol('parallel')
+    const event = Symbol('emitAsync')
     root.on(event, () => {
       throw new Error('test')
     })
-    const error = await root.parallel(event).catch(e => e)
+    const error = await root.emitAsync(event).catch(e => e)
     expect(error).to.be.instanceof(AggregateError)
-    expect(error.message).to.equal('one or more listeners of event Symbol(parallel) failed')
+    expect(error.message).to.equal('one or more listeners of event Symbol(emitAsync) failed')
   })
 
   it('ctx.emit()', async () => {
@@ -414,31 +427,31 @@ describe('Events', () => {
     }
   })
 
-  it('ctx.serial()', async () => {
+  it('ctx.bailAsync()', async () => {
     const { root } = setup()
-    root.serial(event)
+    root.bailAsync(event)
     const callback = mock.fn<(...args: any[]) => any>()
     root.extend(new Filter(true)).on(event, callback)
 
-    root.serial(event)
+    root.bailAsync(event)
     expect(callback.mock.calls).to.have.length(1)
-    root.serial(new Session(false), event)
+    root.bailAsync(new Session(false), event)
     expect(callback.mock.calls).to.have.length(1)
-    root.serial(new Session(true), event)
+    root.bailAsync(new Session(true), event)
     expect(callback.mock.calls).to.have.length(2)
 
     const last = mock.fn(() => 'last')
     root.on(event, last)
     callback.mock.mockImplementation(() => null)
-    expect(await root.serial(event)).to.equal('last')
+    expect(await root.bailAsync(event)).to.equal('last')
     callback.mock.mockImplementation(() => false)
-    expect(await root.serial(event)).to.equal(false)
+    expect(await root.bailAsync(event)).to.equal(false)
     expect(last.mock.calls).to.have.length(1)
 
     callback.mock.mockImplementation(() => {
       throw new Error('message')
     })
-    await expect(root.serial(event)).rejects.toThrow('message')
+    await expect(root.bailAsync(event)).rejects.toThrow('message')
   })
 
   it('ctx.bail()', async () => {
@@ -468,24 +481,24 @@ describe('Events', () => {
     expect(() => root.bail(event)).to.throw('message')
   })
 
-  it('ctx.waterfall()', async () => {
+  it('ctx.cascade()', async () => {
     const { root } = setup()
-    const cb1 = mock.fn<Events['test/waterfall']>((value, next) => value + next())
-    root.on('test/waterfall', cb1)
-    const cb2 = mock.fn<Events['test/waterfall']>((value, next) => value + next())
-    root.on('test/waterfall', cb2)
+    const cb1 = mock.fn<Events['test/cascade']>((value, next) => value + next())
+    root.on('test/cascade', cb1)
+    const cb2 = mock.fn<Events['test/cascade']>((value, next) => value + next())
+    root.on('test/cascade', cb2)
 
-    expect(root.waterfall('test/waterfall', 1, () => 2)).to.equal(4)
+    expect(root.cascade('test/cascade', 1, () => 2)).to.equal(4)
     expect(cb1.mock.calls).to.have.length(1)
     expect(cb2.mock.calls).to.have.length(1)
     cb1.mock.resetCalls()
     cb2.mock.resetCalls()
 
-    const cb3 = mock.fn<Events['test/waterfall']>((value, next) => value)
-    root.on('test/waterfall', cb3)
-    const cb4 = mock.fn<Events['test/waterfall']>((value, next) => value + next())
-    root.on('test/waterfall', cb4)
-    expect(root.waterfall('test/waterfall', 1, () => 2)).to.equal(3)
+    const cb3 = mock.fn<Events['test/cascade']>((value, next) => value)
+    root.on('test/cascade', cb3)
+    const cb4 = mock.fn<Events['test/cascade']>((value, next) => value + next())
+    root.on('test/cascade', cb4)
+    expect(root.cascade('test/cascade', 1, () => 2)).to.equal(3)
     expect(cb1.mock.calls).to.have.length(1)
     expect(cb2.mock.calls).to.have.length(1)
     expect(cb3.mock.calls).to.have.length(1)
@@ -496,67 +509,67 @@ describe('Events', () => {
     cb4.mock.resetCalls()
   })
 
-  it('ctx.waterfall() rejects duplicate next()', () => {
+  it('ctx.cascade() rejects duplicate next()', () => {
     const { root } = setup()
     const terminal = mock.fn(() => 2)
-    const callback = mock.fn<Events['test/waterfall']>((value, next) => {
+    const callback = mock.fn<Events['test/cascade']>((value, next) => {
       next()
       return next()
     })
-    root.on('test/waterfall', callback)
+    root.on('test/cascade', callback)
 
-    expect(() => root.waterfall('test/waterfall', 1, terminal)).to.throw('next() called multiple times')
+    expect(() => root.cascade('test/cascade', 1, terminal)).to.throw('next() called multiple times')
     expect(callback.mock.calls).to.have.length(1)
     expect(terminal.mock.calls).to.have.length(1)
   })
 
-  it('ctx.waterfall() rejects continuations from outer frames', () => {
+  it('ctx.cascade() rejects continuations from outer frames', () => {
     const { root } = setup()
     const calls: string[] = []
     let outerNext!: () => number
-    root.on('test/waterfall', (value, next) => {
+    root.on('test/cascade', (value, next) => {
       outerNext = next
       calls.push('first')
       return next()
     })
-    root.on('test/waterfall', (value, next) => {
+    root.on('test/cascade', (value, next) => {
       calls.push('second')
       return next()
     })
 
-    expect(() => root.waterfall('test/waterfall', 1, () => {
+    expect(() => root.cascade('test/cascade', 1, () => {
       calls.push('terminal')
       return outerNext()
     })).to.throw('next() called multiple times')
     expect(calls).to.deep.equal(['first', 'second', 'terminal'])
   })
 
-  it('ctx.waterfall() rejects duplicate next() after awaiting', async () => {
+  it('ctx.cascade() rejects duplicate next() after awaiting', async () => {
     const { root } = setup()
     const terminal = mock.fn(() => 2)
-    root.on('test/async-waterfall', async (value, next) => {
+    root.on('test/async-cascade', async (value, next) => {
       const result = await next()
       expect(() => next()).to.throw('next() called multiple times')
       return value + result
     })
 
-    expect(await root.waterfall('test/async-waterfall', 1, terminal)).to.equal(3)
+    expect(await root.cascade('test/async-cascade', 1, terminal)).to.equal(3)
     expect(terminal.mock.calls).to.have.length(1)
   })
 
-  it('ctx.waterfall() supports nested async calls', async () => {
+  it('ctx.cascade() supports nested async calls', async () => {
     const { root } = setup()
     const terminal = mock.fn(() => 2)
-    const callback = mock.fn<Events['test/async-waterfall']>(async (value, next) => {
+    const callback = mock.fn<Events['test/async-cascade']>(async (value, next) => {
       const result = await next()
       if (value === 1) {
-        return result + await root.waterfall('test/async-waterfall', 2, terminal)
+        return result + await root.cascade('test/async-cascade', 2, terminal)
       }
       return result
     })
-    root.on('test/async-waterfall', callback)
+    root.on('test/async-cascade', callback)
 
-    expect(await root.waterfall('test/async-waterfall', 1, terminal)).to.equal(4)
+    expect(await root.cascade('test/async-cascade', 1, terminal)).to.equal(4)
     expect(callback.mock.calls).to.have.length(2)
     expect(terminal.mock.calls).to.have.length(2)
   })

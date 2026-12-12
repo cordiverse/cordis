@@ -26,13 +26,13 @@ declare module 'cordis' {
     /**
      * Dispatched around outgoing HTTP requests before calling `undici.fetch()`.
      * @experimental
-     * @mode waterfall
+     * @dispatch cascade
      */
     'http/fetch'(this: Http, url: URL, init: RequestInit, config: Http.Config, next: () => Promise<Response>): Promise<Response>
     /**
      * Dispatched around outgoing WebSocket connections before creating an `undici.WebSocket`.
      * @experimental
-     * @mode waterfall
+     * @dispatch cascade
      */
     'http/websocket'(this: Http, url: URL, init: WebSocketInit, config: Http.Config, next: () => WebSocket): WebSocket
   }
@@ -506,7 +506,7 @@ export class Http extends Service<Http.Intercept> {
 
       init.dispatcher = this._resolveDispatcher(url, config)
 
-      const response = await this.ctx.waterfall(this, 'http/fetch', url, init, config, () => {
+      const response = await this.ctx.cascade(this, 'http/fetch', url, init, config, () => {
         this.ctx.logger('http:request').debug('%C %s', method, url.href)
         return this.undici.fetch(url, init) as any
       }).catch((cause) => {
@@ -575,7 +575,7 @@ export class Http extends Service<Http.Intercept> {
 
     let socket!: WebSocket
     const dispose = this.ctx.effect(() => {
-      socket = this.ctx.waterfall(this, 'http/websocket', url, init, config, () => {
+      socket = this.ctx.cascade(this, 'http/websocket', url, init, config, () => {
         this.ctx.logger('http:ws').debug('connect %s', url.href)
         return new this.undici.WebSocket(url, init) as any
       })

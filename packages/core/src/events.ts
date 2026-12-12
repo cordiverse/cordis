@@ -14,7 +14,7 @@ export type ReturnType<F> = F extends (...args: any) => infer R ? R : never
 export type ThisType<F> = F extends (this: infer T, ...args: any) => any ? T : never
 
 declare module './context.ts' {
-  export interface Context extends Pick<EventEmitter<Events>, EventEmitter.Method> {}
+  export interface Context extends Pick<EventEmitter<Events>, EventEmitter.Method | 'parallel' | 'serial' | 'waterfall'> {}
 }
 
 export interface EventOptions {
@@ -35,10 +35,13 @@ export interface Hook extends EventOptions {
 }
 
 export namespace EventEmitter {
-  export type Method = 'on' | 'once' | 'parallel' | 'emit' | 'serial' | 'bail' | 'waterfall'
+  export type Method = 'on' | 'once' | 'emit' | 'emitAsync' | 'bail' | 'bailAsync' | 'cascade'
 
   export interface Options {
-    /** Prefix of the effect labels of registered listeners, defaulting to `'ctx'`. */
+    /**
+     * Prefix of the effect labels of registered listeners, defaulting to `'ctx'`.
+     * @experimental
+     */
     label?: string
     /**
      * Intercept listener registration, called with the owner context as `this`.
@@ -107,24 +110,6 @@ export class EventEmitter<E = Events> {
   }
 
   /**
-   * Dispatch an event asynchronously to all matching listeners concurrently.
-   *
-   * - Every matching listener still registered when reached runs even if an earlier listener fails.
-   * - Failures are collected and rejected together as an `AggregateError` after all listeners settle.
-   */
-  parallel<K extends keyof E>(name: K, ...args: Parameters<E[K]>): Promise<void>
-  /** @hidden */
-  parallel<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): Promise<void>
-  async parallel(...args: any[]) {
-    const [thisArg, hooks, name] = this._resolve(args)
-    const results = await Promise.allSettled(hooks.map(async (hook) => {
-      if (!hook.removed) return Reflect.apply(hook.callback, thisArg, args)
-    }))
-    const errors = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-    aggregate(name, errors.map(error => error.reason))
-  }
-
-  /**
    * Dispatch an event synchronously to all matching listeners.
    *
    * - Every matching listener still registered when reached runs even if an earlier listener throws.
@@ -151,20 +136,21 @@ export class EventEmitter<E = Events> {
   }
 
   /**
-   * Dispatch an event asynchronously in order, awaiting each matching
-   * listener until one returns a non-nullish value.
-   * @returns the first non-nullish return value, or `undefined` if none bails.
+   * Dispatch an event asynchronously to all matching listeners concurrently.
+   *
+   * - Every matching listener still registered when reached runs even if an earlier listener fails.
+   * - Failures are collected and rejected together as an `AggregateError` after all listeners settle.
    */
-  serial<K extends keyof E>(name: K, ...args: Parameters<E[K]>): Promisify<ReturnType<E[K]>>
+  emitAsync<K extends keyof E>(name: K, ...args: Parameters<E[K]>): Promise<void>
   /** @hidden */
-  serial<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): Promisify<ReturnType<E[K]>>
-  async serial(...args: any[]) {
-    const [thisArg, hooks] = this._resolve(args)
-    for (const hook of hooks) {
-      if (hook.removed) continue
-      const result = await Reflect.apply(hook.callback, thisArg, args)
-      if (!isNullable(result)) return result
-    }
+  emitAsync<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): Promise<void>
+  async emitAsync(...args: any[]) {
+    const [thisArg, hooks, name] = this._resolve(args)
+    const results = await Promise.allSettled(hooks.map(async (hook) => {
+      if (!hook.removed) return Reflect.apply(hook.callback, thisArg, args)
+    }))
+    const errors = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+    aggregate(name, errors.map(error => error.reason))
   }
 
   /**
@@ -185,15 +171,32 @@ export class EventEmitter<E = Events> {
   }
 
   /**
+   * Dispatch an event asynchronously in order, awaiting each matching
+   * listener until one returns a non-nullish value.
+   * @returns the first non-nullish return value, or `undefined` if none bails.
+   */
+  bailAsync<K extends keyof E>(name: K, ...args: Parameters<E[K]>): Promisify<ReturnType<E[K]>>
+  /** @hidden */
+  bailAsync<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): Promisify<ReturnType<E[K]>>
+  async bailAsync(...args: any[]) {
+    const [thisArg, hooks] = this._resolve(args)
+    for (const hook of hooks) {
+      if (hook.removed) continue
+      const result = await Reflect.apply(hook.callback, thisArg, args)
+      if (!isNullable(result)) return result
+    }
+  }
+
+  /**
    * Dispatch an event whose final argument is a `next` continuation.
    *
    * - Listeners wrap the remaining chain outermost-first; calling `next()` invokes the next listener and finally the supplied callback.
    * - Omitting `next()` short-circuits the remainder of the chain.
    */
-  waterfall<K extends keyof E>(name: K, ...args: Parameters<E[K]>): ReturnType<E[K]>
+  cascade<K extends keyof E>(name: K, ...args: Parameters<E[K]>): ReturnType<E[K]>
   /** @hidden */
-  waterfall<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): ReturnType<E[K]>
-  waterfall(...args: any[]) {
+  cascade<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): ReturnType<E[K]>
+  cascade(...args: any[]) {
     const [thisArg, hooks] = this._resolve(args)
     const inner = args.pop()
     let index = 0
@@ -210,6 +213,48 @@ export class EventEmitter<E = Events> {
       return Reflect.apply(hook.callback, thisArg, [...args, next])
     }
     return dispatch()
+  }
+
+  /**
+   * @deprecated Use `emitAsync()` instead.
+   * @hidden
+   */
+  parallel<K extends keyof E>(name: K, ...args: Parameters<E[K]>): Promise<void>
+  /**
+   * @deprecated Use `emitAsync()` instead.
+   * @hidden
+   */
+  parallel<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): Promise<void>
+  parallel(...args: any[]) {
+    return Reflect.apply(this.emitAsync, this, args)
+  }
+
+  /**
+   * @deprecated Use `bailAsync()` instead.
+   * @hidden
+   */
+  serial<K extends keyof E>(name: K, ...args: Parameters<E[K]>): Promisify<ReturnType<E[K]>>
+  /**
+   * @deprecated Use `bailAsync()` instead.
+   * @hidden
+   */
+  serial<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): Promisify<ReturnType<E[K]>>
+  serial(...args: any[]) {
+    return Reflect.apply(this.bailAsync, this, args)
+  }
+
+  /**
+   * @deprecated Use `cascade()` instead.
+   * @hidden
+   */
+  waterfall<K extends keyof E>(name: K, ...args: Parameters<E[K]>): ReturnType<E[K]>
+  /**
+   * @deprecated Use `cascade()` instead.
+   * @hidden
+   */
+  waterfall<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): ReturnType<E[K]>
+  waterfall(...args: any[]) {
+    return Reflect.apply(this.cascade, this, args)
   }
 
   private _register(label: string, name: keyof any, callback: any, options: EventOptions): Disposable<void> {
@@ -299,43 +344,59 @@ export function forwardInternal(this: Context, name: keyof any, listener: any, o
 export interface Events {
   [key: symbol]: (...args: any[]) => any
   /**
+   * @experimental
    * @deprecated Use `ctx.registry.on('fiber')` instead.
-   * @mode emit
+   * @dispatch emit
+   * @hidden
    */
   'internal/fiber'(fiber: Fiber): void
   /**
+   * @experimental
    * @deprecated Use `ctx.registry.on('replace')` instead.
-   * @mode emit
+   * @dispatch emit
+   * @hidden
    */
   'internal/replace'(fiber: Fiber): void
   /**
+   * @experimental
    * @deprecated Use `ctx.registry.on('status')` instead.
-   * @mode emit
+   * @dispatch emit
+   * @hidden
    */
   'internal/status'(fiber: Fiber, oldValue: FiberState): void
   /**
+   * @experimental
    * @deprecated Use `ctx.reflect.on('service')` instead.
-   * @mode emit
+   * @dispatch emit
+   * @hidden
    */
   'internal/service'(this: Context, name: string, value: any): void
   /**
+   * @experimental
    * @deprecated Use `ctx.fiber.on('update')` instead.
-   * @mode waterfall
+   * @dispatch cascade
+   * @hidden
    */
   'internal/update'(this: Fiber, resolvedConfig: any, next: () => Awaitable<void>): Awaitable<void>
   /**
+   * @experimental
    * @deprecated Use `ctx.registry.on('config')` instead.
-   * @mode waterfall
+   * @dispatch cascade
+   * @hidden
    */
   'internal/config'(fiber: Fiber, next: () => any): any
   /**
+   * @experimental
    * @deprecated Use `ctx.reflect.on('get')` instead.
-   * @mode waterfall
+   * @dispatch cascade
+   * @hidden
    */
   'internal/get'(ctx: Context, name: string, error: Error, next: () => any): any
   /**
+   * @experimental
    * @deprecated Use `ctx.reflect.on('set')` instead.
-   * @mode waterfall
+   * @dispatch cascade
+   * @hidden
    */
   'internal/set'(ctx: Context, name: string, value: any, error: Error, next: () => boolean): boolean
 }

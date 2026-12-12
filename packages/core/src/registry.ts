@@ -174,7 +174,7 @@ export namespace RegistryService {
      * A component fiber was registered in the registry, or removed with its `uid` cleared to `null` on disposal.
      * Listeners must not change the fiber's state.
      * @experimental
-     * @mode emit
+     * @dispatch emit
      */
     fiber(fiber: Fiber): void
     /**
@@ -182,14 +182,14 @@ export namespace RegistryService {
      * after its dependencies are re-checked and before the fiber restarts.
      * Listeners must not change the fiber's state.
      * @experimental
-     * @mode emit
+     * @dispatch emit
      */
     replace(fiber: Fiber): void
     /**
      * A fiber transitioned to a new `FiberState`.
      * Listeners must not change the fiber's state.
      * @experimental
-     * @mode emit
+     * @dispatch emit
      */
     status(fiber: Fiber, oldValue: FiberState): void
     /**
@@ -197,7 +197,7 @@ export namespace RegistryService {
      * The built-in listener validates the result of `next()` against `fiber.runtime.Config`.
      * Listeners must not change the fiber's state.
      * @experimental
-     * @mode waterfall
+     * @dispatch cascade
      */
     config(fiber: Fiber, next: () => any): any
   }
