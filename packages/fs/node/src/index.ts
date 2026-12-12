@@ -80,7 +80,7 @@ async function call<T>(url: URL, operation: Operation, callback: () => Promise<T
   }
 }
 
-function getType(info: BigIntStats | Dirent): EntryType {
+function getType(info: BigIntStats | Dirent<string | Buffer>): EntryType {
   if (info.isFile()) return 'file'
   if (info.isDirectory()) return 'directory'
   if (info.isSymbolicLink()) return 'symlink'
@@ -348,13 +348,17 @@ class NodeFs extends BaseFs {
 
   async* readdir(url: URL) {
     const filename = toPath(url)
-    const dir = await call(url, 'readdir', () => opendir(filename))
+    // `node:fs` types do not describe the buffer encoding of `opendir()`. Without
+    // it the name would be decoded lossily, and the location built from a name
+    // that is not valid UTF-8 would name another entry, so the entries are read
+    // as bytes and decoded strictly by `decodePath()`.
+    const dir = await call(url, 'readdir', () => opendir(filename, { encoding: 'buffer' } as any))
     try {
       while (true) {
-        const dirent = await call(url, 'readdir', () => dir.read())
+        const dirent = await call(url, 'readdir', () => dir.read()) as unknown as Dirent<Buffer> | null
         if (!dirent) return
         // `node:fs` obtains through `lstat()` a type that the file system does not report
-        yield { name: dirent.name, type: getType(dirent) }
+        yield { name: decodePath(dirent.name, url), type: getType(dirent) }
       }
     } finally {
       await dir.close().catch(() => {})
