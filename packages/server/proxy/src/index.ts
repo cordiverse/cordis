@@ -103,7 +103,7 @@ const Proxy = defineComponent({
   Config,
   apply(ctx, config: Proxy.Config) {
     let currentPolicy = createPolicy(config)
-    ctx.on('internal/update', (next: Proxy.Config) => {
+    ctx.fiber.on('update', (next: Proxy.Config) => {
       currentPolicy = createPolicy(next)
     })
 

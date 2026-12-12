@@ -239,7 +239,7 @@ describe('Service', () => {
     const provider = root.use({
       apply(ctx: Context) {
         ctx.provide('foo', { value: 1 })
-        ctx.on('internal/update', async () => {
+        ctx.fiber.on('update', async () => {
           started.resolve()
           await release.promise
         })

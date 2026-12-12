@@ -73,7 +73,7 @@ export class Group {
       await Promise.allSettled(this._dying)
     }, 'group')
     this.config = []
-    ctx.on('internal/update', (next: SpecConfig[]) => {
+    ctx.fiber.on('update', (next: SpecConfig[]) => {
       this._update(next)
     })
     this._update(config)

@@ -1,8 +1,9 @@
 import { defineProperty, Dict } from 'cosmokit'
 import { StandardSchemaV1 } from '@standard-schema/spec'
 import { Context } from './context.ts'
-import { Fiber } from './fiber.ts'
-import { buildStack, DisposableList, symbols, withProps } from './utils.ts'
+import { EventEmitter } from './events.ts'
+import { Fiber, FiberState } from './fiber.ts'
+import { buildStack, DisposableList, resolveConfig, symbols, withProps } from './utils.ts'
 
 function isApplicable(object: Component) {
   return object && typeof object === 'object' && typeof object.apply === 'function'
@@ -167,6 +168,43 @@ declare module './context.ts' {
   }
 }
 
+export namespace RegistryService {
+  export interface Events {
+    /**
+     * A component fiber was registered in the registry, or removed with its `uid` cleared to `null` on disposal.
+     * Listeners must not change the fiber's state.
+     * @experimental
+     * @mode emit
+     */
+    fiber(fiber: Fiber): void
+    /**
+     * A fiber was reassigned to a replacement component by `registry.replace()`,
+     * after its dependencies are re-checked and before the fiber restarts.
+     * Listeners must not change the fiber's state.
+     * @experimental
+     * @mode emit
+     */
+    replace(fiber: Fiber): void
+    /**
+     * A fiber transitioned to a new `FiberState`.
+     * Listeners must not change the fiber's state.
+     * @experimental
+     * @mode emit
+     */
+    status(fiber: Fiber, oldValue: FiberState): void
+    /**
+     * Resolve a fiber's raw configuration before activation or update.
+     * The built-in listener validates the result of `next()` against `fiber.runtime.Config`.
+     * Listeners must not change the fiber's state.
+     * @experimental
+     * @mode waterfall
+     */
+    config(fiber: Fiber, next: () => any): any
+  }
+}
+
+export interface RegistryService extends Pick<EventEmitter<RegistryService.Events>, 'on'> {}
+
 /**
  * Component registry installed as `ctx.registry`, managing component runtimes and their fibers.
  * @instance registry
@@ -175,12 +213,22 @@ export class RegistryService {
   private _counter = 0
   private _internal = new Map<Function, Component.Runtime>()
   private _aliases = new WeakMap<Function, Component>()
+  private _events: EventEmitter<RegistryService.Events>
+
+  static {
+    EventEmitter.mixin(this.prototype, '_events', ['on'])
+  }
 
   /** @hidden */
   constructor(private ctx: Context) {
     defineProperty(this, symbols.tracker, {
       property: 'ctx',
       noShadow: true,
+    })
+
+    this._events = new EventEmitter(ctx, { label: 'ctx.registry' })
+    this.on('config', (fiber, next) => {
+      return resolveConfig(fiber.runtime!, next())
     })
   }
 

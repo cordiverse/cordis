@@ -281,7 +281,7 @@ export class Include implements SpecHost {
     ctx[Spec.hostKey] = this
     this.ctx = ctx.intercept('std:fs', { baseUrl: new URL('.', this.url).href })
 
-    ctx.on('internal/update', (config: Include.Config, next) => {
+    ctx.fiber.on('update', (config: Include.Config, next) => {
       if (config.path !== this.config.path || !config.watch !== !this.config.watch) return next()
       this.config = config
       const patches = config.patches ?? []

@@ -243,6 +243,14 @@ function withProp(target: any, prop: string | symbol, value: any) {
   }))
 }
 
+/**
+ * Resolve the use site of `ctx`, which is the prototype of `ctx` if `ctx` is a shadow.
+ * @internal
+ */
+export function getUseSite(ctx: Context): Context {
+  return ctx[symbols.shadow] ? Object.getPrototypeOf(ctx) : ctx
+}
+
 function createShadow(useSite: Context, target: any, property: string | undefined, receiver: any) {
   if (!property) return receiver
   const value = getPropertyDescriptor(target, property)?.value
@@ -265,7 +273,7 @@ function createShadowMethod(ctx: Context, value: any, outer: any, shadow: {}) {
 // - use site: where the service is consumed, governs intercept, isolate and effects
 function createTraceable(ctx: Context, value: any, tracker: Tracker) {
   const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
-  const useSite = ctx[symbols.shadow] ? Object.getPrototypeOf(ctx) as Context : ctx
+  const useSite = getUseSite(ctx)
   const proxy = new Proxy(value, {
     get: (target, prop, receiver) => {
       if (prop === symbols.original) return target

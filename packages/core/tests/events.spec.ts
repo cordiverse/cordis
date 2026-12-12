@@ -1,4 +1,4 @@
-import { Context, Events } from '../src/index.ts'
+import { Context, EventEmitter, Events, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { captureLogs, event, Filter, Session } from './utils.ts'
@@ -12,38 +12,81 @@ function setup() {
   return { root }
 }
 
+interface TickEvents {
+  tick(value: number): void
+  each(value: number): void
+}
+
+class Ticker extends Service {
+  items: number[] = []
+  events: EventEmitter<TickEvents>
+
+  static {
+    EventEmitter.mixin(this.prototype, 'events', ['on'])
+  }
+
+  constructor(ctx: Context, options?: EventEmitter.Options) {
+    super(ctx, 'ticker')
+    this.events = new EventEmitter(ctx, options)
+  }
+
+  tick(value: number) {
+    this.events.emit('tick', value)
+  }
+
+  create() {
+    return new Plain(this.ctx)
+  }
+}
+
+interface Ticker extends Pick<EventEmitter<TickEvents>, 'on'> {}
+
+declare module '../src/index.ts' {
+  interface Context {
+    ticker: Ticker
+  }
+}
+
+class Plain {
+  events: EventEmitter<TickEvents>
+
+  static {
+    EventEmitter.mixin(this.prototype, 'events', ['on', 'once'])
+  }
+
+  constructor(ctx: Context, options?: EventEmitter.Options) {
+    this.events = new EventEmitter(ctx, options)
+  }
+
+  tick(value: number) {
+    this.events.emit('tick', value)
+  }
+}
+
+// the contexts of the listeners of `name`, as passed to `[Context.filter]`
+function getContexts(events: EventEmitter<any>, name: string) {
+  const contexts: Context[] = []
+  events.emit({
+    [Context.filter]: (ctx: Context) => {
+      contexts.push(ctx)
+      return false
+    },
+  }, name)
+  return contexts
+}
+
+// the listener of `name` belongs to `caller`, and is removed when the fiber of `caller` unloads
+async function expectOwner(events: EventEmitter<any>, name: string, caller: Context) {
+  const contexts = getContexts(events, name)
+  expect(contexts).to.have.length(1)
+  expect(contexts[0]).to.equal(caller)
+  await caller.fiber.dispose()
+  expect(getContexts(events, name)).to.have.length(0)
+}
+
+interface Plain extends Pick<EventEmitter<TickEvents>, 'on' | 'once'> {}
+
 describe('Events', () => {
-  it('deprecated dispatch returns bound callbacks that respect later removal', () => {
-    const { root } = setup()
-    const name = Symbol('legacy')
-    const target = {}
-    const callback = mock.fn(function (this: object, value: string) {
-      expect(this).to.equal(target)
-      return value
-    })
-    const dispose = root.on(name, callback)
-    const [invoke] = root.events.dispatch('bail', [target, name])
-
-    expect(invoke('value')).to.equal('value')
-    dispose()
-    expect(invoke('removed')).to.be.undefined
-    expect(callback.mock.calls).to.have.length(1)
-  })
-
-  it('deprecated waterfall dispatch continues past a removed callback', () => {
-    const { root } = setup()
-    const name = Symbol('legacy waterfall')
-    const callback = mock.fn()
-    const dispose = root.on(name, callback)
-    const [invoke] = root.events.dispatch('waterfall', [name])
-    const next = mock.fn(() => 'continued')
-
-    dispose()
-    expect(invoke('value', next)).to.equal('continued')
-    expect(callback.mock.calls).to.have.length(0)
-    expect(next.mock.calls).to.have.length(1)
-  })
-
   it('supports symbol event names across dispatch modes', async () => {
     const { root } = setup()
     const event = Symbol('event')
@@ -114,6 +157,25 @@ describe('Events', () => {
     dispose()
     root.emit(event)
     expect(callback.mock.calls).to.have.length(2)
+  })
+
+  it('ctx.on() inserts prepended listeners first', () => {
+    const { root } = setup()
+    const order: string[] = []
+    const listen = (name: string, prepend?: boolean) => {
+      return root.on(event, () => { order.push(name) }, { prepend })
+    }
+    listen('a')
+    const dispose = listen('b', true)
+    listen('c')
+    listen('d', true)
+
+    root.emit(event)
+    expect(order).to.deep.equal(['d', 'b', 'a', 'c'])
+    order.length = 0
+    dispose()
+    root.emit(event)
+    expect(order).to.deep.equal(['d', 'a', 'c'])
   })
 
   it('ctx.once()', async () => {
@@ -244,36 +306,6 @@ describe('Events', () => {
 
     expect(root.waterfall('test/waterfall', 1, () => 2)).to.equal(3)
     expect(once.mock.calls).to.have.length(1)
-  })
-
-  it('internal/update continues past a removed fiber listener', async () => {
-    const { root } = setup()
-    const removed = mock.fn()
-    const remaining = mock.fn()
-    const loaded: number[] = []
-    const child = root.use((ctx: Context, config: { n: number }) => {
-      loaded.push(config.n)
-      let dispose!: () => void
-      ctx.on('internal/update', (config, next) => {
-        dispose()
-        return next()
-      })
-      dispose = ctx.on('internal/update', (config, next) => {
-        removed()
-        return next()
-      })
-      ctx.on('internal/update', (config, next) => {
-        remaining()
-        return next()
-      })
-    }, { n: 0 })
-    await child
-
-    await child.update({ n: 1 })
-    await child
-    expect(removed.mock.calls).to.have.length(0)
-    expect(remaining.mock.calls).to.have.length(1)
-    expect(loaded).to.deep.equal([0, 1])
   })
 
   it('ctx.parallel()', async () => {
@@ -528,97 +560,203 @@ describe('Events', () => {
     expect(callback.mock.calls).to.have.length(2)
     expect(terminal.mock.calls).to.have.length(2)
   })
+})
 
-  describe('internal/update', () => {
-    it('does not accumulate across reloads', async () => {
-      const { root } = setup()
-      const calls: number[] = []
-      const fiber = root.use((ctx: Context, _: { n: number }) => {
-        ctx.on('internal/update', (config, next) => {
-          calls.push(config.n)
+describe('EventEmitter', () => {
+  describe('mixin', () => {
+    it('defines only the given methods on the prototype', async () => {
+      const root = new Context()
+      await root.use(Ticker)
+      expect(typeof root.ticker.on).to.equal('function')
+      expect('once' in root.ticker).to.be.false
+      expect('emit' in root.ticker).to.be.false
+    })
+
+    it('rejects a method that the prototype already defines', () => {
+      expect(() => EventEmitter.mixin({ on() {} }, 'events', ['on'])).to.throw()
+    })
+  })
+
+  describe('owner context', () => {
+    it('is the accessing context through a mixin method of a service host', async () => {
+      const root = new Context()
+      await root.use(Ticker)
+      let caller!: Context
+      await root.inject(['ticker'], (ctx) => {
+        caller = ctx
+        ctx.ticker.on('tick', () => {})
+      })
+      await expectOwner(root.ticker.events, 'tick', caller)
+    })
+
+    it('is the accessing context through a mixin method of a host without shadow', async () => {
+      const root = new Context()
+      let caller!: Context
+      await root.use((ctx) => {
+        caller = ctx
+        ctx.registry.on('status', () => {})
+      })
+      await expectOwner(root.registry['_events'], 'status', caller)
+    })
+
+    it('is the accessing context through the emitter held as a field of a service host', async () => {
+      const root = new Context()
+      await root.use(Ticker)
+      let caller!: Context
+      await root.inject(['ticker'], (ctx) => {
+        caller = ctx
+        ctx.ticker.events.on('tick', () => {})
+      })
+      await expectOwner(root.ticker.events, 'tick', caller)
+    })
+
+    it('is the constructing context for a host without tracker', async () => {
+      const root = new Context()
+      let caller!: Context
+      let plain!: Plain
+      await root.use((ctx) => {
+        caller = ctx
+        plain = new Plain(ctx)
+      })
+      plain.on('tick', () => {})
+      await expectOwner(plain.events, 'tick', caller)
+    })
+
+    it('is the calling context for a host without tracker created by a service method', async () => {
+      const root = new Context()
+      await root.use(Ticker)
+      let caller!: Context
+      let plain!: Plain
+      await root.inject(['ticker'], (ctx) => {
+        caller = ctx
+        plain = ctx.ticker.create()
+      })
+      plain.on('tick', () => {})
+      await expectOwner(plain.events, 'tick', caller)
+    })
+
+    it('is passed to register as this', async () => {
+      const root = new Context()
+      const owners: Context[] = []
+      await root.use(Ticker, {
+        register(name, listener, options, next) {
+          owners.push(this)
           return next()
-        })
-      }, { n: 0 })
+        },
+      })
+      let caller!: Context
+      await root.inject(['ticker'], (ctx) => {
+        caller = ctx
+        ctx.ticker.on('tick', () => {})
+      })
+      expect(owners).to.have.length(1)
+      expect(owners[0]).to.equal(caller)
+    })
+  })
 
-      await fiber
-      await fiber.update({ n: 1 })
-      await fiber
-      await fiber.update({ n: 2 })
-      await fiber
-      await fiber.update({ n: 3 })
-      await fiber
+  describe('register', () => {
+    it('replaces the listener passed to the default registration', async () => {
+      const root = new Context()
+      await root.use(Ticker, {
+        register(name, listener, options, next) {
+          return next((value: number) => listener(value * 10), options)
+        },
+      })
+      const calls: number[] = []
+      root.ticker.on('tick', value => calls.push(value))
+      root.ticker.tick(1)
+      expect(calls).to.deep.equal([10])
+    })
+
+    it('runs after the default registration', async () => {
+      const root = new Context()
+      await root.use(class extends Ticker {
+        constructor(ctx: Context) {
+          super(ctx, {
+            register: (name, listener, options, next) => {
+              const dispose = next()
+              if (name !== 'each') return dispose
+              try {
+                for (const item of this.items) listener(item)
+                return dispose
+              } catch (error) {
+                dispose()
+                throw error
+              }
+            },
+          })
+          this.items.push(1, 2)
+        }
+      })
+      const calls: number[] = []
+      root.ticker.on('each', value => calls.push(value))
+      root.ticker.events.emit('each', 3)
       expect(calls).to.deep.equal([1, 2, 3])
     })
 
-    it('can be disposed explicitly', async () => {
-      const { root } = setup()
-      const calls: number[] = []
-      let dispose!: () => void
-      const fiber = root.use((ctx: Context, _: { n: number }) => {
-        dispose = ctx.on('internal/update', (config, next) => {
-          calls.push(config.n)
-          return next()
+    it('calls a once() listener only for the first replay during registration', async () => {
+      const root = new Context()
+      let plain!: Plain
+      await root.use((ctx) => {
+        plain = new Plain(ctx, {
+          register: (name, listener, options, next) => {
+            const dispose = next()
+            listener(1)
+            listener(2)
+            return dispose
+          },
         })
-      }, { n: 0 })
+      })
+      const calls: number[] = []
+      plain.once('tick', value => calls.push(value))
+      plain.tick(3)
+      expect(calls).to.deep.equal([1])
+    })
 
-      await fiber
-      dispose()
-      await fiber.update({ n: 1 })
+    it('replaces the default registration without calling next()', async () => {
+      const root = new Context()
+      const disposer = () => {}
+      await root.use(Ticker, {
+        register: () => disposer,
+      })
+      const calls: number[] = []
+      expect(root.ticker.on('tick', value => calls.push(value))).to.equal(disposer)
+      root.ticker.tick(1)
       expect(calls).to.deep.equal([])
     })
+  })
 
-    it('runs prepended listeners first', async () => {
-      const { root } = setup()
-      const order: string[] = []
-      let dispose!: () => void
-      const fiber = root.use((ctx: Context, _: { n: number }) => {
-        const listen = (name: string, prepend?: boolean) => {
-          return ctx.on('internal/update', (config, next) => {
-            order.push(name)
-            return next()
-          }, { prepend })
-        }
-        listen('a')
-        dispose = listen('b', true)
-        listen('c')
-        listen('d', true)
-      }, { n: 0 })
+  describe('deprecated internal events', () => {
+    const hosts = {
+      fiber: (root: Context) => root.fiber['_events'],
+      registry: (root: Context) => root.registry['_events'],
+      reflect: (root: Context) => root.reflect['_events'],
+    }
 
-      await fiber
-      await fiber.update({ n: 1 })
-      await fiber
-      expect(order).to.deep.equal(['d', 'b', 'a', 'c'])
-
-      order.length = 0
-      dispose()
-      await fiber.update({ n: 2 })
-      await fiber
-      expect(order).to.deep.equal(['d', 'a', 'c'])
+    it.each([
+      ['internal/update', 'fiber', 'update'],
+      ['internal/fiber', 'registry', 'fiber'],
+      ['internal/replace', 'registry', 'replace'],
+      ['internal/status', 'registry', 'status'],
+      ['internal/config', 'registry', 'config'],
+      ['internal/get', 'reflect', 'get'],
+      ['internal/set', 'reflect', 'set'],
+      ['internal/service', 'reflect', 'service'],
+    ] as const)('forwards %s to the %s event %s', (name, host, event) => {
+      const root = new Context()
+      const count = getContexts(hosts[host](root), event).length
+      root.on(name, () => {})
+      expect(getContexts(hosts[host](root), event)).to.have.length(count + 1)
     })
 
-    it('global listeners are not tied to a child fiber reload', async () => {
-      const { root } = setup()
-      const globalCalls: number[] = []
-      const localCalls: number[] = []
-      root.on('internal/update', (config, next) => {
-        globalCalls.push(config.n)
-        return next()
-      }, { global: true })
-
-      const fiber = root.use((ctx: Context, _: { n: number }) => {
-        ctx.on('internal/update', (config, next) => {
-          localCalls.push(config.n)
-          return next()
-        })
-      }, { n: 0 })
-
-      await fiber
-      await fiber.update({ n: 1 })
-      await fiber
-      await fiber.update({ n: 2 })
-      await fiber
-      expect(globalCalls).to.deep.equal([1, 2])
-      expect(localCalls).to.deep.equal([1, 2])
+    it('keeps the global option of a forwarded listener', async () => {
+      const root = new Context()
+      const names: string[] = []
+      root.on('internal/service', (name) => { names.push(name) }, { global: true })
+      await root.isolate('foo').use((ctx) => {
+        ctx.provide('foo', {})
+      })
+      expect(names).to.include('foo')
     })
   })
 })

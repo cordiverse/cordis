@@ -94,7 +94,7 @@ A fiber is **ready** (`fiber.isReady`) while in `ACTIVE` or `UPDATING`, indicati
 
 ## Configuration Updates <Badge type="warning" text="experimental" />
 
-A fiber's configuration can be updated dynamically through `fiber.update()`. By default, an update restarts the fiber with the new configuration, while components can opt into in-place reconciliation through `internal/update`.
+A fiber's configuration can be updated dynamically through `fiber.update()`. By default, an update restarts the fiber with the new configuration, while components can opt into in-place reconciliation through the `update` event of the fiber.
 
 ### Triggering an Update
 
@@ -117,7 +117,7 @@ How `fiber.update()` applies the new configuration depends on the fiber's curren
 
 ### Reconciling an Update
 
-Components that can reconcile configuration changes without unloading can listen for `internal/update` on their own context. For example, [`@cordisjs/server-proxy`](https://github.com/cordiverse/cordis/blob/main/packages/server/proxy/src/index.ts) compiles its configuration into a policy object and swaps it in place so registered routes remain mounted across updates:
+Components that can reconcile configuration changes without unloading can listen for the `update` event on their fibers. For example, [`@cordisjs/server-proxy`](https://github.com/cordiverse/cordis/blob/main/packages/server/proxy/src/index.ts) compiles its configuration into a policy object and swaps it in place so registered routes remain mounted across updates:
 
 ```ts twoslash
 import type { Request } from '@cordisjs/server'
@@ -132,7 +132,7 @@ export const Proxy = defineComponent({
   inject: ['std:server'],
   apply(ctx, config: ProxyConfig) {
     let policy = createPolicy(config)
-    ctx.on('internal/update', (nextConfig: ProxyConfig) => {
+    ctx.fiber.on('update', (nextConfig: ProxyConfig) => {
       policy = createPolicy(nextConfig)
     })
     ctx.std.server.all('{/*path}', (req) => {

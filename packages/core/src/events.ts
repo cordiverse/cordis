@@ -1,7 +1,7 @@
 import { Awaitable, defineProperty, isNullable, Promisify } from 'cosmokit'
-import { Context } from './context.ts'
-import { type Disposable, Fiber, FiberState } from './fiber.ts'
-import { DisposableList, isObject, resolveConfig, symbols } from './utils.ts'
+import type { Context } from './context.ts'
+import type { Disposable, Fiber, FiberState } from './fiber.ts'
+import { getUseSite, isObject, symbols } from './utils.ts'
 
 function aggregate(name: string | symbol, errors: any[]) {
   if (!errors.length) return
@@ -13,94 +13,8 @@ export type Parameters<F> = F extends (...args: infer P) => any ? P : never
 export type ReturnType<F> = F extends (...args: any) => infer R ? R : never
 export type ThisType<F> = F extends (this: infer T, ...args: any) => any ? T : never
 
-export type DispatchMode = 'emit' | 'parallel' | 'serial' | 'bail' | 'waterfall'
-
 declare module './context.ts' {
-  export interface Context {
-    /**
-     * Dispatch an event asynchronously to all matching listeners concurrently.
-     *
-     * - Every matching listener still registered when reached runs even if an earlier listener fails.
-     * - Failures are collected and rejected together as an `AggregateError` after all listeners settle.
-     */
-    parallel<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): Promise<void>
-    /**
-     * Dispatch an event asynchronously to all matching listeners concurrently
-     * with an explicit `this` receiver (also consulted for `[Context.filter]`).
-     *
-     * - Every matching listener still registered when reached runs even if an earlier listener fails.
-     * - Failures are collected and rejected together as an `AggregateError` after all listeners settle.
-     */
-    parallel<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): Promise<void>
-    /**
-     * Dispatch an event synchronously to all matching listeners.
-     *
-     * - Every matching listener still registered when reached runs even if an earlier listener throws.
-     * - Thrown errors are collected and rethrown together as an `AggregateError`.
-     */
-    emit<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): void
-    /**
-     * Dispatch an event synchronously to all matching listeners with an
-     * explicit `this` receiver (also consulted for `[Context.filter]`).
-     *
-     * - Every matching listener still registered when reached runs even if an earlier listener throws.
-     * - Thrown errors are collected and rethrown together as an `AggregateError`.
-     */
-    emit<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): void
-    /**
-     * Dispatch an event asynchronously in order, awaiting each matching
-     * listener until one returns a non-nullish value.
-     * @returns the first non-nullish return value, or `undefined` if none bails.
-     */
-    serial<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): Promisify<ReturnType<Events[K]>>
-    /**
-     * Dispatch an event asynchronously in order with an explicit `this`
-     * receiver (also consulted for `[Context.filter]`), awaiting each matching
-     * listener until one returns a non-nullish value.
-     * @returns the first non-nullish return value, or `undefined` if none bails.
-     */
-    serial<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): Promisify<ReturnType<Events[K]>>
-    /**
-     * Dispatch an event synchronously in order until a matching listener
-     * returns a non-nullish value.
-     * @returns the first non-nullish return value, or `undefined` if none bails.
-     */
-    bail<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
-    /**
-     * Dispatch an event synchronously in order with an explicit `this` receiver
-     * (also consulted for `[Context.filter]`) until a matching listener returns
-     * a non-nullish value.
-     * @returns the first non-nullish return value, or `undefined` if none bails.
-     */
-    bail<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
-    /**
-     * Dispatch an event whose final argument is a `next` continuation.
-     *
-     * - Listeners wrap the remaining chain outermost-first; calling `next()` invokes the next listener and finally the supplied callback.
-     * - Omitting `next()` short-circuits the remainder of the chain.
-     */
-    waterfall<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
-    /**
-     * Dispatch an event with an explicit `this` receiver (also consulted for
-     * `[Context.filter]`) whose final argument is a `next` continuation.
-     *
-     * - Listeners wrap the remaining chain outermost-first; calling `next()` invokes the next listener and finally the supplied callback.
-     * - Omitting `next()` short-circuits the remainder of the chain.
-     */
-    waterfall<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
-    /**
-     * Register an event listener that is removed on unload.
-     * @param options - listener options; a boolean is shorthand for `{ prepend }`.
-     * @returns a disposer that unregisters the listener.
-     */
-    on<K extends keyof Events>(name: K, listener: Events[K], options?: boolean | EventOptions): Disposable<void>
-    /**
-     * Register an event listener that unregisters itself upon its first invocation.
-     * @param options - listener options; a boolean is shorthand for `{ prepend }`.
-     * @returns a disposer that unregisters the listener before it fires.
-     */
-    once<K extends keyof Events>(name: K, listener: Events[K], options?: boolean | EventOptions): Disposable<void>
-  }
+  export interface Context extends Pick<EventEmitter<Events>, EventEmitter.Method> {}
 }
 
 export interface EventOptions {
@@ -109,6 +23,7 @@ export interface EventOptions {
   /**
    * Receive dispatches regardless of the receiver's `[Context.filter]`.
    * @experimental
+   * @hidden
    */
   global?: boolean
 }
@@ -119,81 +34,89 @@ export interface Hook extends EventOptions {
   removed?: boolean
 }
 
+export namespace EventEmitter {
+  export type Method = 'on' | 'once' | 'parallel' | 'emit' | 'serial' | 'bail' | 'waterfall'
+
+  export interface Options {
+    /** Prefix of the effect labels of registered listeners, defaulting to `'ctx'`. */
+    label?: string
+    /**
+     * Intercept listener registration, called with the owner context as `this`.
+     *
+     * - `next()` performs the default registration and returns its disposer.
+     * - Returning without calling `next()` replaces the default registration.
+     * @experimental
+     */
+    register?: (
+      this: Context,
+      name: keyof any,
+      listener: (...args: any[]) => any,
+      options: EventOptions,
+      next: (listener?: (...args: any[]) => any, options?: EventOptions) => Disposable<void>,
+    ) => Disposable<void>
+  }
+}
+
 /**
- * Event bus installed as `ctx.events`, whose dispatch and subscription methods are mixed onto `Context`.
+ * Event dispatch and subscription, held by a host object as a property.
+ *
+ * - A listener is registered as an effect of its owner context, and is removed when the fiber of that context unloads.
+ * - The owner context is the use-site context through which the emitter is accessed if it is reached through a traced object, such as a service, or `ctx` otherwise.
+ *
+ * The event bus installed as `ctx.events` is an instance whose dispatch and subscription methods are mixed onto `Context`.
  * @instance events
  */
-export class EventsService {
+export class EventEmitter<E = Events> {
   private _hooks: Record<keyof any, Hook[]> = Object.create(null)
 
-  constructor(private ctx: Context) {
+  constructor(
+    private ctx: Context,
+    private options: EventEmitter.Options = {},
+  ) {
     defineProperty(this, symbols.tracker, {
       property: 'ctx',
       noShadow: true,
     })
 
-    this.on('internal/listener', function (this: Context, name, listener, options: EventOptions) {
-      if (name === 'internal/update' && !options.global) {
-        const hooks = this.fiber['_hooks']['internal/update'] ??= new DisposableList()
-        const method = options.prepend ? 'unshift' : 'push'
-        return this.fiber.effect(() => {
-          let removed = false
-          const dispose = hooks[method](function (this: Fiber, config: any, next: () => any) {
-            return removed ? next() : listener.call(this, config, next)
-          })
-          return () => {
-            removed = true
-            return dispose()
-          }
-        }, 'ctx.on("internal/update")')
-      }
-    })
-
-    this.on('internal/update', function (this: Fiber, config, next) {
-      const cbs = [...this['_hooks']['internal/update'] || []]
-      const _next = () => {
-        const cb = cbs.shift() ?? next
-        return cb.call(this, config, _next)
-      }
-      return _next()
-    }, { global: true, prepend: true })
-
-    this.on('internal/config', (fiber, next) => {
-      return resolveConfig(fiber.runtime!, next())
-    })
+    // a service method passes a shadow, whose prototype is the use site
+    this.ctx = getUseSite(ctx)
   }
 
-  private _resolve(type: string, args: any[]) {
+  /**
+   * Define `methods` on `proto`, each forwarding to the emitter held in `property` of the receiver.
+   * Throws if `proto` already defines one of `methods`.
+   * @experimental
+   */
+  static mixin(proto: {}, property: string, methods: readonly EventEmitter.Method[]) {
+    for (const key of methods) {
+      if (key in proto) throw new Error(`property "${key}" is already defined on the prototype`)
+      // reading the emitter through a traced receiver traces it with the use site
+      defineProperty(proto, key, function (this: any, ...args: any[]) {
+        return this[property][key](...args)
+      })
+    }
+  }
+
+  private _resolve(args: any[]) {
     const thisArg = typeof args[0] === 'object' || typeof args[0] === 'function' ? args.shift() : null
     const name: string | symbol = args.shift()
-    if ((typeof name !== 'string' || !name.startsWith('internal/')) && this._hooks['internal/dispatch']?.length) {
-      this.emit('internal/dispatch', type, name, args, thisArg)
-    }
-    const filter = thisArg?.[Context.filter]
+    const filter = thisArg?.[symbols.filter]
     const hooks = (this._hooks[name] || [])
       .filter(hook => hook.global || !filter || filter.call(thisArg, hook.ctx))
     return [thisArg, hooks, name] as const
   }
 
   /**
-   * Resolve bound listener callbacks for an event dispatch.
-   * @deprecated
-   * @hidden
+   * Dispatch an event asynchronously to all matching listeners concurrently.
+   *
+   * - Every matching listener still registered when reached runs even if an earlier listener fails.
+   * - Failures are collected and rejected together as an `AggregateError` after all listeners settle.
    */
-  dispatch(type: string, args: any[]) {
-    const [thisArg, hooks] = this._resolve(type, args)
-    return hooks.map(hook => (...args: any[]) => {
-      if (hook.removed) {
-        if (type === 'waterfall') return args.at(-1)()
-        return
-      }
-      return Reflect.apply(hook.callback, thisArg, args)
-    })
-  }
-
-  /** @see Context.parallel */
+  parallel<K extends keyof E>(name: K, ...args: Parameters<E[K]>): Promise<void>
+  /** @hidden */
+  parallel<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): Promise<void>
   async parallel(...args: any[]) {
-    const [thisArg, hooks, name] = this._resolve('parallel', args)
+    const [thisArg, hooks, name] = this._resolve(args)
     const results = await Promise.allSettled(hooks.map(async (hook) => {
       if (!hook.removed) return Reflect.apply(hook.callback, thisArg, args)
     }))
@@ -201,9 +124,17 @@ export class EventsService {
     aggregate(name, errors.map(error => error.reason))
   }
 
-  /** @see Context.emit */
+  /**
+   * Dispatch an event synchronously to all matching listeners.
+   *
+   * - Every matching listener still registered when reached runs even if an earlier listener throws.
+   * - Thrown errors are collected and rethrown together as an `AggregateError`.
+   */
+  emit<K extends keyof E>(name: K, ...args: Parameters<E[K]>): void
+  /** @hidden */
+  emit<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): void
   emit(...args: any[]) {
-    const [thisArg, hooks, name] = this._resolve('emit', args)
+    const [thisArg, hooks, name] = this._resolve(args)
     const errors: any[] = []
     for (const hook of hooks) {
       if (hook.removed) continue
@@ -219,9 +150,16 @@ export class EventsService {
     aggregate(name, errors)
   }
 
-  /** @see Context.serial */
+  /**
+   * Dispatch an event asynchronously in order, awaiting each matching
+   * listener until one returns a non-nullish value.
+   * @returns the first non-nullish return value, or `undefined` if none bails.
+   */
+  serial<K extends keyof E>(name: K, ...args: Parameters<E[K]>): Promisify<ReturnType<E[K]>>
+  /** @hidden */
+  serial<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): Promisify<ReturnType<E[K]>>
   async serial(...args: any[]) {
-    const [thisArg, hooks] = this._resolve('serial', args)
+    const [thisArg, hooks] = this._resolve(args)
     for (const hook of hooks) {
       if (hook.removed) continue
       const result = await Reflect.apply(hook.callback, thisArg, args)
@@ -229,9 +167,16 @@ export class EventsService {
     }
   }
 
-  /** @see Context.bail */
+  /**
+   * Dispatch an event synchronously in order until a matching listener
+   * returns a non-nullish value.
+   * @returns the first non-nullish return value, or `undefined` if none bails.
+   */
+  bail<K extends keyof E>(name: K, ...args: Parameters<E[K]>): ReturnType<E[K]>
+  /** @hidden */
+  bail<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): ReturnType<E[K]>
   bail(...args: any[]) {
-    const [thisArg, hooks] = this._resolve('bail', args)
+    const [thisArg, hooks] = this._resolve(args)
     for (const hook of hooks) {
       if (hook.removed) continue
       const result = Reflect.apply(hook.callback, thisArg, args)
@@ -239,9 +184,17 @@ export class EventsService {
     }
   }
 
-  /** @see Context.waterfall */
+  /**
+   * Dispatch an event whose final argument is a `next` continuation.
+   *
+   * - Listeners wrap the remaining chain outermost-first; calling `next()` invokes the next listener and finally the supplied callback.
+   * - Omitting `next()` short-circuits the remainder of the chain.
+   */
+  waterfall<K extends keyof E>(name: K, ...args: Parameters<E[K]>): ReturnType<E[K]>
+  /** @hidden */
+  waterfall<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): ReturnType<E[K]>
   waterfall(...args: any[]) {
-    const [thisArg, hooks] = this._resolve('waterfall', args)
+    const [thisArg, hooks] = this._resolve(args)
     const inner = args.pop()
     let index = 0
     const dispatch = () => {
@@ -259,17 +212,17 @@ export class EventsService {
     return dispatch()
   }
 
-  private register(label: string, name: string | symbol, callback: any, options: EventOptions): Disposable<void> {
+  private _register(label: string, name: keyof any, callback: any, options: EventOptions): Disposable<void> {
     const method = options.prepend ? 'unshift' : 'push'
     return this.ctx.fiber.effect(() => {
       const hooks = this._hooks[name] ??= []
       const hook = { ctx: this.ctx, callback, ...options }
       hooks[method](hook)
-      return () => this.unregister(name, hook)
+      return () => this._unregister(name, hook)
     }, label)
   }
 
-  private unregister(name: string | symbol, hook: Hook) {
+  private _unregister(name: keyof any, hook: Hook) {
     hook.removed = true
     const hooks = this._hooks[name]
     if (!hooks) return
@@ -281,104 +234,108 @@ export class EventsService {
     }
   }
 
-  /** @see Context.on */
-  on(name: string | symbol, listener: (...args: any) => any, options?: boolean | EventOptions) {
+  /**
+   * Register an event listener that is removed when the fiber of its owner context unloads.
+   * @param options - listener options; a boolean is shorthand for `{ prepend }`.
+   * @returns a disposer that unregisters the listener.
+   */
+  on<K extends keyof E>(name: K, listener: E[K], options?: boolean | EventOptions): Disposable<void>
+  on(name: keyof any, listener: any, options?: boolean | EventOptions) {
     if (typeof options !== 'object') {
       options = { prepend: options }
     }
 
-    // handle special events
     this.ctx.fiber.assertRunning()
     listener = this.ctx.reflect['bind'](listener)
-    const result = this.bail(this.ctx, 'internal/listener', name, listener, options)
-    if (result) return result
-
-    const label = `ctx.on(${typeof name === 'string' ? JSON.stringify(name) : name.toString()})`
-    return this.register(label, name, listener, options)
+    const label = `${this.options.label ?? 'ctx'}.on(${typeof name === 'symbol' ? name.toString() : JSON.stringify(name)})`
+    const next = (callback = listener, _options = options) => this._register(label, name, callback, _options)
+    if (!this.options.register) return next()
+    return this.options.register.call(this.ctx, name, listener, options, next)
   }
 
-  /** @see Context.once */
-  once(name: string | symbol, listener: (...args: any) => any, options?: boolean | EventOptions) {
-    const dispose = this.on(name, function (this: any, ...args: any[]) {
-      dispose()
+  /**
+   * Register an event listener that unregisters itself upon its first invocation.
+   * @param options - listener options; a boolean is shorthand for `{ prepend }`.
+   * @returns a disposer that unregisters the listener before it fires.
+   */
+  once<K extends keyof E>(name: K, listener: E[K], options?: boolean | EventOptions): Disposable<void>
+  once(name: keyof any, listener: any, options?: boolean | EventOptions) {
+    let called = false
+    let registering = true
+    const dispose = this.on(name as any, function (this: any, ...args: any[]) {
+      if (called) return
+      called = true
+      if (!registering) dispose()
       return listener.apply(this, args)
-    }, options)
+    } as any, options)
+    registering = false
+    // the listener was called during registration, e.g. by a replay in `register`
+    if (called) dispose()
     return dispose
   }
+}
+
+const forwarded: Record<string, [host: 'fiber' | 'registry' | 'reflect', name: string]> = {
+  'internal/update': ['fiber', 'update'],
+  'internal/fiber': ['registry', 'fiber'],
+  'internal/replace': ['registry', 'replace'],
+  'internal/status': ['registry', 'status'],
+  'internal/config': ['registry', 'config'],
+  'internal/get': ['reflect', 'get'],
+  'internal/set': ['reflect', 'set'],
+  'internal/service': ['reflect', 'service'],
+}
+
+/**
+ * Forward a listener of a deprecated `internal/*` event to the host that dispatches the event.
+ * @internal
+ */
+export function forwardInternal(this: Context, name: keyof any, listener: any, options: EventOptions, next: () => Disposable<void>) {
+  if (typeof name !== 'string' || !Object.hasOwn(forwarded, name)) return next()
+  const [host, event] = forwarded[name]
+  return (this[host] as any).on(event, listener, options)
 }
 
 export interface Events {
   [key: symbol]: (...args: any[]) => any
   /**
-   * A component fiber was registered in the registry, or removed with its `uid` cleared to `null` on disposal.
-   * Listeners must not change the fiber's state.
-   * @experimental
+   * @deprecated Use `ctx.registry.on('fiber')` instead.
    * @mode emit
    */
   'internal/fiber'(fiber: Fiber): void
   /**
-   * A fiber was reassigned to a replacement component by `registry.replace()`,
-   * after its dependencies are re-checked and before the fiber restarts.
-   * Listeners must not change the fiber's state.
-   * @experimental
+   * @deprecated Use `ctx.registry.on('replace')` instead.
    * @mode emit
    */
   'internal/replace'(fiber: Fiber): void
   /**
-   * A fiber transitioned to a new `FiberState`.
-   * Listeners must not change the fiber's state.
-   * @experimental
+   * @deprecated Use `ctx.registry.on('status')` instead.
    * @mode emit
    */
   'internal/status'(fiber: Fiber, oldValue: FiberState): void
   /**
-   * A service binding was refreshed in the matching isolation realm.
-   * @experimental
+   * @deprecated Use `ctx.reflect.on('service')` instead.
    * @mode emit
    */
   'internal/service'(this: Context, name: string, value: any): void
   /**
-   * Apply a resolved configuration update to an active fiber.
-   *
-   * - Calling `next()` marks the execution for restart; omitting `next()` applies the update in place.
-   * - Non-global listeners registered via `ctx.on()` are scoped to that context's fiber.
-   * @experimental
+   * @deprecated Use `ctx.fiber.on('update')` instead.
    * @mode waterfall
    */
   'internal/update'(this: Fiber, resolvedConfig: any, next: () => Awaitable<void>): Awaitable<void>
   /**
-   * Resolve a fiber's raw configuration before activation or update.
-   * The built-in listener validates the result of `next()` against `fiber.runtime.Config`.
-   * Listeners must not change the fiber's state.
-   * @experimental
+   * @deprecated Use `ctx.registry.on('config')` instead.
    * @mode waterfall
    */
   'internal/config'(fiber: Fiber, next: () => any): any
   /**
-   * Intercept a non-accessor service property read on a component context proxy.
-   * Throwing `error` produces an `Error` with the caller's stack trace.
-   * @experimental
+   * @deprecated Use `ctx.reflect.on('get')` instead.
    * @mode waterfall
    */
   'internal/get'(ctx: Context, name: string, error: Error, next: () => any): any
   /**
-   * Intercept a non-accessor service property assignment on a context proxy.
-   * Throwing `error` produces an `Error` with the caller's stack trace.
-   * @experimental
+   * @deprecated Use `ctx.reflect.on('set')` instead.
    * @mode waterfall
    */
   'internal/set'(ctx: Context, name: string, value: any, error: Error, next: () => boolean): boolean
-  /**
-   * Intercept listener registration in `ctx.on()`.
-   * Returning a non-nullish disposer replaces default registration.
-   * @experimental
-   * @mode bail
-   */
-  'internal/listener'(this: Context, name: string, listener: any, options: EventOptions): void | Disposable<void>
-  /**
-   * An event whose name does not start with `'internal/'` is about to be dispatched.
-   * @experimental
-   * @mode emit
-   */
-  'internal/dispatch'(mode: DispatchMode, name: string | symbol, args: readonly any[], thisArg: any): void
 }

@@ -17,7 +17,7 @@ describe('Fiber: concurrent updates', () => {
       async apply(ctx: Context, config: { value: number }) {
         applied.push(config.value)
         if (inject) expect(ctx.foo).to.equal(1)
-        ctx.on('internal/update', async (config) => {
+        ctx.fiber.on('update', async (config) => {
           if (config.value === 1) {
             started.resolve()
             await release.promise
@@ -193,12 +193,12 @@ describe('Fiber: concurrent updates', () => {
     const commit = mock.fn()
     const fiber = root.registry.use((ctx: Context, config: { value: number }) => {
       applied.push(config.value)
-      ctx.on('internal/update', async (config, next) => {
+      ctx.fiber.on('update', async (config, next) => {
         if (mode !== 'before next') await next()
         throw new Error('handler failed')
       })
       if (mode === 'after an accepting downstream handler') {
-        ctx.on('internal/update', () => {})
+        ctx.fiber.on('update', () => {})
       }
     }, { value: 0 }, { commit })
     await fiber
@@ -233,7 +233,7 @@ describe('Fiber: concurrent updates', () => {
       await release.promise
     })
     const updating = Promise.resolve(fiber.update({}))
-    root.on('internal/service', (name: string) => {
+    root.reflect.on('service', (name: string) => {
       if (name === 'foo') throw new Error('service listener boom')
     }, { global: true })
 
@@ -251,12 +251,12 @@ describe('Fiber: concurrent updates', () => {
     const root = new Context()
     const logs = captureLogs(root)
     const fiber = root.use((ctx) => {
-      ctx.on('internal/update', () => {})
+      ctx.fiber.on('update', () => {})
     })
     await fiber
-    root.on('internal/status', (fiber: any) => {
+    root.registry.on('status', (fiber: any) => {
       if (fiber.state === FiberState.UPDATING) throw new Error('listener boom')
-    }, { global: true })
+    })
 
     await fiber.update({})
     await fiber
@@ -299,7 +299,7 @@ describe('Fiber: concurrent updates', () => {
     const release = Promise.withResolvers<void>()
     const disposed = mock.fn()
     const fiber = root.use((ctx) => {
-      ctx.on('internal/update', async () => {
+      ctx.fiber.on('update', async () => {
         started.resolve()
         await release.promise
       })
@@ -380,7 +380,7 @@ describe('Fiber: concurrent updates', () => {
     const received: number[] = []
     const fiber = root.use(async (ctx, config: { value: number }) => {
       applied.push(config.value)
-      ctx.on('internal/update', (config) => { received.push(config.value) })
+      ctx.fiber.on('update', (config) => { received.push(config.value) })
       started.resolve()
       await release.promise
     }, { value: 1 })
@@ -439,7 +439,7 @@ describe('Fiber: concurrent updates', () => {
     const fiber = root.use({
       Config,
       apply(ctx: Context) {
-        ctx.on('internal/update', async (config: { ok: boolean }) => {
+        ctx.fiber.on('update', async (config: { ok: boolean }) => {
           received.push(config.ok)
           if (received.length === 1) {
             started.resolve()
@@ -483,6 +483,24 @@ describe('Fiber: concurrent updates', () => {
 })
 
 describe('Fiber: update acceptance', () => {
+  it('removes update listeners when the execution unloads', async () => {
+    const root = new Context()
+    const calls: number[] = []
+    const fiber = root.use((ctx: Context, _: { n: number }) => {
+      ctx.fiber.on('update', (config, next) => {
+        calls.push(config.n)
+        return next()
+      })
+    }, { n: 0 })
+
+    await fiber
+    await fiber.update({ n: 1 })
+    await fiber
+    await fiber.update({ n: 2 })
+    await fiber
+    expect(calls).to.deep.equal([1, 2])
+  })
+
   // a config is invalid when its value is negative
   const Config: any = {
     '~standard': {
@@ -560,14 +578,14 @@ describe('Fiber: update acceptance', () => {
     const fiber = root.registry.use({
       Config,
       apply(ctx: Context) {
-        ctx.on('internal/update', (config: { value: number }) => { received.push(config.value) })
+        ctx.fiber.on('update', (config: { value: number }) => { received.push(config.value) })
       },
     }, { value: 0 }, { commit })
     await fiber
     const states: FiberState[] = []
-    root.on('internal/status', (target: any) => {
+    root.registry.on('status', (target: any) => {
       if (target === fiber) states.push(target.state)
-    }, { global: true })
+    })
 
     await expect(fiber.update({ value: -1 })).rejects.toThrow('negative value')
     expect(states).to.deep.equal([])
@@ -592,7 +610,7 @@ describe('Fiber: update acceptance', () => {
     const fiber = root.registry.use({
       Config,
       apply(ctx: Context) {
-        ctx.on('internal/update', async (config: { value: number }) => {
+        ctx.fiber.on('update', async (config: { value: number }) => {
           received.push(config.value)
           if (config.value !== 1) return
           started.resolve()
@@ -658,7 +676,7 @@ describe('Fiber: update acceptance', () => {
       ? () => { throw new Error('commit failed') }
       : async () => { throw new Error('commit failed') }
     const fiber = root.registry.use((ctx: Context) => {
-      ctx.on('internal/update', () => {})
+      ctx.fiber.on('update', () => {})
     }, { value: 0 }, { commit })
     await fiber
 
