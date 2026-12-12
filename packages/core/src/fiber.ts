@@ -113,7 +113,7 @@ export namespace FiberError {
   export const messages = {
     NOT_RUNNING: 'cannot create effect on a fiber that is not running',
     DISPOSED: 'fiber has been disposed',
-    UPDATE_SUPERSEDED: 'update superseded before it was applied',
+    SUPERSEDED: 'update superseded before it was applied',
   }
 }
 
@@ -319,7 +319,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
           this.uid = null
           // a later update is rejected by `update()`, so the stack stays empty
           for (const update of this._pendingUpdates.splice(0)) {
-            update.reject(new FiberError('UPDATE_SUPERSEDED'))
+            update.reject(new FiberError('SUPERSEDED'))
           }
           const runtime = this.runtime!
           this._remove!()
@@ -501,7 +501,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       }
       this._applyUpdate(update)
       for (const earlier of this._pendingUpdates.splice(0)) {
-        earlier.reject(new FiberError('UPDATE_SUPERSEDED'))
+        earlier.reject(new FiberError('SUPERSEDED'))
       }
       return { config }
     }

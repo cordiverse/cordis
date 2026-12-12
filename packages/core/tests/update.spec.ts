@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { mock } from 'node:test'
 import { captureLogs } from './utils.ts'
 
-const superseded = { code: 'UPDATE_SUPERSEDED' }
+const superseded = { code: 'SUPERSEDED' }
 
 describe('Fiber: concurrent updates', () => {
   it.each([false, true])('applies the latest config on the running instance (inject: %s)', async (inject) => {

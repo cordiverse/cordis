@@ -86,7 +86,7 @@ export class SpecRuntime {
     if (deepEqual(next.config, prev.config)) return
     this._report('reload', fiber!)
     fiber!.update(next.config).catch((error) => {
-      if (!(error instanceof FiberError && error.code === 'UPDATE_SUPERSEDED')) {
+      if (!(error instanceof FiberError && error.code === 'SUPERSEDED')) {
         this.spec.host.ctx.logger.error(error)
       }
     })
