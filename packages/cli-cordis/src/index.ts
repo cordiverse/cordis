@@ -7,6 +7,7 @@ import type {} from '@cordisjs/cli'
 import type {} from '@cordisjs/fs'
 import type { Config } from './worker/index.ts'
 import kleur from 'kleur'
+import { exitCode } from './exit.ts'
 
 interface Event {
   type: 'start' | 'shared' | 'heartbeat' | 'exit'
@@ -110,7 +111,7 @@ function createWorker(config: Config) {
 
   child.on('exit', (code, signal) => {
     if (shouldExit(code!, signal!)) {
-      process.exit(code!)
+      process.exit(exitCode(code, signal))
     }
     createWorker(config)
   })
