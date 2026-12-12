@@ -435,5 +435,10 @@ export const SuppressedError: SuppressedErrorConstructor = (globalThis as any).S
 /** @internal */
 export function buildStack(offset = 0) {
   const outerError = new Error()
-  return () => outerError.stack!.split('\n').slice(3 + offset)
+  // Materialize the stack now. Until `.stack` is read, V8 keeps the error's
+  // structured frames alive, and each frame pins its receiver (and locals) of
+  // the call that created this closure. A long-lived Fiber would therefore keep
+  // everything on the stack at `effect()` time reachable for its whole lifetime.
+  const text = outerError.stack!
+  return () => text.split('\n').slice(3 + offset)
 }
