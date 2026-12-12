@@ -111,7 +111,7 @@ export namespace FiberError {
    * @hidden
    */
   export const messages = {
-    NOT_RUNNING: 'cannot create effect on a fiber that is not running',
+    NOT_RUNNING: 'fiber is not running',
     DISPOSED: 'fiber has been disposed',
     SUPERSEDED: 'update superseded before it was applied',
   }
@@ -127,7 +127,7 @@ export namespace Fiber {
      * - Calling `next()` marks the execution for restart; omitting `next()` applies the update in place.
      * - Listeners are removed when the current execution of this fiber unloads.
      * @experimental
-     * @mode waterfall
+     * @dispatch cascade
      */
     update(this: Fiber, resolvedConfig: any, next: () => Awaitable<void>): Awaitable<void>
   }
@@ -478,7 +478,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   private _resolve(config: any) {
-    const resolve = (config: any) => this.ctx.registry['_events'].waterfall('config', this, () => config)
+    const resolve = (config: any) => this.ctx.registry['_events'].cascade('config', this, () => config)
     return this.options.config ? this.options.config.call(this, config, resolve) : resolve(config)
   }
 
@@ -873,7 +873,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     let task: Promise<void>
     try {
       // the default tail restarts the execution, which is then unloaded after the chain
-      task = Promise.resolve(this._events.waterfall(this, 'update', config, () => this._bump()))
+      task = Promise.resolve(this._events.cascade(this, 'update', config, () => this._bump()))
     } catch (error) {
       task = Promise.reject(error)
     }

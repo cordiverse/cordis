@@ -21,13 +21,13 @@ declare module 'cordis' {
     /**
      * Dispatched before resolving a command from `input`; returning a non-`undefined` value intercepts execution.
      * @experimental
-     * @mode bail
+     * @dispatch bail
      */
     'cli/execute'(input: Input): any
     /**
      * Dispatched when `executeArgv()` catches a `CliSyntaxError` to format the error output.
      * @experimental
-     * @mode waterfall
+     * @dispatch cascade
      */
     'cli/error'(command: string, next: (output: string) => string): string
   }
@@ -291,7 +291,7 @@ export class Cli extends Service {
       if (output) console.log(output)
     } catch (error: any) {
       if (error instanceof CliSyntaxError) {
-        const output = this.ctx.waterfall('cli/error', error.command, () => {
+        const output = this.ctx.cascade('cli/error', error.command, () => {
           return kleur.bold().red('Error:') + ' ' + error.message
         })
         console.error(output)

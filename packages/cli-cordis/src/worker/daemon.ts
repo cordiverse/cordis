@@ -5,7 +5,7 @@ declare module 'cordis' {
     /**
      * Dispatched before the daemon worker exits in response to a termination signal or parent IPC disconnect.
      * @experimental
-     * @mode parallel
+     * @dispatch emitAsync
      */
     'exit'(signal: NodeJS.Signals): Promise<void>
   }
@@ -48,7 +48,7 @@ export default defineComponent({
       // an `exit` listener that never settles must not keep the worker alive
       setTimeout(() => process.exit(1), config.exitTimeout ?? 10000).unref()
       ctx.logger.info(reason)
-      ctx.parallel('exit', signal).finally(() => process.exit())
+      ctx.emitAsync('exit', signal).finally(() => process.exit())
     }
 
     function handleSignal(signal: NodeJS.Signals) {
