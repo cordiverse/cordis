@@ -10,7 +10,10 @@ function formatPath(path: StandardSchemaV1.Issue['path']) {
   return ValidationError.normalizePath(path).map(String).join('.')
 }
 
-/** Error thrown when a value fails Standard Schema validation. */
+/**
+ * Error thrown when a value fails Standard Schema validation.
+ * @instance error
+ */
 export class ValidationError extends TypeError {
   name = 'ValidationError'
 
@@ -70,6 +73,7 @@ export function resolveConfig(runtime: Component.Runtime, config: any) {
 
 /**
  * An ordered list whose entries are removed through the disposers returned on insertion.
+ * @instance list
  * @experimental
  */
 export class DisposableList<T extends WeakKey> {
@@ -150,8 +154,6 @@ export const symbols = {
 
   // context symbols
   root: Symbol.for('cordis.root') as typeof Context.root,
-  /** @deprecated No longer used. */
-  effect: Symbol.for('cordis.effect') as typeof Context.effect,
   filter: Symbol.for('cordis.filter') as typeof Context.filter,
   isolate: Symbol.for('cordis.isolate') as typeof Context.isolate,
   intercept: Symbol.for('cordis.intercept') as typeof Context.intercept,

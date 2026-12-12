@@ -18,7 +18,10 @@ export type { InstallState, PackageChange, PackageState, StateDiff } from './sta
 
 declare module 'cordis' {
   interface Context {
-    /** Package manager service for detecting the workspace package manager and installing dependencies. */
+    /**
+     * Package manager service for detecting the workspace package manager and installing dependencies.
+     * @rename std.packageManager
+     */
     'std:packageManager': PackageManager
   }
 }

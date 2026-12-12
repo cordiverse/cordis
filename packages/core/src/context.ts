@@ -33,15 +33,17 @@ export interface Context {
   std: Namespace<this, 'std'>
 }
 
-/** The context through which a component interacts with its environment. */
+/**
+ * The context through which a component interacts with its environment.
+ * @instance ctx
+ */
 export class Context {
   /** Symbol key for the root context (`ctx[Context.root]`). */
   static readonly root: unique symbol = symbols.root
-  /** @deprecated No longer used. */
-  static readonly effect: unique symbol = symbols.effect
   /**
    * Symbol key for a context's listener filter predicate consulted during event dispatch.
    * @experimental
+   * @hidden
    */
   static readonly filter: unique symbol = symbols.filter
   /** Symbol key for the service isolation map (`ctx[Context.isolate]`). */
@@ -75,6 +77,7 @@ export class Context {
     return self
   }
 
+  /** @hidden */
   [Symbol.for('nodejs.util.inspect.custom')]() {
     return `Context <${this.fiber.name}>`
   }
@@ -110,6 +113,7 @@ export class Context {
    * for components instantiated beneath it, without mutating the parent.
    */
   intercept<K extends InjectKey>(name: K, config: Context[K] extends { [symbols.metadata]: infer T } ? T : never): this
+  /** @hidden */
   intercept(name: string, config: any): this
   intercept(name: string, config: any) {
     const intercept = Object.create(this[symbols.intercept])

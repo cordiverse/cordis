@@ -11,7 +11,10 @@ export * from './event-stream.ts'
 
 declare module 'cordis' {
   interface Context {
-    /** HTTP and WebSocket client service. */
+    /**
+     * HTTP and WebSocket client service.
+     * @rename std.http
+     */
     'std:http': Http
   }
 

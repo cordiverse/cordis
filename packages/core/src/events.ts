@@ -119,7 +119,10 @@ export interface Hook extends EventOptions {
   removed?: boolean
 }
 
-/** Event bus installed as `ctx.events`, whose dispatch and subscription methods are mixed onto `Context`. */
+/**
+ * Event bus installed as `ctx.events`, whose dispatch and subscription methods are mixed onto `Context`.
+ * @instance events
+ */
 export class EventsService {
   private _hooks: Record<keyof any, Hook[]> = Object.create(null)
 
@@ -175,6 +178,7 @@ export class EventsService {
   /**
    * Resolve bound listener callbacks for an event dispatch.
    * @deprecated
+   * @hidden
    */
   dispatch(type: string, args: any[]) {
     const [thisArg, hooks] = this._resolve(type, args)

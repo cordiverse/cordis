@@ -12,7 +12,10 @@ import z from 'schemastery'
 
 declare module 'cordis' {
   interface Context {
-    /** Hot module replacement service for reloading modified component modules in place. */
+    /**
+     * Hot module replacement service for reloading modified component modules in place.
+     * @rename std.hmr
+     */
     'std:hmr': Hmr
   }
 }

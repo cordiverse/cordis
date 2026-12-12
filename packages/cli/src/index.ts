@@ -10,7 +10,10 @@ export * from './parser.ts'
 
 declare module 'cordis' {
   interface Context {
-    /** Command-line registration and execution service. */
+    /**
+     * Command-line registration and execution service.
+     * @rename std.cli
+     */
     'std:cli': Cli
   }
 

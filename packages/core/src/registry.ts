@@ -167,12 +167,16 @@ declare module './context.ts' {
   }
 }
 
-/** Component registry installed as `ctx.registry`, managing component runtimes and fiber instantiations. */
+/**
+ * Component registry installed as `ctx.registry`, managing component runtimes and their fibers.
+ * @instance registry
+ */
 export class RegistryService {
   private _counter = 0
   private _internal = new Map<Function, Component.Runtime>()
   private _aliases = new WeakMap<Function, Component>()
 
+  /** @hidden */
   constructor(private ctx: Context) {
     defineProperty(this, symbols.tracker, {
       property: 'ctx',
@@ -306,7 +310,10 @@ export class RegistryService {
     return this.use({ inject, apply: callback, name: callback.name })
   }
 
-  /** @deprecated Use `registry.use()` instead. */
+  /**
+   * @deprecated Use `registry.use()` instead.
+   * @hidden
+   */
   plugin<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): Fiber<Component.Instance<P>> {
     const getStack = options.getStack ?? buildStack()
     return this.use(component, config, { ...options, getStack })

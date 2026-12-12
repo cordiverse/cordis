@@ -7,3 +7,10 @@ sidebar:
     - text: Advanced
       items:
         - advanced/fiber.md
+  reference:
+    - text: Cordis
+      items:
+        - cordis/fiber.md
+    - text: Other Packages
+      items:
+        - other/timer.md

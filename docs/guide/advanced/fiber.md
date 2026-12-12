@@ -14,9 +14,9 @@ A fiber operates as a state machine with seven `FiberState` values:
 | --- | --- | --- | --- | --- |
 | `PENDING` | Yes | No | No | Waiting for required services in `inject` to become ready. |
 | `LOADING` | No | Yes<sup>[[1]](#is-running)</sup> | No | Executing the component and its initialization effect. |
-| `ACTIVE` | Yes | Yes<sup>[[1]](#is-running)</sup> | Yes | Loaded and providing its services to dependents. |
+| `ACTIVE` | Yes | Yes<sup>[[1]](#is-running)</sup> | Yes | Loaded and providing its services. |
 | `UPDATING` | No | Yes<sup>[[1]](#is-running)</sup> | Yes | Applying a configuration update while continuing to provide its services. |
-| `UNLOADING` | No | No | No | Waiting for dependent fibers and active tasks; reverting registered effects. |
+| `UNLOADING` | No | No | No | Waiting for dependent fibers and active tasks, and then reverting registered effects. |
 | `FAILED` | Yes | No | No | Loading or updating failed. |
 | `DISPOSED` | Yes | No | No | Permanently disposed. |
 

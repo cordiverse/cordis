@@ -2,26 +2,41 @@ import { Context, Service } from 'cordis'
 
 declare module 'cordis' {
   interface Context extends Pick<TimerService, 'interval' | 'timeout' | 'throttle' | 'debounce' | 'setTimeout' | 'setInterval'> {
-    /** Scoped timer service providing timeout, interval, throttle and debounce helpers. */
+    /**
+     * Scoped timer service providing timeout, interval, throttle and debounce helpers.
+     * @rename std.timer
+     */
     'std:timer': TimerService
   }
 }
 
-export type Scheduled<F extends (...args: any[]) => any> = ((...args: Parameters<F>) => void) & { dispose: () => void }
+export type Scheduled<F extends (...args: any[]) => any> =
+  & ((...args: Parameters<F>) => void)
+  & { dispose: () => void }
 
-/** Service managing context-scoped timers that automatically clear when the calling fiber is disposed. */
+/**
+ * Service managing context-scoped timers that automatically clear when the calling fiber is disposed.
+ * @instance timer
+ */
 export class TimerService extends Service {
+  /** @hidden */
   constructor(ctx: Context) {
     super(ctx, 'std:timer')
     ctx.reflect.mixin('std:timer', ['timeout', 'interval', 'throttle', 'debounce', 'setTimeout', 'setInterval'])
   }
 
-  /** @deprecated use `ctx.timeout()` instead */
+  /**
+   * @deprecated use `ctx.timeout()` instead
+   * @hidden
+   */
   setTimeout(callback: () => void, delay: number) {
     return this.timeout(callback, delay)
   }
 
-  /** @deprecated use `ctx.interval()` instead */
+  /**
+   * @deprecated use `ctx.interval()` instead
+   * @hidden
+   */
   setInterval(callback: () => void, delay: number) {
     return this.interval(callback, delay)
   }
@@ -130,7 +145,10 @@ export class TimerService extends Service {
     return wrapper
   }
 
-  /** Wrap `callback` so it executes at most once per `delay` milliseconds, scheduling a trailing call unless `noTrailing` is set. */
+  /**
+   * Wrap `callback` so it executes at most once per `delay` milliseconds, scheduling a trailing call unless `noTrailing` is set.
+   * @expand Scheduled
+   */
   throttle<F extends (...args: any[]) => any>(callback: F, delay: number, noTrailing?: boolean): Scheduled<F> {
     let lastCall = -Infinity
     const execute = (...args: any[]) => {
@@ -148,7 +166,10 @@ export class TimerService extends Service {
     })
   }
 
-  /** Wrap `callback` so it executes `delay` milliseconds after the most recent invocation. */
+  /**
+   * Wrap `callback` so it executes `delay` milliseconds after the most recent invocation.
+   * @expand Scheduled
+   */
   debounce<F extends (...args: any[]) => any>(callback: F, delay: number): Scheduled<F> {
     return this._schedule('ctx.debounce()', (args) => {
       return setTimeout(callback, delay, ...args)
