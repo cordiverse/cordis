@@ -160,7 +160,7 @@ describe('Group', () => {
       const fiber = hosted.registry.use(Group, [{ id: 'c', name: 'c' }])
       await fiber
       await fiber.update([{ id: 'c', name: 'c' }, { id: 'b', name: 'b' }])
-      // the update is fulfilled before `internal/update`, so the group fiber is awaited
+      // the update is fulfilled before the `update` event, so the group fiber is awaited
       await fiber
       expect(applied('c')).toEqual([])
       await tick()

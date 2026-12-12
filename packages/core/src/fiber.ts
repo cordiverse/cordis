@@ -1,5 +1,6 @@
 import { Awaitable, Dict, isNullable } from 'cosmokit'
 import { Context } from './context.ts'
+import { EventEmitter } from './events.ts'
 import { Component } from './registry.ts'
 import { buildStack, composeError, DisposableList, formatError, getTraceable, isConstructor, isObject, SuppressedError, symbols } from './utils.ts'
 import { Impl } from './reflect.ts'
@@ -119,6 +120,18 @@ export namespace FiberError {
 const INACTIVE = '__INACTIVE__'
 
 export namespace Fiber {
+  export interface Events {
+    /**
+     * Apply a resolved configuration update to this active fiber.
+     *
+     * - Calling `next()` marks the execution for restart; omitting `next()` applies the update in place.
+     * - Listeners are removed when the current execution of this fiber unloads.
+     * @experimental
+     * @mode waterfall
+     */
+    update(this: Fiber, resolvedConfig: any, next: () => Awaitable<void>): Awaitable<void>
+  }
+
   /** @experimental */
   export interface Options {
     /** Return outer call-site stack frames spliced into errors from this fiber. */
@@ -186,6 +199,9 @@ function drain(disposables: DisposableList<Disposable>): void | Promise<void> {
   if (hasError) throw error
 }
 
+// eslint-disable-next-line no-unused-vars
+export interface Fiber<T = unknown> extends Pick<EventEmitter<Fiber.Events>, 'on'> {}
+
 /**
  * Represents an instantiation of a component, managing its lifecycle, effects,
  * configuration updates and active tasks.
@@ -208,7 +224,12 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   private committed: Readonly<Dict<Impl>> | undefined
   private readonly provisions = new Set<Impl>()
 
-  private readonly _hooks: Dict<DisposableList<Function>> = Object.create(null)
+  private readonly _events: EventEmitter<Fiber.Events>
+
+  static {
+    EventEmitter.mixin(this.prototype, '_events', ['on'])
+  }
+
   private readonly _disposables = new DisposableList<Disposable>()
   private readonly _effects = new WeakMap<Disposable, EffectNode>()
 
@@ -263,6 +284,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     if (runtime) {
       this.uid = parent.registry['counter']
       this.ctx = parent.extend({ fiber: this })
+      this._events = new EventEmitter(this.ctx, { label: 'ctx.fiber' })
 
       this._runner = {
         epoch: INACTIVE,
@@ -291,7 +313,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
 
       this.dispose = parent.fiber.effect(() => {
         this._remove = runtime.fibers.push(this)
-        this._callback(() => this.ctx.emit('internal/fiber', this))
+        this._callback(() => this.ctx.registry['_events'].emit('fiber', this))
         this._refresh()
         return async () => {
           this.uid = null
@@ -304,7 +326,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
           if (!runtime.fibers.length) {
             this.ctx.registry['_unregister'](runtime)
           }
-          this._callback(() => this.ctx.emit('internal/fiber', this))
+          this._callback(() => this.ctx.registry['_events'].emit('fiber', this))
           this._setEpoch(INACTIVE)
           this._callback(this.options.dispose)
           // `_reload`, `_updateActive` and `_unload` log their own work errors
@@ -322,6 +344,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     } else {
       this.uid = 0
       this.ctx = parent
+      this._events = new EventEmitter(this.ctx, { label: 'ctx.fiber' })
       this._state = FiberState.ACTIVE
       this.committed = Object.create(null)
       this._runner = {
@@ -455,7 +478,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   private _resolve(config: any) {
-    const resolve = (config: any) => this.ctx.waterfall('internal/config', this, () => config)
+    const resolve = (config: any) => this.ctx.registry['_events'].waterfall('config', this, () => config)
     return this.options.config ? this.options.config.call(this, config, resolve) : resolve(config)
   }
 
@@ -704,7 +727,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     this._state = callback() ?? this._getState()
     if (oldState === this._state) return
     // a listener cannot interrupt the transition that published the state
-    this._callback(() => this.ctx.emit('internal/status', this, oldState))
+    this._callback(() => this.ctx.registry['_events'].emit('status', this, oldState))
 
     if (wasReady === this.isReady) return
     for (const impl of this.provisions) {
@@ -738,7 +761,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     for (const name of Object.keys(this.inject)) {
       this._checkImpl(name)
     }
-    this._callback(() => this.ctx.emit('internal/replace', this))
+    this._callback(() => this.ctx.registry['_events'].emit('replace', this))
     this._failure = undefined
     this._revision++
     this._refresh()
@@ -850,7 +873,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     let task: Promise<void>
     try {
       // the default tail restarts the execution, which is then unloaded after the chain
-      task = Promise.resolve(this.ctx.waterfall(this, 'internal/update', config, () => this._bump()))
+      task = Promise.resolve(this._events.waterfall(this, 'update', config, () => this._bump()))
     } catch (error) {
       task = Promise.reject(error)
     }
@@ -1017,7 +1040,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    *
    * - Updates queued during an in-flight phase are resolved from latest to earliest when the phase ends; superseded updates reject with a {@link FiberError}.
    * - Rejects with a {@link FiberError} if the fiber is disposed, or with any configuration resolution error.
-   * - Applying an update runs `internal/update` on an active fiber or reloads a failed fiber.
+   * - Applying an update dispatches the `update` event on an active fiber or reloads a failed fiber.
    * @experimental
    * @see https://cordis.dev/guide/cordis/advanced/fiber#triggering-an-update
    */

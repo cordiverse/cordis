@@ -1,5 +1,6 @@
 import { defineProperty, Dict, isNullable } from 'cosmokit'
 import { Context } from './context.ts'
+import { EventEmitter } from './events.ts'
 import { getTraceable, symbols, withProps } from './utils.ts'
 import type { Disposable, Fiber } from './fiber.ts'
 
@@ -132,6 +133,33 @@ export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl
   }
 }
 
+export namespace ReflectService {
+  export interface Events {
+    /**
+     * A service binding was refreshed in the matching isolation realm.
+     * @experimental
+     * @mode emit
+     */
+    service(this: Context, name: string, value: any): void
+    /**
+     * Intercept a non-accessor service property read on a component context proxy.
+     * Throwing `error` produces an `Error` with the caller's stack trace.
+     * @experimental
+     * @mode waterfall
+     */
+    get(ctx: Context, name: string, error: Error, next: () => any): any
+    /**
+     * Intercept a non-accessor service property assignment on a context proxy.
+     * Throwing `error` produces an `Error` with the caller's stack trace.
+     * @experimental
+     * @mode waterfall
+     */
+    set(ctx: Context, name: string, value: any, error: Error, next: () => boolean): boolean
+  }
+}
+
+export interface ReflectService extends Pick<EventEmitter<ReflectService.Events>, 'on'> {}
+
 /**
  * Reflection service installed as `ctx.reflect`, backing the context proxy, service store, accessors and mixins.
  * @instance reflect
@@ -158,7 +186,7 @@ export class ReflectService {
         // a fiber-less def site cannot declare `inject` at all, so it keeps the unchecked root access.
         const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
         if (!defSite.fiber.runtime) return getTraceable(ctx, ctx.reflect._getImpl(prop, false)?.value)
-        return ctx.events.waterfall('internal/get', ctx, prop, error, () => {
+        return target.reflect['_events'].waterfall('get', ctx, prop, error, () => {
           const result = locate(defSite, prop)
           if (!result) throw error
           if (result.impl) return getTraceable(ctx, result.impl.value)
@@ -188,7 +216,7 @@ export class ReflectService {
           return def.set.call(ctx, value, ctx[symbols.receiver], error)
         }
 
-        return ctx.events.waterfall('internal/set', ctx, prop, value, error, () => {
+        return target.reflect['_events'].waterfall('set', ctx, prop, value, error, () => {
           return ctx.reflect.set(prop, value)
         })
       } catch (e: any) {
@@ -213,6 +241,11 @@ export class ReflectService {
   store: Dict<Impl, symbol> = Object.create(null)
   private props: Dict<Property> = Object.create(null)
   private _implCounter = 0
+  private _events: EventEmitter<ReflectService.Events>
+
+  static {
+    EventEmitter.mixin(this.prototype, '_events', ['on'])
+  }
 
   /** @hidden */
   constructor(private ctx: Context) {
@@ -220,6 +253,8 @@ export class ReflectService {
       property: 'ctx',
       noShadow: true,
     })
+
+    this._events = new EventEmitter(ctx, { label: 'ctx.reflect' })
 
     this.mixin('reflect', ['get', 'set', 'provide'])
     this.mixin('fiber', ['runtime', 'effect'])
@@ -348,7 +383,7 @@ export class ReflectService {
       const self: Context = Object.create(this.ctx)
       self[symbols.filter] = (target: Context) => filter(target, name)
       try {
-        this.ctx.events.emit(self, 'internal/service', name, this._getImpl(name, false)?.value)
+        this._events.emit(self, 'service', name, this._getImpl(name, false)?.value)
       } catch (error) {
         this.ctx.logger.error(error)
       }

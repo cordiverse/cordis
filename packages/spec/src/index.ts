@@ -231,7 +231,7 @@ export class Spec {
       }
     }, 'spec')
 
-    ctx.on('internal/update', (next: SpecConfig) => {
+    ctx.fiber.on('update', (next: SpecConfig) => {
       this._update(next)
     })
 

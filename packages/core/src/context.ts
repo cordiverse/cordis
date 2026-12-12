@@ -1,5 +1,5 @@
 import { Dict } from 'cosmokit'
-import { EventsService } from './events.ts'
+import { EventEmitter, Events, forwardInternal } from './events.ts'
 import { LoggerService } from './logger.ts'
 import { ReflectService } from './reflect.ts'
 import { InjectKey, RegistryService } from './registry.ts'
@@ -21,8 +21,8 @@ export interface Context {
   [symbols.isolate]: Dict<symbol>
   /** Interception map from service name to interception metadata. */
   [symbols.intercept]: Dict
-  /** Event bus service. */
-  events: EventsService
+  /** Event bus. */
+  events: EventEmitter<Events>
   /** Logging service. */
   logger: LoggerService
   /** Reflection service backing the context proxy. */
@@ -70,7 +70,7 @@ export class Context {
     this.fiber = new Fiber(self, {}, Object.create(null), null)
     this.reflect = new ReflectService(self)
     this.registry = new RegistryService(self)
-    this.events = new EventsService(self)
+    this.events = new EventEmitter(self, { register: forwardInternal })
     this.logger = new LoggerService(self)
     this.reflect.namespace('std')
     this.fiber['_disposables'].drain()

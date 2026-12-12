@@ -275,7 +275,7 @@ describe('Spec', () => {
       let reads = 0
       const apply = mock.fn((ctx: Context) => {
         seenIntercept = ctx[Context.intercept]
-        ctx.on('internal/update', () => {})
+        ctx.fiber.on('update', () => {})
         return () => {}
       })
       modules.worker = apply
@@ -1386,7 +1386,7 @@ describe('Spec', () => {
       let closed = false
       modules.provider = (ctx: Context) => {
         ctx.provide('p', {})
-        ctx.on('internal/update', () => gate.promise)
+        ctx.fiber.on('update', () => gate.promise)
         return () => { closed = true }
       }
       const { fiber, spec } = await mount(root, { name: 'provider', config: 1 })

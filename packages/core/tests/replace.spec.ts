@@ -27,12 +27,12 @@ describe('registry.replace()', () => {
     expect([...root.registry.keys()]).to.deep.equal([next])
   })
 
-  it('emits internal/replace for each moved fiber', async () => {
+  it('emits registry replace events for each moved fiber', async () => {
     const root = new Context()
     const old = () => {}
     const next = () => {}
     const runtimes: any[] = []
-    root.on('internal/replace', (fiber) => {
+    root.registry.on('replace', (fiber) => {
       runtimes.push(fiber.runtime)
     })
     const a = root.use(old)
@@ -46,7 +46,7 @@ describe('registry.replace()', () => {
     expect(runtimes).to.deep.equal([root.registry.get(next), root.registry.get(next)])
   })
 
-  it('emits internal/replace with the new dependencies and the previous state', async () => {
+  it('emits registry replace events with the new dependencies and the previous state', async () => {
     const root = new Context()
     root.provide('available', {})
     const old = { inject: ['missing'], apply: () => {} }
@@ -56,19 +56,19 @@ describe('registry.replace()', () => {
     expect(fiber.state).to.equal(FiberState.PENDING)
 
     const settled: unknown[] = []
-    root.on('internal/replace', (fiber) => {
+    root.registry.on('replace', (fiber) => {
       settled.push(fiber.settled)
     })
     root.registry.replace(old, next)
     expect(settled).to.deep.equal([{ state: FiberState.PENDING, missing: ['other'] }])
   })
 
-  it('logs errors from internal/replace listeners without interrupting replacement', async () => {
+  it('logs errors from registry replace listeners without interrupting replacement', async () => {
     const root = new Context()
     const logs = captureLogs(root)
     const old = () => {}
     const next = mock.fn()
-    root.on('internal/replace', () => {
+    root.registry.on('replace', () => {
       throw new Error('replace boom')
     })
 

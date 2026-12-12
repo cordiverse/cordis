@@ -110,7 +110,7 @@ describe('Fiber tasks', () => {
   it('keeps the signal during an in-place update', async () => {
     const root = new Context()
     const fiber = root.plugin((ctx, _config: { value: number }) => {
-      ctx.on('internal/update', () => {})
+      ctx.fiber.on('update', () => {})
     }, { value: 1 })
     await fiber
     const signal = fiber.signal

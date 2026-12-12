@@ -292,11 +292,11 @@ describe('Spec: isolate', () => {
 
       const outside: unknown[] = []
       const inside: unknown[] = []
-      root.on('internal/service', (name, value) => {
+      root.reflect.on('service', (name, value) => {
         if (name === 'svc') outside.push(value?.tag)
       })
       // the symbol of a global realm is shared with the loader
-      root.isolate('svc', Symbol.for('cordis.isolate.svc@A')).on('internal/service', (name, value) => {
+      root.isolate('svc', Symbol.for('cordis.isolate.svc@A')).reflect.on('service', (name, value) => {
         if (name === 'svc') inside.push(value?.tag)
       })
       await provider.update({ name: 'provider', isolate: { svc: 'A' } })

@@ -123,7 +123,7 @@ describe('Fiber', () => {
     const root = new Context()
     const logs = captureLogs(root)
     const fiber = root.plugin((ctx) => {
-      ctx.on('internal/update', () => { throw value })
+      ctx.fiber.on('update', () => { throw value })
     })
     await fiber
     await fiber.update({})
@@ -250,7 +250,7 @@ describe('Fiber', () => {
     const root = new Context()
     const fiber = root.inject(['never-provided'], () => {})
     const transitions: [FiberState, FiberState][] = []
-    const off = root.on('internal/status', (current, oldState) => {
+    const off = root.registry.on('status', (current, oldState) => {
       if (current === fiber) {
         transitions.push([oldState, current.state])
       }
@@ -283,7 +283,7 @@ describe('Fiber', () => {
     await expect(fiber).rejects.toThrow('boom')
     expect(fiber.state).to.equal(FiberState.FAILED)
 
-    const off = root.on('internal/status', (current, oldState) => {
+    const off = root.registry.on('status', (current, oldState) => {
       if (current === fiber) {
         transitions.push([oldState, current.state])
       }
@@ -329,7 +329,7 @@ describe('Fiber', () => {
     await fiber
 
     const transitions: [FiberState, FiberState][] = []
-    const off = root.on('internal/status', (current, oldState) => {
+    const off = root.registry.on('status', (current, oldState) => {
       if (current === fiber) {
         transitions.push([oldState, current.state])
       }
@@ -470,7 +470,7 @@ describe('Fiber', () => {
 
     const fiber = root.use(async (ctx) => {
       ctx.provide('svc', { value: 1 })
-      ctx.on('internal/update', async () => {
+      ctx.fiber.on('update', async () => {
         updateStarted.resolve()
         await updateGate.promise
       })
@@ -535,7 +535,7 @@ describe('Fiber', () => {
     const expectNotRunning = (ctx: Context) => {
       const child = mock.fn()
       const fiberEvents = mock.fn()
-      const off = root.on('internal/fiber', fiberEvents)
+      const off = root.registry.on('fiber', fiberEvents)
       try {
         expect(() => ctx.fiber.assertRunning()).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
         expect(() => ctx.effect(() => () => {})).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
@@ -587,7 +587,7 @@ describe('Fiber', () => {
     await root.fiber.dispose()
   })
 
-  it('emits internal/fiber after registry membership changes and before status transitions', async () => {
+  it('emits registry fiber events after registry membership changes and before status transitions', async () => {
     const root = new Context()
     const events: (
       | ['fiber', 'add' | 'remove', boolean, boolean, FiberState]
@@ -595,13 +595,13 @@ describe('Fiber', () => {
     )[] = []
     const component = () => {}
 
-    root.on('internal/fiber', (fiber) => {
+    root.registry.on('fiber', (fiber) => {
       if (fiber.runtime?.callback !== component) return
       const inRegistry = root.registry.has(component)
       const inFibers = [...fiber.runtime.fibers].includes(fiber)
       events.push(['fiber', fiber.uid !== null ? 'add' : 'remove', inRegistry, inFibers, fiber.state])
     })
-    root.on('internal/status', (fiber, oldState) => {
+    root.registry.on('status', (fiber, oldState) => {
       if (fiber.runtime?.callback !== component) return
       events.push(['status', oldState, fiber.state])
     })
@@ -620,13 +620,13 @@ describe('Fiber', () => {
     ])
   })
 
-  it('logs errors from internal/fiber listeners without interrupting registration or disposal', async () => {
+  it('logs errors from registry fiber listeners without interrupting registration or disposal', async () => {
     const root = new Context()
     const logs = captureLogs(root)
     const disposed = mock.fn()
     const component = () => disposed
 
-    root.on('internal/fiber', (fiber) => {
+    root.registry.on('fiber', (fiber) => {
       if (fiber.runtime?.callback !== component) return
       throw new Error(fiber.uid !== null ? 'add boom' : 'remove boom')
     })
@@ -818,10 +818,10 @@ describe('fiber.settled', () => {
 
     const settled: unknown[] = []
     let waiting: Promise<unknown> | undefined
-    root.on('internal/fiber', (current) => {
+    root.registry.on('fiber', (current) => {
       if (current === fiber) settled.push(fiber.settled)
     })
-    root.on('internal/status', (current) => {
+    root.registry.on('status', (current) => {
       if (current !== fiber) return
       settled.push(fiber.settled)
       waiting = fiber.await()
@@ -896,7 +896,7 @@ describe('Fiber: config validation', () => {
     const applied: any[] = []
     const apply = mock.fn((ctx: Context, config: any) => {
       applied.push(config)
-      ctx.on('internal/update', (config, next) => {
+      ctx.fiber.on('update', (config, next) => {
         received.push(config)
         return next()
       })
@@ -920,7 +920,7 @@ describe('Fiber: config validation', () => {
       Config,
       apply(ctx: Context, config: any) {
         applied.push(config)
-        ctx.on('internal/update', (config) => {
+        ctx.fiber.on('update', (config) => {
           received.push(config)
         })
       },
