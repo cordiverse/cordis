@@ -57,6 +57,41 @@ describe('Traceable caller', () => {
     expect(direct.outerShadow).toBe(outerOrigin!)
   })
 
+  it('keeps the def site of a service read through ctx.get()', async () => {
+    let outerOrigin: Context
+
+    class Inner extends Service {
+      constructor(ctx: Context) {
+        super(ctx, 'inner')
+      }
+
+      inspect() {
+        return (this as any)[symbols.caller] as Context
+      }
+    }
+
+    class Outer extends Service {
+      constructor(ctx: Context) {
+        super(ctx, 'outer')
+        outerOrigin = ctx
+      }
+
+      inspect() {
+        return (this.ctx.get('inner') as Inner).inspect()
+      }
+    }
+
+    const root = new Context()
+    await root.use(Inner)
+    await root.use(Outer)
+
+    let caller!: Context
+    await root.inject(['outer'], (ctx) => {
+      caller = ctx['outer'].inspect()
+    })
+    expect(caller).toBe(outerOrigin!)
+  })
+
   it('applies the service inject when entered from root', async () => {
     class Inner extends Service {
       constructor(ctx: Context) {
