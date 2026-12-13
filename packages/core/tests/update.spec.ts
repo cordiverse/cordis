@@ -191,7 +191,7 @@ describe('Fiber: concurrent updates', () => {
     const logs = captureLogs(root)
     const applied: number[] = []
     const commit = mock.fn()
-    const fiber = root.registry.use((ctx: Context, config: { value: number }) => {
+    const fiber = root[Context.components].use((ctx: Context, config: { value: number }) => {
       applied.push(config.value)
       ctx.fiber.on('update', async (config, next) => {
         if (mode !== 'before next') await next()
@@ -233,7 +233,7 @@ describe('Fiber: concurrent updates', () => {
       await release.promise
     })
     const updating = Promise.resolve(fiber.update({}))
-    root.reflect.on('service', (name: string) => {
+    root[Context.services].on('service', (name: string) => {
       if (name === 'foo') throw new Error('service listener boom')
     }, { global: true })
 
@@ -254,7 +254,7 @@ describe('Fiber: concurrent updates', () => {
       ctx.fiber.on('update', () => {})
     })
     await fiber
-    root.registry.on('status', (fiber: any) => {
+    root[Context.components].on('status', (fiber: any) => {
       if (fiber.state === FiberState.UPDATING) throw new Error('listener boom')
     })
 
@@ -518,7 +518,7 @@ describe('Fiber: update acceptance', () => {
     const release = Promise.withResolvers<void>()
     const applied: number[] = []
     const commit = mock.fn()
-    const fiber = root.registry.use({
+    const fiber = root[Context.components].use({
       Config,
       apply(_ctx: Context, config: { value: number }) {
         applied.push(config.value)
@@ -549,7 +549,7 @@ describe('Fiber: update acceptance', () => {
     const root = new Context()
     const applied: number[] = []
     const commit = mock.fn()
-    const fiber = root.registry.use({
+    const fiber = root[Context.components].use({
       Config,
       apply(_ctx: Context, config: { value: number }) {
         applied.push(config.value)
@@ -575,7 +575,7 @@ describe('Fiber: update acceptance', () => {
     const root = new Context()
     const received: number[] = []
     const commit = mock.fn()
-    const fiber = root.registry.use({
+    const fiber = root[Context.components].use({
       Config,
       apply(ctx: Context) {
         ctx.fiber.on('update', (config: { value: number }) => { received.push(config.value) })
@@ -583,7 +583,7 @@ describe('Fiber: update acceptance', () => {
     }, { value: 0 }, { commit })
     await fiber
     const states: FiberState[] = []
-    root.registry.on('status', (target: any) => {
+    root[Context.components].on('status', (target: any) => {
       if (target === fiber) states.push(target.state)
     })
 
@@ -607,7 +607,7 @@ describe('Fiber: update acceptance', () => {
     const release = Promise.withResolvers<void>()
     const received: number[] = []
     const commit = mock.fn()
-    const fiber = root.registry.use({
+    const fiber = root[Context.components].use({
       Config,
       apply(ctx: Context) {
         ctx.fiber.on('update', async (config: { value: number }) => {
@@ -650,7 +650,7 @@ describe('Fiber: update acceptance', () => {
     const root = new Context()
     const applied: number[] = []
     const commit = mock.fn()
-    const fiber = root.registry.use({
+    const fiber = root[Context.components].use({
       inject: ['foo'],
       Config,
       apply(_ctx: Context, config: { value: number }) {
@@ -675,7 +675,7 @@ describe('Fiber: update acceptance', () => {
     const commit = mode === 'throws'
       ? () => { throw new Error('commit failed') }
       : async () => { throw new Error('commit failed') }
-    const fiber = root.registry.use((ctx: Context) => {
+    const fiber = root[Context.components].use((ctx: Context) => {
       ctx.fiber.on('update', () => {})
     }, { value: 0 }, { commit })
     await fiber

@@ -51,7 +51,7 @@ describe('Spec: isolate', () => {
   })
 
   async function mount(config: SpecConfig) {
-    const fiber = hosted.registry.use(Spec, config)
+    const fiber = hosted.use(Spec, config)
     await fiber
     const spec = fiber.ctx[Spec.key]!
     specs.push(spec)
@@ -292,11 +292,11 @@ describe('Spec: isolate', () => {
 
       const outside: unknown[] = []
       const inside: unknown[] = []
-      root.reflect.on('service', (name, value) => {
+      root[Context.services].on('service', (name, value) => {
         if (name === 'svc') outside.push(value?.tag)
       })
       // the symbol of a global realm is shared with the loader
-      root.isolate('svc', Symbol.for('cordis.isolate.svc@A')).reflect.on('service', (name, value) => {
+      root.isolate('svc', Symbol.for('cordis.isolate.svc@A'))[Context.services].on('service', (name, value) => {
         if (name === 'svc') inside.push(value?.tag)
       })
       await provider.update({ name: 'provider', isolate: { svc: 'A' } })
@@ -316,7 +316,7 @@ describe('Spec: isolate', () => {
           read = error
         }
       }
-      const fiber = hosted.registry.use(Spec, { name: './worker', isolate: { 'std:fs': true } })
+      const fiber = hosted.use(Spec, { name: './worker', isolate: { 'std:fs': true } })
       await fiber
       const spec = fiber.ctx[Spec.key]!
       await spec.settle()
@@ -347,7 +347,7 @@ describe('Spec: isolate', () => {
       await root.inject(['env'], (ctx) => {
         ctx[Spec.hostKey] = { ctx: root }
         for (const isolate of [undefined, { env: true as const }]) {
-          const fiber = ctx.registry.use(Spec, {
+          const fiber = ctx.use(Spec, {
             name: 'worker',
             inject: { dep: { ns: { __jsExpr: 'env.ns' } } },
             isolate,

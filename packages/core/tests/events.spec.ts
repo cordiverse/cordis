@@ -143,7 +143,7 @@ describe('Events', () => {
       dispose()
       root.emit(name)
       expect(callback.mock.calls, name).to.have.length(1)
-      expect(Reflect.has(root.events['_hooks'], name), name).to.be.false
+      expect(Reflect.has(root[Context.events]['_hooks'], name), name).to.be.false
     }
   })
 
@@ -154,9 +154,9 @@ describe('Events', () => {
     const second = root.on(event, () => {})
 
     first()
-    expect(Reflect.has(root.events['_hooks'], event)).to.be.true
+    expect(Reflect.has(root[Context.events]['_hooks'], event)).to.be.true
     second()
-    expect(Reflect.has(root.events['_hooks'], event)).to.be.false
+    expect(Reflect.has(root[Context.events]['_hooks'], event)).to.be.false
   })
 
   it('ctx.on()', async () => {
@@ -607,9 +607,9 @@ describe('EventEmitter', () => {
       let caller!: Context
       await root.use((ctx) => {
         caller = ctx
-        ctx.registry.on('status', () => {})
+        ctx[Context.components].on('status', () => {})
       })
-      await expectOwner(root.registry['_events'], 'status', caller)
+      await expectOwner(root[Context.components]['_events'], 'status', caller)
     })
 
     it('is the accessing context through the emitter held as a field of a service host', async () => {
@@ -742,19 +742,19 @@ describe('EventEmitter', () => {
   describe('deprecated internal events', () => {
     const hosts = {
       fiber: (root: Context) => root.fiber['_events'],
-      registry: (root: Context) => root.registry['_events'],
-      reflect: (root: Context) => root.reflect['_events'],
+      components: (root: Context) => root[Context.components]['_events'],
+      services: (root: Context) => root[Context.services]['_events'],
     }
 
     it.each([
       ['internal/update', 'fiber', 'update'],
-      ['internal/fiber', 'registry', 'fiber'],
-      ['internal/replace', 'registry', 'replace'],
-      ['internal/status', 'registry', 'status'],
-      ['internal/config', 'registry', 'config'],
-      ['internal/get', 'reflect', 'get'],
-      ['internal/set', 'reflect', 'set'],
-      ['internal/service', 'reflect', 'service'],
+      ['internal/fiber', 'components', 'fiber'],
+      ['internal/replace', 'components', 'replace'],
+      ['internal/status', 'components', 'status'],
+      ['internal/config', 'components', 'config'],
+      ['internal/get', 'services', 'get'],
+      ['internal/set', 'services', 'set'],
+      ['internal/service', 'services', 'service'],
     ] as const)('forwards %s to the %s event %s', (name, host, event) => {
       const root = new Context()
       const count = getContexts(hosts[host](root), event).length

@@ -5,7 +5,7 @@ import { getTraceable, symbols, withProps } from './utils.ts'
 import type { Disposable, Fiber } from './fiber.ts'
 
 declare module './context.ts' {
-  interface Context extends Pick<ReflectService, 'get' | 'set' | 'provide'> {}
+  interface Context extends Pick<ServiceRegistry, 'get' | 'set' | 'provide'> {}
 }
 
 // Construct the native error thrown by a failed access from its placeholder.
@@ -27,6 +27,9 @@ function createAccessError(message: string): Error {
 }
 
 const RESERVED_WORDS = ['prototype', 'then']
+
+// symbol-keyed properties whose values are traced like string-keyed ones
+const INTERNAL_SERVICES: (string | symbol)[] = [symbols.events, symbols.services, symbols.components]
 
 // - is a symbol
 // - is a reserved word (prototype, then)
@@ -60,7 +63,7 @@ class NamespaceHandler implements ProxyHandler<object> {
 }
 
 /**
- * Context property descriptor registered on `ReflectService`.
+ * Context property descriptor registered on `ServiceRegistry`.
  * @experimental
  */
 export type Property = Property.Service | Property.Accessor
@@ -87,7 +90,7 @@ export namespace Property {
 }
 
 /**
- * Active service implementation record stored in `ReflectService.store`.
+ * Active service implementation record stored in `ServiceRegistry.store`.
  * @experimental
  */
 export interface Impl {
@@ -133,7 +136,7 @@ export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl
   }
 }
 
-export namespace ReflectService {
+export namespace ServiceRegistry {
   export interface Events {
     /**
      * A service binding was refreshed in the matching isolation realm.
@@ -158,16 +161,19 @@ export namespace ReflectService {
   }
 }
 
-export interface ReflectService extends Pick<EventEmitter<ReflectService.Events>, 'on'> {}
+export interface ServiceRegistry extends Pick<EventEmitter<ServiceRegistry.Events>, 'on'> {}
 
 /**
- * Reflection service installed as `ctx.reflect`, backing the context proxy, service store, accessors and mixins.
- * @instance reflect
+ * Service registry installed as `ctx[Context.services]`, backing the context proxy, service store, accessors and mixins.
+ * @instance services
  */
-export class ReflectService {
+export class ServiceRegistry {
   /** Proxy traps implementing property resolution on `Context`. */
   private static handler: ProxyHandler<Context> = {
     get: (target, prop, ctx: Context) => {
+      if (INTERNAL_SERVICES.includes(prop)) {
+        return getTraceable(ctx, Reflect.get(target, prop, ctx))
+      }
       if (isSpecialProperty(prop)) {
         return Reflect.get(target, prop, ctx)
       }
@@ -178,15 +184,15 @@ export class ReflectService {
       const error = createAccessError(`cannot get property "${prop}" without inject`)
 
       try {
-        const def = target.reflect.props[prop]
+        const def = target[symbols.services].props[prop]
         if (def?.type === 'accessor') {
           return def.get.call(ctx, ctx[symbols.receiver], error)
         }
 
         // a fiber-less def site cannot declare `inject` at all, so it keeps the unchecked root access.
         const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
-        if (!defSite.fiber.runtime) return getTraceable(ctx, ctx.reflect._getImpl(prop, false)?.value)
-        return target.reflect['_events'].cascade('get', ctx, prop, error, () => {
+        if (!defSite.fiber.runtime) return getTraceable(ctx, ctx[symbols.services]._getImpl(prop, false)?.value)
+        return target[symbols.services]['_events'].cascade('get', ctx, prop, error, () => {
           const result = locate(defSite, prop)
           if (!result) throw error
           if (result.impl) return getTraceable(ctx, result.impl.value)
@@ -204,7 +210,7 @@ export class ReflectService {
       }
 
       const error = createAccessError(`cannot set property "${prop}" without provide`)
-      const def = target.reflect.props[prop]
+      const def = target[symbols.services].props[prop]
       if (!def) {
         if (!ctx.fiber.runtime) return Reflect.set(target, prop, value, ctx)
         throw enhanceAccessError(error)
@@ -216,8 +222,8 @@ export class ReflectService {
           return def.set.call(ctx, value, ctx[symbols.receiver], error)
         }
 
-        return target.reflect['_events'].cascade('set', ctx, prop, value, error, () => {
-          return ctx.reflect.set(prop, value)
+        return target[symbols.services]['_events'].cascade('set', ctx, prop, value, error, () => {
+          return ctx[symbols.services].set(prop, value)
         })
       } catch (e: any) {
         throw e === error ? enhanceAccessError(e) : e
@@ -229,7 +235,7 @@ export class ReflectService {
         return Reflect.has(target, prop)
       }
       if (Reflect.has(target, prop)) return true
-      return !!target.reflect.props[prop]
+      return !!target[symbols.services].props[prop]
     },
   }
 
@@ -241,7 +247,7 @@ export class ReflectService {
   store: Dict<Impl, symbol> = Object.create(null)
   private props: Dict<Property> = Object.create(null)
   private _implCounter = 0
-  private _events: EventEmitter<ReflectService.Events>
+  private _events: EventEmitter<ServiceRegistry.Events>
 
   static {
     EventEmitter.mixin(this.prototype, '_events', ['on'])
@@ -254,12 +260,12 @@ export class ReflectService {
       noShadow: true,
     })
 
-    this._events = new EventEmitter(ctx, { label: 'ctx.reflect' })
+    this._events = new EventEmitter(ctx, { label: 'ctx[Context.services]' })
 
-    this.mixin('reflect', ['get', 'set', 'provide'])
+    this.mixin(symbols.services, ['get', 'set', 'provide'])
     this.mixin('fiber', ['runtime', 'effect'])
-    this.mixin('registry', ['inject', 'use', 'plugin'])
-    this.mixin('events', ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade', 'parallel', 'serial', 'waterfall'])
+    this.mixin(symbols.components, ['inject', 'use', 'plugin'])
+    this.mixin(symbols.events, ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade', 'parallel', 'serial', 'waterfall'])
   }
 
   /**
@@ -347,7 +353,7 @@ export class ReflectService {
       }
       return async () => {
         if (this.store[impl.isolate] === impl) delete this.store[impl.isolate]
-        this.ctx.isolate(name, impl.isolate).reflect.notify([name])
+        this.ctx.isolate(name, impl.isolate)[symbols.services].notify([name])
         // Retired bindings cannot gain new dependents. Wait only for their
         // cleanup, even if a fiber has left the registry or starts a new load.
         await new Promise<void>((resolve) => {
@@ -366,7 +372,7 @@ export class ReflectService {
    * @experimental
    */
   notify(names: readonly string[], filter = (ctx: Context, name: string) => ctx[symbols.isolate][name] === this.ctx[symbols.isolate][name]) {
-    for (const runtime of this.ctx.registry.values()) {
+    for (const runtime of this.ctx[symbols.components].values()) {
       for (const fiber of [...runtime.fibers]) {
         let hasUpdate = false
         for (const name of names) {
@@ -425,7 +431,7 @@ export class ReflectService {
    * @experimental
    * @hidden
    */
-  mixin<K extends string & keyof Context>(name: K, mixins: readonly (string & keyof Context & keyof Context[K])[] | Dict<string>): Disposable<Promise<void>>
+  mixin<K extends keyof Context>(name: K, mixins: readonly (string & keyof Context & keyof Context[K])[] | Dict<string>): Disposable<Promise<void>>
   /** @hidden */
   mixin<T extends {}>(source: T, mixins: readonly (string & keyof Context & keyof T)[] | Dict<string>): Disposable<Promise<void>>
   /** @hidden */
@@ -455,7 +461,7 @@ export class ReflectService {
           },
         })
       }
-    }, `ctx.mixin(${JSON.stringify(source)})`)
+    }, `ctx.mixin(${typeof source === 'symbol' ? source.toString() : JSON.stringify(source)})`)
   }
 
   private trace<T>(value: T) {

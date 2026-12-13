@@ -233,7 +233,7 @@ describe('Fiber', () => {
   it.each(['sync', 'async'])('completes the unload when the dispose option fails (%s)', async (mode) => {
     const root = new Context()
     const logs = captureLogs(root)
-    const fiber = root.registry.use(() => {}, {}, {
+    const fiber = root[Context.components].use(() => {}, {}, {
       dispose() {
         if (mode === 'sync') throw new Error('dispose')
         return Promise.reject(new Error('dispose'))
@@ -250,7 +250,7 @@ describe('Fiber', () => {
     const root = new Context()
     const fiber = root.inject(['never-provided'], () => {})
     const transitions: [FiberState, FiberState][] = []
-    const off = root.registry.on('status', (current, oldState) => {
+    const off = root[Context.components].on('status', (current, oldState) => {
       if (current === fiber) {
         transitions.push([oldState, current.state])
       }
@@ -283,7 +283,7 @@ describe('Fiber', () => {
     await expect(fiber).rejects.toThrow('boom')
     expect(fiber.state).to.equal(FiberState.FAILED)
 
-    const off = root.registry.on('status', (current, oldState) => {
+    const off = root[Context.components].on('status', (current, oldState) => {
       if (current === fiber) {
         transitions.push([oldState, current.state])
       }
@@ -329,7 +329,7 @@ describe('Fiber', () => {
     await fiber
 
     const transitions: [FiberState, FiberState][] = []
-    const off = root.registry.on('status', (current, oldState) => {
+    const off = root[Context.components].on('status', (current, oldState) => {
       if (current === fiber) {
         transitions.push([oldState, current.state])
       }
@@ -535,13 +535,13 @@ describe('Fiber', () => {
     const expectNotRunning = (ctx: Context) => {
       const child = mock.fn()
       const fiberEvents = mock.fn()
-      const off = root.registry.on('fiber', fiberEvents)
+      const off = root[Context.components].on('fiber', fiberEvents)
       try {
         expect(() => ctx.fiber.assertRunning()).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
         expect(() => ctx.effect(() => () => {})).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
         expect(() => ctx.on(event, () => {})).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
         expect(() => ctx.use(child)).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
-        expect(root.registry.has(child)).to.equal(false)
+        expect(root[Context.components].has(child)).to.equal(false)
         expect(fiberEvents.mock.calls).to.have.length(0)
       } finally {
         off()
@@ -595,13 +595,13 @@ describe('Fiber', () => {
     )[] = []
     const component = () => {}
 
-    root.registry.on('fiber', (fiber) => {
+    root[Context.components].on('fiber', (fiber) => {
       if (fiber.runtime?.callback !== component) return
-      const inRegistry = root.registry.has(component)
+      const inRegistry = root[Context.components].has(component)
       const inFibers = [...fiber.runtime.fibers].includes(fiber)
       events.push(['fiber', fiber.uid !== null ? 'add' : 'remove', inRegistry, inFibers, fiber.state])
     })
-    root.registry.on('status', (fiber, oldState) => {
+    root[Context.components].on('status', (fiber, oldState) => {
       if (fiber.runtime?.callback !== component) return
       events.push(['status', oldState, fiber.state])
     })
@@ -626,7 +626,7 @@ describe('Fiber', () => {
     const disposed = mock.fn()
     const component = () => disposed
 
-    root.registry.on('fiber', (fiber) => {
+    root[Context.components].on('fiber', (fiber) => {
       if (fiber.runtime?.callback !== component) return
       throw new Error(fiber.uid !== null ? 'add boom' : 'remove boom')
     })
@@ -638,7 +638,7 @@ describe('Fiber', () => {
     await fiber.dispose()
     expect(fiber.state).to.equal(FiberState.DISPOSED)
     expect(disposed.mock.calls).to.have.length(1)
-    expect(root.registry.has(component)).to.equal(false)
+    expect(root[Context.components].has(component)).to.equal(false)
     expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['add boom', 'remove boom'])
   })
 
@@ -818,10 +818,10 @@ describe('fiber.settled', () => {
 
     const settled: unknown[] = []
     let waiting: Promise<unknown> | undefined
-    root.registry.on('fiber', (current) => {
+    root[Context.components].on('fiber', (current) => {
       if (current === fiber) settled.push(fiber.settled)
     })
-    root.registry.on('status', (current) => {
+    root[Context.components].on('status', (current) => {
       if (current !== fiber) return
       settled.push(fiber.settled)
       waiting = fiber.await()

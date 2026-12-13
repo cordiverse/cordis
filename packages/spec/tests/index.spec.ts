@@ -73,7 +73,7 @@ describe('Spec', () => {
         return host?.report?.call(host, type, fiber, spec)
       },
     }
-    return ctx.extend({ [Spec.hostKey]: recorder }).registry.use(Spec, config, options)
+    return ctx.extend({ [Spec.hostKey]: recorder })[Context.components].use(Spec, config, options)
   }
 
   async function mount(ctx: Context, config: SpecConfig, options?: Fiber.Options) {
@@ -854,7 +854,7 @@ describe('Spec', () => {
       await inner.dispose()
 
       expect(inner.state).toBe(FiberState.DISPOSED)
-      expect(root.registry.get(modules.worker)).toBeUndefined()
+      expect(root[Context.components].get(modules.worker)).toBeUndefined()
       expect(errors.map(m => m.args[0]?.message)).toEqual(['report boom', 'commit boom'])
     })
 
@@ -1025,7 +1025,7 @@ describe('Spec', () => {
       const hosted = withHost(root, {})
       const fibers: Fiber[] = []
       for (let i = 0; i < 2500; i++) {
-        fibers.push(hosted.registry.use(Spec, { name: 'unused', disabled: true }))
+        fibers.push(hosted.use(Spec, { name: 'unused', disabled: true }))
       }
       await Promise.all(fibers)
 

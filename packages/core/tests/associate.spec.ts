@@ -85,7 +85,7 @@ describe('Association', () => {
 
       constructor(ctx: Context) {
         super(ctx, 'bar')
-        ctx.reflect.mixin('bar', {
+        ctx[Context.services].mixin('bar', {
           answer: 'session:answer',
         })
       }
@@ -142,7 +142,7 @@ describe('Association', () => {
 
     class Bar {
       constructor(ctx: Context) {
-        ctx.reflect.mixin(this, {
+        ctx[Context.services].mixin(this, {
           bar: 'session:bar',
         })
       }

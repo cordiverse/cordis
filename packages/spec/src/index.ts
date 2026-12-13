@@ -216,7 +216,7 @@ export class Spec {
     // The disposers of an effect iterator are drained serially in reverse order,
     // so the `spec` service is withdrawn after the inner fiber has unloaded.
     ctx.effect(function* () {
-      yield self.ctx.reflect.provide('spec', self)
+      yield self.ctx[Context.services].provide('spec', self)
       // on the context of the spec fiber, so that `fiber.ctx[Spec.key]` reads it
       ctx[Spec.key] = self
       // before the first evaluation, whose errors the host may locate
@@ -361,7 +361,7 @@ export class Spec {
       new SpecRuntime(this.ctx)
       return
     }
-    this._outerFiber = this.ctx.registry.use({
+    this._outerFiber = this.ctx[Context.components].use({
       name: 'spec:inner',
       inject: this._inject,
       apply: (ctx: Context) => {
@@ -410,7 +410,7 @@ export class Spec {
     for (const name of names) {
       if (newMap[name] === oldMap[name]) continue
       for (const symbol of [oldMap[name], newMap[name]]) {
-        const impl = symbol && ctx.reflect.store[symbol]
+        const impl = symbol && ctx[Context.services].store[symbol]
         if (!impl) continue
         if (!impl.ctx.fiber) {
           this.host.ctx.logger.warn(new Error(`expected service ${name} to be implemented`))
@@ -429,10 +429,10 @@ export class Spec {
 
     // step 4: replace service impl
     for (const [symbol1, symbol2, inside] of Object.values(diff)) {
-      const impl = ctx.reflect.store[symbol1]
-      if (inside && impl && !ctx.reflect.store[symbol2]) {
-        ctx.reflect.store[symbol2] = impl
-        delete ctx.reflect.store[symbol1]
+      const impl = ctx[Context.services].store[symbol1]
+      if (inside && impl && !ctx[Context.services].store[symbol2]) {
+        ctx[Context.services].store[symbol2] = impl
+        delete ctx[Context.services].store[symbol1]
         impl.isolate = symbol2
       }
     }
@@ -447,7 +447,7 @@ export class Spec {
       for (const [name, symbols] of Object.entries(diff)) {
         if (symbols[side]) notifier = notifier.isolate(name, symbols[side])
       }
-      notifier.reflect.notify(Object.keys(diff), (ctx, name) => {
+      notifier[Context.services].notify(Object.keys(diff), (ctx, name) => {
         const [, , inside] = diff[name]
         const symbol = diff[name][side]
         return !!symbol && ctx[Context.isolate][name] === symbol && within(ctx[Context.isolate], oldMap, name) !== inside
