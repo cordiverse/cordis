@@ -545,4 +545,44 @@ describe('@cordisjs/server-proxy', () => {
       expect(received!).not.to.have.property('proxy-authorization')
     })
   })
+
+  describe('redirects', () => {
+    it('passes an upstream redirect through to the caller', async () => {
+      upstream.std.server.get('/old', async () => new Response(null, {
+        status: 302,
+        statusText: 'Found',
+        headers: { location: '/new' },
+      }))
+      upstream.std.server.get('/new', async (req, res) => {
+        res.body = 'new content'
+      })
+      await sleep()
+
+      const res = await fetch(`${proxyUrl}/old`, { redirect: 'manual' })
+      expect(res.status).to.equal(302)
+      expect(res.headers.get('location')).to.equal('/new')
+      expect(await res.text()).to.equal('')
+    })
+
+    it('passes a redirect of a request with a body through to the caller', async () => {
+      upstream.std.server.post('/old', async () => new Response(null, {
+        status: 307,
+        statusText: 'Temporary Redirect',
+        headers: { location: '/new' },
+      }))
+      upstream.std.server.post('/new', async (req, res) => {
+        res.body = 'new content'
+      })
+      await sleep()
+
+      const res = await fetch(`${proxyUrl}/old`, {
+        method: 'POST',
+        body: 'payload',
+        redirect: 'manual',
+      })
+      expect(res.status).to.equal(307)
+      expect(res.headers.get('location')).to.equal('/new')
+      expect(await res.text()).to.equal('')
+    })
+  })
 })
