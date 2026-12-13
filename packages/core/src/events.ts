@@ -66,7 +66,7 @@ export namespace EventEmitter {
  * - A listener is registered as an effect of its owner context, and is removed when the fiber of that context unloads.
  * - The owner context is the use-site context through which the emitter is accessed if it is reached through a traced object, such as a service, or `ctx` otherwise.
  *
- * The event bus installed as `ctx.events` is an instance whose dispatch and subscription methods are mixed onto `Context`.
+ * The event bus installed as `ctx[Context.events]` is an instance whose dispatch and subscription methods are mixed onto `Context`.
  * @instance events
  */
 export class EventEmitter<E = Events> {
@@ -291,7 +291,7 @@ export class EventEmitter<E = Events> {
     }
 
     this.ctx.fiber.assertRunning()
-    listener = this.ctx.reflect['bind'](listener)
+    listener = this.ctx[symbols.services]['bind'](listener)
     const label = `${this.options.label ?? 'ctx'}.on(${typeof name === 'symbol' ? name.toString() : JSON.stringify(name)})`
     const next = (callback = listener, _options = options) => this._register(label, name, callback, _options)
     if (!this.options.register) return next()
@@ -320,15 +320,15 @@ export class EventEmitter<E = Events> {
   }
 }
 
-const forwarded: Record<string, [host: 'fiber' | 'registry' | 'reflect', name: string]> = {
+const forwarded: Record<string, [host: 'fiber' | typeof symbols.components | typeof symbols.services, name: string]> = {
   'internal/update': ['fiber', 'update'],
-  'internal/fiber': ['registry', 'fiber'],
-  'internal/replace': ['registry', 'replace'],
-  'internal/status': ['registry', 'status'],
-  'internal/config': ['registry', 'config'],
-  'internal/get': ['reflect', 'get'],
-  'internal/set': ['reflect', 'set'],
-  'internal/service': ['reflect', 'service'],
+  'internal/fiber': [symbols.components, 'fiber'],
+  'internal/replace': [symbols.components, 'replace'],
+  'internal/status': [symbols.components, 'status'],
+  'internal/config': [symbols.components, 'config'],
+  'internal/get': [symbols.services, 'get'],
+  'internal/set': [symbols.services, 'set'],
+  'internal/service': [symbols.services, 'service'],
 }
 
 /**
@@ -345,28 +345,28 @@ export interface Events {
   [key: symbol]: (...args: any[]) => any
   /**
    * @experimental
-   * @deprecated Use `ctx.registry.on('fiber')` instead.
+   * @deprecated Use `ctx[Context.components].on('fiber')` instead.
    * @dispatch emit
    * @hidden
    */
   'internal/fiber'(fiber: Fiber): void
   /**
    * @experimental
-   * @deprecated Use `ctx.registry.on('replace')` instead.
+   * @deprecated Use `ctx[Context.components].on('replace')` instead.
    * @dispatch emit
    * @hidden
    */
   'internal/replace'(fiber: Fiber): void
   /**
    * @experimental
-   * @deprecated Use `ctx.registry.on('status')` instead.
+   * @deprecated Use `ctx[Context.components].on('status')` instead.
    * @dispatch emit
    * @hidden
    */
   'internal/status'(fiber: Fiber, oldValue: FiberState): void
   /**
    * @experimental
-   * @deprecated Use `ctx.reflect.on('service')` instead.
+   * @deprecated Use `ctx[Context.services].on('service')` instead.
    * @dispatch emit
    * @hidden
    */
@@ -380,21 +380,21 @@ export interface Events {
   'internal/update'(this: Fiber, resolvedConfig: any, next: () => Awaitable<void>): Awaitable<void>
   /**
    * @experimental
-   * @deprecated Use `ctx.registry.on('config')` instead.
+   * @deprecated Use `ctx[Context.components].on('config')` instead.
    * @dispatch cascade
    * @hidden
    */
   'internal/config'(fiber: Fiber, next: () => any): any
   /**
    * @experimental
-   * @deprecated Use `ctx.reflect.on('get')` instead.
+   * @deprecated Use `ctx[Context.services].on('get')` instead.
    * @dispatch cascade
    * @hidden
    */
   'internal/get'(ctx: Context, name: string, error: Error, next: () => any): any
   /**
    * @experimental
-   * @deprecated Use `ctx.reflect.on('set')` instead.
+   * @deprecated Use `ctx[Context.services].on('set')` instead.
    * @dispatch cascade
    * @hidden
    */

@@ -22,7 +22,7 @@ export class TimerService extends Service {
   /** @hidden */
   constructor(ctx: Context) {
     super(ctx, 'std:timer')
-    ctx.reflect.mixin('std:timer', ['timeout', 'interval', 'throttle', 'debounce', 'setTimeout', 'setInterval'])
+    ctx[Context.services].mixin('std:timer', ['timeout', 'interval', 'throttle', 'debounce', 'setTimeout', 'setInterval'])
   }
 
   /**

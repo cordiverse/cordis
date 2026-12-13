@@ -168,7 +168,7 @@ declare module './context.ts' {
   }
 }
 
-export namespace RegistryService {
+export namespace ComponentRegistry {
   export interface Events {
     /**
      * A component fiber was registered in the registry, or removed with its `uid` cleared to `null` on disposal.
@@ -178,7 +178,7 @@ export namespace RegistryService {
      */
     fiber(fiber: Fiber): void
     /**
-     * A fiber was reassigned to a replacement component by `registry.replace()`,
+     * A fiber was reassigned to a replacement component by `components.replace()`,
      * after its dependencies are re-checked and before the fiber restarts.
      * Listeners must not change the fiber's state.
      * @experimental
@@ -203,17 +203,17 @@ export namespace RegistryService {
   }
 }
 
-export interface RegistryService extends Pick<EventEmitter<RegistryService.Events>, 'on'> {}
+export interface ComponentRegistry extends Pick<EventEmitter<ComponentRegistry.Events>, 'on'> {}
 
 /**
- * Component registry installed as `ctx.registry`, managing component runtimes and their fibers.
- * @instance registry
+ * Component registry installed as `ctx[Context.components]`, managing component runtimes and their fibers.
+ * @instance components
  */
-export class RegistryService {
+export class ComponentRegistry {
   private _counter = 0
   private _internal = new Map<Function, Component.Runtime>()
   private _aliases = new WeakMap<Function, Component>()
-  private _events: EventEmitter<RegistryService.Events>
+  private _events: EventEmitter<ComponentRegistry.Events>
 
   static {
     EventEmitter.mixin(this.prototype, '_events', ['on'])
@@ -226,7 +226,7 @@ export class RegistryService {
       noShadow: true,
     })
 
-    this._events = new EventEmitter(ctx, { label: 'ctx.registry' })
+    this._events = new EventEmitter(ctx, { label: 'ctx[Context.components]' })
     this.on('config', (fiber, next) => {
       return resolveConfig(fiber.runtime!, next())
     })
@@ -359,7 +359,7 @@ export class RegistryService {
   }
 
   /**
-   * @deprecated Use `registry.use()` instead.
+   * @deprecated Use `use()` instead.
    * @hidden
    */
   plugin<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): Fiber<Component.Instance<P>> {

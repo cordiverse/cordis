@@ -32,7 +32,7 @@ describe('Reflect', () => {
   it('service injection', async () => {
     const root = new Context()
     const logs = captureLogs(root)
-    root.reflect.mixin('foo', ['bar'])
+    root[Context.services].mixin('foo', ['bar'])
     root.provide('foo')
     root.set('foo', { bar: 1 })
 
@@ -111,7 +111,7 @@ describe('Reflect', () => {
     const component = { inject: ['foo'], apply }
     const fiber1 = root.use(component, { id: 1 })
     const fiber2 = root.use(component, { id: 2 })
-    root.registry.on('status', (fiber) => {
+    root[Context.components].on('status', (fiber) => {
       if (fiber === fiber1 && fiber.state === FiberState.LOADING) {
         fiber2.dispose()
       }

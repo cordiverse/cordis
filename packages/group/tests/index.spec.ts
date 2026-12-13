@@ -71,7 +71,7 @@ describe('Group', () => {
 
   describe('validation', () => {
     it('rejects an update with an invalid child and keeps the running children', async () => {
-      const fiber = hosted.registry.use(Group, [{ id: 'a', name: 'a', config: { v: 1 } }])
+      const fiber = hosted.use(Group, [{ id: 'a', name: 'a', config: { v: 1 } }])
       await tick()
       expect(applied('a')).toEqual([{ v: 1 }])
 
@@ -89,7 +89,7 @@ describe('Group', () => {
     })
 
     it('reports every occurrence of a duplicate id', async () => {
-      const fiber = hosted.registry.use(Group, [])
+      const fiber = hosted.use(Group, [])
       await fiber
       const error = await fiber.update([
         { id: 'a', name: 'a' },
@@ -109,7 +109,7 @@ describe('Group', () => {
     })
 
     it('runs when the group isolates std:fs', async () => {
-      hosted.registry.use(Spec, {
+      hosted.use(Spec, {
         id: 'g',
         name: 'group',
         isolate: { 'std:fs': true },
@@ -123,7 +123,7 @@ describe('Group', () => {
 
   describe('reconciliation', () => {
     it('adds, removes, updates and reorders only the corresponding children', async () => {
-      const fiber = hosted.registry.use(Group, [
+      const fiber = hosted.use(Group, [
         { id: 'a', name: 'a', config: { v: 1 } },
         { id: 'b', name: 'b', config: { v: 1 } },
       ])
@@ -157,7 +157,7 @@ describe('Group', () => {
     it('does not wait for the children to load', async () => {
       const release = Promise.withResolvers<void>()
       blocked.c = release.promise
-      const fiber = hosted.registry.use(Group, [{ id: 'c', name: 'c' }])
+      const fiber = hosted.use(Group, [{ id: 'c', name: 'c' }])
       await fiber
       await fiber.update([{ id: 'c', name: 'c' }, { id: 'b', name: 'b' }])
       // the update is fulfilled before the `update` event, so the group fiber is awaited
@@ -175,7 +175,7 @@ describe('Group', () => {
 
   describe('write-back', () => {
     it('notifies the host of self-updates and self-disposals, but not of top-down updates', async () => {
-      const fiber = hosted.registry.use(Group, [
+      const fiber = hosted.use(Group, [
         { id: 'a', name: 'a', config: { v: 1 } },
         { id: 'h', name: 'group', config: [{ id: 'c', name: 'c', config: { v: 1 } }] },
       ])
@@ -207,7 +207,7 @@ describe('Group', () => {
       root.isolate('foo', Symbol.for('cordis.isolate.foo@x')).provide('foo', { value: 2 })
       // `foo` evaluates to 2 in the child, and to 1 in the context of the group
       const b = { id: 'b', name: 'b', inject: ['foo'], isolate: { foo: 'x' }, config: { v: { __jsExpr: 'foo.value' } } }
-      hosted.registry.use(Spec, {
+      hosted.use(Spec, {
         id: 'g',
         name: 'group',
         config: { __rawValue: [{ id: 'a', name: 'a', config: { v: 1 } }, b] },
@@ -226,7 +226,7 @@ describe('Group', () => {
     })
 
     it('restarts a group whose raw config is an array with the written-back children', async () => {
-      const fiber = hosted.registry.use(Group, [{ id: 'a', name: 'a', config: { v: 1 } }])
+      const fiber = hosted.use(Group, [{ id: 'a', name: 'a', config: { v: 1 } }])
       await tick()
       await inner.get('a')!.update({ v: 2 })
       await tick()
@@ -247,7 +247,7 @@ describe('Group', () => {
           { id: 'h', name: 'group', config: [{ id: 'c', name: 'c' }] },
         ],
       }
-      const fiber = hosted.registry.use(Spec, decl)
+      const fiber = hosted.use(Spec, decl)
       await tick()
       const spec = fiber.ctx[Spec.key]!
 
@@ -274,7 +274,7 @@ describe('Group', () => {
       modules.a = probe('a')
       modules.c = probe('c')
       modules.b = probe('b')
-      hosted.registry.use(Spec, {
+      hosted.use(Spec, {
         id: 'g',
         name: 'group',
         isolate: { foo: true },
@@ -284,7 +284,7 @@ describe('Group', () => {
           { id: 'h', name: 'group', intercept: { y: 2 }, config: [{ id: 'c', name: 'c' }] },
         ],
       })
-      hosted.registry.use(Spec, { id: 'b', name: 'b' })
+      hosted.use(Spec, { id: 'b', name: 'b' })
       await tick()
       expect(seen.a).toEqual([undefined, { x: 1, y: undefined }])
       expect(seen.c).toEqual([undefined, { x: 1, y: 2 }])
@@ -294,7 +294,7 @@ describe('Group', () => {
 
   describe('moving', () => {
     it('releases and recreates a child moved to another group', async () => {
-      const fiber = hosted.registry.use(Group, [
+      const fiber = hosted.use(Group, [
         { id: 'g1', name: 'group', config: [{ id: 'a', name: 'a' }] },
         { id: 'g2', name: 'group', config: [] },
       ])
@@ -328,7 +328,7 @@ describe('Group', () => {
       const releaseC = Promise.withResolvers<void>()
       blocked.a = releaseA.promise
       blocked.c = releaseC.promise
-      const fiber = hosted.registry.use(Group, [{ id: 'a', name: 'a' }])
+      const fiber = hosted.use(Group, [{ id: 'a', name: 'a' }])
       const group = (await fiber)!
       const settled = track(group.settle())
 
@@ -346,7 +346,7 @@ describe('Group', () => {
     it('waits for the removed children to unload', async () => {
       const { unload, component } = holding()
       modules.a = component
-      const fiber = hosted.registry.use(Group, [{ id: 'a', name: 'a' }])
+      const fiber = hosted.use(Group, [{ id: 'a', name: 'a' }])
       const group = (await fiber)!
       await tick()
 
@@ -364,7 +364,7 @@ describe('Group', () => {
       modules.y = () => { throw new Error('y') }
       const release = Promise.withResolvers<void>()
       blocked.c = release.promise
-      const fiber = hosted.registry.use(Group, [
+      const fiber = hosted.use(Group, [
         { id: 'a', name: 'a' },
         { id: 'x', name: 'x' },
         { id: 'y', name: 'y' },
@@ -391,7 +391,7 @@ describe('Group', () => {
       modules.bad = () => { throw new Error('bad') }
       const release = Promise.withResolvers<void>()
       blocked.c = release.promise
-      const fiber = hosted.registry.use(Group, [{ id: 'a', name: 'bad' }, { id: 'c', name: 'c' }])
+      const fiber = hosted.use(Group, [{ id: 'a', name: 'bad' }, { id: 'c', name: 'c' }])
       const group = (await fiber)!
       const settled = group.settle()
       await tick()
@@ -409,7 +409,7 @@ describe('Group', () => {
       }
       const release = Promise.withResolvers<void>()
       blocked.c = release.promise
-      const fiber = hosted.registry.use(Group, [{ id: 'a', name: 'a' }, { id: 'c', name: 'c' }])
+      const fiber = hosted.use(Group, [{ id: 'a', name: 'a' }, { id: 'c', name: 'c' }])
       const group = (await fiber)!
       await tick()
       const settled = group.settle().catch(error => error)
@@ -431,7 +431,7 @@ describe('Group', () => {
       const release = Promise.withResolvers<void>()
       blocked.c = release.promise
       const first = [{ id: 'a', name: 'a' }, { id: 'c', name: 'c' }]
-      const fiber = hosted.registry.use(Group, first)
+      const fiber = hosted.use(Group, first)
       const group = (await fiber)!
       await tick()
       const settled = track(group.settle())
@@ -452,7 +452,7 @@ describe('Group', () => {
     it('waits for the removed children when the group is disposed', async () => {
       const { unload, component } = holding()
       modules.a = component
-      const fiber = hosted.registry.use(Group, [{ id: 'a', name: 'a' }])
+      const fiber = hosted.use(Group, [{ id: 'a', name: 'a' }])
       await fiber
       await tick()
 

@@ -108,7 +108,7 @@ export class Group {
   private _create(decl: SpecConfig) {
     const group = this
     const id = decl.id!
-    return this.ctx.registry.use(Spec, decl, {
+    return this.ctx[Context.components].use(Spec, decl, {
       getStack: this.ctx.fiber.options.getStack,
       commit(next: SpecConfig) {
         // a child that has been removed or replaced is not written back

@@ -40,7 +40,7 @@ describe('Component', () => {
 
     expect(callback.mock.calls).to.have.length(1)
     expect(callback.mock.calls[0].arguments[1]).to.deep.equal(options)
-    expect(fiber.runtime).to.equal(root.registry.get(callback))
+    expect(fiber.runtime).to.equal(root[Context.components].get(callback))
   })
 
   it('apply invalid component', async () => {
@@ -91,13 +91,13 @@ describe('Component', () => {
     })
   })
 
-  it('ctx.registry', () => {
+  it('ctx[Context.components]', () => {
     // make coverage happy
     const root = new Context()
-    root.registry.keys()
-    root.registry.values()
-    root.registry.entries()
-    root.registry.forEach(() => {})
+    root[Context.components].keys()
+    root[Context.components].values()
+    root[Context.components].entries()
+    root[Context.components].forEach(() => {})
   })
 
   it('nested components', async () => {
@@ -119,21 +119,21 @@ describe('Component', () => {
 
     // 4 handlers by now
     expect(callback.mock.calls).to.have.length(0)
-    expect([...root.registry.keys()]).to.have.length(3)
+    expect([...root[Context.components].keys()]).to.have.length(3)
     root.emit(event)
     expect(callback.mock.calls).to.have.length(4)
 
     // only 1 handler left
     callback.mock.resetCalls()
     await fiber.dispose()
-    expect([...root.registry.keys()]).to.have.length(0)
+    expect([...root[Context.components].keys()]).to.have.length(0)
     root.emit(event)
     expect(callback.mock.calls).to.have.length(1)
 
     // subsequent calls should be noop
     callback.mock.resetCalls()
     await fiber.dispose()
-    expect([...root.registry.keys()]).to.have.length(0)
+    expect([...root[Context.components].keys()]).to.have.length(0)
     root.emit(event)
     expect(callback.mock.calls).to.have.length(1)
   })

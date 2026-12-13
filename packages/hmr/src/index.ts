@@ -417,7 +417,7 @@ class Hmr extends Service {
         } catch {
           continue
         }
-        if (!component || !this.ctx.registry.has(component)) continue
+        if (!component || !this.ctx[Context.components].has(component)) continue
         candidates.set(url, component)
         break
       }
@@ -564,7 +564,7 @@ class Hmr extends Service {
     // re-exports its implementation. All of them are imported again together.
     const exporters = new Map<Component.Runtime, Map<string, Component>>()
     for (const [url, component] of this._discover(declined)) {
-      const runtime = this.ctx.registry.get(component)!
+      const runtime = this.ctx[Context.components].get(component)!
       let exported = exporters.get(runtime)
       if (!exported) exporters.set(runtime, exported = new Map())
       exported.set(url, component)
@@ -641,7 +641,7 @@ class Hmr extends Service {
           if (url !== stale.url) others.push(await load(url))
         }
         const exports = await load(stale.url)
-        if (!this.ctx.registry.resolve(exports)) {
+        if (!this.ctx[Context.components].resolve(exports)) {
           throw new Error(`invalid component at ${this._relative(stale.url)}, `
             + `expect function or object with an "apply" method, received ${typeof exports}`)
         }
@@ -735,7 +735,7 @@ class Hmr extends Service {
       const { url, component } = attempt.stale
       const path = this._relative(url)
       try {
-        const replaced = this.ctx.registry.replace(component, attempt.replacement!)
+        const replaced = this.ctx[Context.components].replace(component, attempt.replacement!)
         if (!replaced.length) continue
         this.ctx.logger.info('reload component at %C', path)
         fibers.push(...replaced)

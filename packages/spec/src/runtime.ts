@@ -221,7 +221,7 @@ export class SpecRuntime {
     const spec = this.spec
     const evalCtx = this.ctx
     const innerCtx = evalCtx.extend({ [Context.intercept]: this._intercept })
-    const fiber = spec['_innerFiber'] = innerCtx.registry.use(component, this.config.config, {
+    const fiber = spec['_innerFiber'] = innerCtx[Context.components].use(component, this.config.config, {
       getStack: spec['_getStack'],
       config(config, resolve) {
         const isDeclared = Object.is(config, self.config.config)

@@ -282,7 +282,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     const getStack = options.getStack ?? (() => [])
 
     if (runtime) {
-      this.uid = parent.registry['counter']
+      this.uid = parent[symbols.components]['counter']
       this.ctx = parent.extend({ fiber: this })
       this._events = new EventEmitter(this.ctx, { label: 'ctx.fiber' })
 
@@ -313,7 +313,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
 
       this.dispose = parent.fiber.effect(() => {
         this._remove = runtime.fibers.push(this)
-        this._callback(() => this.ctx.registry['_events'].emit('fiber', this))
+        this._callback(() => this.ctx[symbols.components]['_events'].emit('fiber', this))
         this._refresh()
         return async () => {
           this.uid = null
@@ -324,9 +324,9 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
           const runtime = this.runtime!
           this._remove!()
           if (!runtime.fibers.length) {
-            this.ctx.registry['_unregister'](runtime)
+            this.ctx[symbols.components]['_unregister'](runtime)
           }
-          this._callback(() => this.ctx.registry['_events'].emit('fiber', this))
+          this._callback(() => this.ctx[symbols.components]['_events'].emit('fiber', this))
           this._setEpoch(INACTIVE)
           this._callback(this.options.dispose)
           // `_reload`, `_updateActive` and `_unload` log their own work errors
@@ -478,7 +478,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   private _resolve(config: any) {
-    const resolve = (config: any) => this.ctx.registry['_events'].cascade('config', this, () => config)
+    const resolve = (config: any) => this.ctx[symbols.components]['_events'].cascade('config', this, () => config)
     return this.options.config ? this.options.config.call(this, config, resolve) : resolve(config)
   }
 
@@ -727,17 +727,17 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     this._state = callback() ?? this._getState()
     if (oldState === this._state) return
     // a listener cannot interrupt the transition that published the state
-    this._callback(() => this.ctx.registry['_events'].emit('status', this, oldState))
+    this._callback(() => this.ctx[symbols.components]['_events'].emit('status', this, oldState))
 
     if (wasReady === this.isReady) return
     for (const impl of this.provisions) {
-      if (this.ctx.reflect.store[impl.isolate] !== impl) continue
-      this.ctx.isolate(impl.name, impl.isolate).reflect.notify([impl.name])
+      if (this.ctx[symbols.services].store[impl.isolate] !== impl) continue
+      this.ctx.isolate(impl.name, impl.isolate)[symbols.services].notify([impl.name])
     }
   }
 
   private _checkImpl(name: string) {
-    const impl = this.ctx.reflect['_getImpl'](name, true)
+    const impl = this.ctx[symbols.services]['_getImpl'](name, true)
     if (!impl) return delete this._store[name]
     try {
       if (impl.check && !impl.check.call(getTraceable(this.ctx, impl.value))) {
@@ -761,7 +761,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     for (const name of Object.keys(this.inject)) {
       this._checkImpl(name)
     }
-    this._callback(() => this.ctx.registry['_events'].emit('replace', this))
+    this._callback(() => this.ctx[symbols.components]['_events'].emit('replace', this))
     this._failure = undefined
     this._revision++
     this._refresh()

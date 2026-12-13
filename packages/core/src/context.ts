@@ -1,8 +1,8 @@
 import { Dict } from 'cosmokit'
 import { EventEmitter, Events, forwardInternal } from './events.ts'
 import { LoggerService } from './logger.ts'
-import { ReflectService } from './reflect.ts'
-import { InjectKey, RegistryService } from './registry.ts'
+import { ServiceRegistry } from './reflect.ts'
+import { ComponentRegistry, InjectKey } from './registry.ts'
 import { getTraceable, symbols } from './utils.ts'
 import { Fiber } from './fiber.ts'
 
@@ -21,14 +21,24 @@ export interface Context {
   [symbols.isolate]: Dict<symbol>
   /** Interception map from service name to interception metadata. */
   [symbols.intercept]: Dict
-  /** Event bus. */
-  events: EventEmitter<Events>
+  /**
+   * Event bus, whose dispatch and subscription methods are mixed onto the context.
+   * @experimental
+   * @hidden
+   */
+  [symbols.events]: EventEmitter<Events>
+  /**
+   * Service registry backing the context proxy.
+   * @experimental
+   */
+  [symbols.services]: ServiceRegistry
+  /**
+   * Component registry.
+   * @experimental
+   */
+  [symbols.components]: ComponentRegistry
   /** Logging service. */
   logger: LoggerService
-  /** Reflection service backing the context proxy. */
-  reflect: ReflectService
-  /** Component registry service. */
-  registry: RegistryService
   /** Namespace proxy exposing `std:*` services. */
   std: Namespace<this, 'std'>
 }
@@ -50,6 +60,22 @@ export class Context {
   static readonly isolate: unique symbol = symbols.isolate
   /** Symbol key for the service interception map (`ctx[Context.intercept]`). */
   static readonly intercept: unique symbol = symbols.intercept
+  /**
+   * Symbol key for the event bus (`ctx[Context.events]`).
+   * @experimental
+   * @hidden
+   */
+  static readonly events: unique symbol = symbols.events
+  /**
+   * Symbol key for the service registry (`ctx[Context.services]`).
+   * @experimental
+   */
+  static readonly services: unique symbol = symbols.services
+  /**
+   * Symbol key for the component registry (`ctx[Context.components]`).
+   * @experimental
+   */
+  static readonly components: unique symbol = symbols.components
 
   /** Test whether `value` is a Cordis context, including across realms and separate copies of `cordis`. */
   static is(value: any): value is Context {
@@ -65,14 +91,14 @@ export class Context {
   constructor() {
     this[symbols.isolate] = Object.create(null)
     this[symbols.intercept] = Object.create(null)
-    const self = new Proxy<this>(this, ReflectService['handler'])
+    const self = new Proxy<this>(this, ServiceRegistry['handler'])
     this[symbols.root] = self
     this.fiber = new Fiber(self, {}, Object.create(null), null)
-    this.reflect = new ReflectService(self)
-    this.registry = new RegistryService(self)
-    this.events = new EventEmitter(self, { register: forwardInternal })
+    this[symbols.services] = new ServiceRegistry(self)
+    this[symbols.components] = new ComponentRegistry(self)
+    this[symbols.events] = new EventEmitter(self, { register: forwardInternal })
     this.logger = new LoggerService(self)
-    this.reflect.namespace('std')
+    this[symbols.services].namespace('std')
     this.fiber['_disposables'].drain()
     return self
   }

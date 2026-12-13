@@ -501,7 +501,7 @@ export function apply(ctx, config) {
     // the entry module is refreshed as well
     const refreshed = await importModule(entryUrl, import.meta.url)
     expect(refreshed.apply).to.not.equal(original.apply)
-    expect(ctx.registry.get(refreshed)).to.equal(result.settled[0].runtime)
+    expect(ctx[Context.components].get(refreshed)).to.equal(result.settled[0].runtime)
   })
 
   it('refreshes a module that no component depends on for its next import', async () => {

@@ -61,8 +61,8 @@ describe('Standard namespace', () => {
   it('exposes services and mixins in a plugin namespace', async () => {
     const root = new Context()
     const plugin = root.use(ctx => {
-      ctx.reflect.namespace('tools')
-      ctx.reflect.mixin('tools:counter', { read: 'tools:read' })
+      ctx[Context.services].namespace('tools')
+      ctx[Context.services].mixin('tools:counter', { read: 'tools:read' })
     })
     await plugin
     const counter = { value: 42, read() { return this.value } }

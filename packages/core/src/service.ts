@@ -66,7 +66,7 @@ export abstract class Service<out T = never> {
     self.name = name
     defineProperty(self, symbols.tracker, tracker)
 
-    self.ctx.reflect.provide(name, self, this[symbols.check])
+    self.ctx[symbols.services].provide(name, self, this[symbols.check])
     return self
   }
 
