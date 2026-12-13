@@ -4,6 +4,7 @@ import http from 'node:http'
 import { json } from 'node:stream/consumers'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import HTTP from '@cordisjs/http'
+import Logger from '@cordisjs/logger'
 import LoggerConsole from '@cordisjs/logger-console'
 import Server from '@cordisjs/server'
 import Proxy from '../src/index.ts'
@@ -29,7 +30,8 @@ describe('@cordisjs/server-proxy', () => {
     upstreamUrl = upstream.std.server.publicUrl
 
     // proxy server
-    proxy = new Context().intercept('logger', { level: 3 })
+    proxy = new Context().intercept('std:logger', { level: 3 })
+    await proxy.use(Logger)
     await proxy.use(LoggerConsole)
     await proxy.use(Server, {
       host: '127.0.0.1',
@@ -244,7 +246,8 @@ describe('@cordisjs/server-proxy', () => {
   describe('target', () => {
     // a proxy of its own, forwarding to `target`
     async function createProxy(target: string, options: Omit<Proxy.Config, 'target'> = {}) {
-      const scoped = new Context().intercept('logger', { level: 3 })
+      const scoped = new Context().intercept('std:logger', { level: 3 })
+      await scoped.use(Logger)
       await scoped.use(LoggerConsole)
       await scoped.use(Server, { host: '127.0.0.1', port: 0 })
       await scoped.use(HTTP)
@@ -341,7 +344,7 @@ describe('@cordisjs/server-proxy', () => {
       })
       await sleep()
 
-      scoped = new Context().intercept('logger', { level: 3 })
+      scoped = new Context().intercept('std:logger', { level: 3 })
       await scoped.use(Server, { host: '127.0.0.1', port: 0 })
       await scoped.use(HTTP)
       const mounted = scoped.intercept('std:server', { path: '/proxy' })

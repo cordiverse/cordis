@@ -1,4 +1,5 @@
 import { Component, Context, Fiber, Service } from 'cordis'
+import type {} from '@cordisjs/logger'
 import type {} from '@cordisjs/fs'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { realpathSync } from 'node:fs'
@@ -199,7 +200,7 @@ class Hmr extends Service {
   private _watch(ctx: Context) {
     const { enabled, files, debounce } = this.config.watch
     if (!enabled || !files.length) return
-    this.ctx.logger.info('watching %o in %s', files, this.baseDir)
+    this.ctx.get('std:logger')?.info('watching %o in %s', files, this.baseDir)
 
     const stashed = new Set<string>()
     const retained = new Set<string>()
@@ -218,7 +219,7 @@ class Hmr extends Service {
       try {
         const result = await this.reconcile(() => files)
         if (result.skipped.length) {
-          this.ctx.logger.warn([
+          this.ctx.get('std:logger')?.warn([
             'skipped changes, which apply after a restart:',
             ...result.skipped.flatMap(({ urls, reason }) => urls.map(url => `- ${this._relative(url)} (${reason})`)),
           ].join('\n'))
@@ -231,14 +232,14 @@ class Hmr extends Service {
           if (paths.some(path => covers(file, path))) retained.add(file)
         }
       } catch (error) {
-        this.ctx.logger.warn(error)
+        this.ctx.get('std:logger')?.warn(error)
         for (const path of files) retained.add(path)
       }
     }
 
     ctx.std.fs.watch(pathToFileURL(this.baseDir), { filter: files }).on('change', (url) => {
       const filename = fileURLToPath(url)
-      this.ctx.logger.debug('change detected at %C', relative(this.baseDir, filename))
+      this.ctx.get('std:logger')?.debug('change detected at %C', relative(this.baseDir, filename))
       // module URLs are real paths, while the watcher reports the spelling it was given
       stashed.add(canonical(filename))
       clearTimeout(timer)
@@ -521,7 +522,7 @@ class Hmr extends Service {
       }
     }
     for (const root of roots) {
-      if (!used.has(root)) this.ctx.logger.debug('skip %C (no loaded module)', relative(this.baseDir, root))
+      if (!used.has(root)) this.ctx.get('std:logger')?.debug('skip %C (no loaded module)', relative(this.baseDir, root))
     }
     return matched
   }
@@ -606,7 +607,7 @@ class Hmr extends Service {
     }
 
     for (const url of changed) {
-      if (!owned.has(url)) this.ctx.logger.debug('evict %C (no dependent component)', this._relative(url))
+      if (!owned.has(url)) this.ctx.get('std:logger')?.debug('evict %C (no dependent component)', this._relative(url))
     }
 
     const backup = caches.evict(evicted)
@@ -737,11 +738,11 @@ class Hmr extends Service {
       try {
         const replaced = this.ctx[Context.components].replace(component, attempt.replacement!)
         if (!replaced.length) continue
-        this.ctx.logger.info('reload component at %C', path)
+        this.ctx.get('std:logger')?.info('reload component at %C', path)
         fibers.push(...replaced)
       } catch (error) {
-        this.ctx.logger.warn('failed to reload component at %C', path)
-        this.ctx.logger.warn(error)
+        this.ctx.get('std:logger')?.warn('failed to reload component at %C', path)
+        this.ctx.get('std:logger')?.warn(error)
       }
     }
 

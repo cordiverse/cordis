@@ -2,7 +2,7 @@ import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { types } from 'node:util'
 import { Context, FiberState } from '../src/index.ts'
-import { captureLogs } from './utils.ts'
+import { captureErrors } from './utils.ts'
 
 describe('Reflect', () => {
   it('Context.is()', () => {
@@ -31,7 +31,6 @@ describe('Reflect', () => {
 
   it('service injection', async () => {
     const root = new Context()
-    const logs = captureLogs(root)
     root[Context.services].mixin('foo', ['bar'])
     root.provide('foo')
     root.set('foo', { bar: 1 })
@@ -45,9 +44,7 @@ describe('Reflect', () => {
 
     root.inject(['foo'], (ctx) => {
       ctx.extend({ baz: 2 }).use((ctx) => {
-        logs.warn.length = 0
         expect(ctx.baz).to.equal(2)
-        expect(logs.warn).to.have.length(0)
       })
     })
   })

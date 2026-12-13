@@ -1,5 +1,5 @@
 import { vi } from 'vitest'
-import { Context, LoggerLevel, LoggerType, Message, Service } from '../src/index.ts'
+import { Context, Fiber, Service } from '../src/index.ts'
 import { Awaitable, Dict } from 'cosmokit'
 
 export function withTimers(fn: (ctx: Context) => Awaitable<void>, config?: { now?: number | Date }) {
@@ -14,14 +14,13 @@ export function withTimers(fn: (ctx: Context) => Awaitable<void>, config?: { now
   }
 }
 
-/** Collect the messages that `ctx` logs, grouped by their type. */
-export function captureLogs(ctx: Context) {
-  const logs: Record<LoggerType, Message[]> = { error: [], warn: [], info: [], debug: [] }
-  ctx.logger.exporter({
-    levels: { default: LoggerLevel.DEBUG },
-    export: message => logs[message.type].push(message),
+/** Collect the errors that the component registry of `ctx` reports. */
+export function captureErrors(ctx: Context) {
+  const errors: { fiber: Fiber; error: any }[] = []
+  ctx[Context.components].on('error', (fiber, error) => {
+    errors.push({ fiber, error })
   })
-  return logs
+  return errors
 }
 
 export function sleep(ms = 0) {

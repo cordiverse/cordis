@@ -1,4 +1,5 @@
-import { Context, Fiber, Message } from 'cordis'
+import { Context, Fiber } from 'cordis'
+import Logger, { Message } from '@cordisjs/logger'
 import Fs from '@cordisjs/fs'
 import MemoryFs from '@cordisjs/fs-memory'
 import { afterEach } from 'vitest'
@@ -120,7 +121,8 @@ export function harness(defaults: Options = {}) {
     })
     const ctx = new Context()
     const messages: Message[] = []
-    ctx.logger.exporter({ export: message => messages.push(message) })
+    await ctx.use(Logger)
+    ctx.get('std:logger')!.exporter({ export: message => messages.push(message) })
     await ctx.use(Fs, { baseUrl: new URL('.', import.meta.url).href })
     await ctx.use(Provider, {
       mount: fixtures.href,

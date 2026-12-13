@@ -1,4 +1,5 @@
 import { defineComponent } from 'cordis'
+import type {} from '@cordisjs/logger'
 import type {} from '@cordisjs/server'
 import z from 'schemastery'
 
@@ -63,7 +64,7 @@ const Acl = defineComponent({
       const allowed = route.options.allowedHosts ?? config.allowedHosts
       const host = req.headers.get('host')
       if (!isAllowed(allowed, host)) {
-        ctx.logger?.debug('skip %s (host=%s)', req.url, host)
+        ctx.get('std:logger')?.debug('skip %s (host=%s)', req.url, host)
         return true
       }
     })

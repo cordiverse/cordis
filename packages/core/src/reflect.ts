@@ -393,7 +393,7 @@ export class ServiceRegistry {
       try {
         this._events.emit(self, 'service', name, this._getImpl(name, false)?.value)
       } catch (error) {
-        this.ctx.logger.error(error)
+        this.ctx[symbols.components]['_reportError'](this.ctx.fiber, error)
       }
     }
   }

@@ -1,4 +1,5 @@
 import { composeError, Context, Fiber, FiberError, FiberState, Inject } from 'cordis'
+import type {} from '@cordisjs/logger'
 import type {} from '@cordisjs/fs'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
@@ -45,7 +46,7 @@ export interface SpecConfig {
  * @experimental
  */
 export interface SpecHost {
-  /** Host context whose `std:fs` resolves relative `name` values and whose `logger` reports errors. */
+  /** Host context whose `std:fs` resolves relative `name` values and whose `std:logger` reports errors. */
   ctx: Context
   /** Locate a value (or an offset inside a JS expression) of the declaration of `spec` in its source. */
   locate?(spec: Spec, path: readonly PropertyKey[], offset?: number): SourceLocation | undefined
@@ -349,7 +350,7 @@ export class Spec {
       }
       this._inject = Inject.resolve(value)
     } catch (error) {
-      this.host.ctx.logger.error(error)
+      this.host.ctx.get('std:logger')?.error(error)
       this._failure = { error }
       this._inject = undefined
     }
@@ -413,7 +414,7 @@ export class Spec {
         const impl = symbol && ctx[Context.services].store[symbol]
         if (!impl) continue
         if (!impl.ctx.fiber) {
-          this.host.ctx.logger.warn(new Error(`expected service ${name} to be implemented`))
+          this.host.ctx.get('std:logger')?.warn(new Error(`expected service ${name} to be implemented`))
           continue
         }
         // the provision context, which may isolate the name apart from its fiber

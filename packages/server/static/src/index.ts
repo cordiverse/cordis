@@ -1,4 +1,5 @@
 import { defineComponent } from 'cordis'
+import type {} from '@cordisjs/logger'
 import { FsError } from '@cordisjs/fs'
 import type {} from '@cordisjs/server'
 import { Dict } from 'cosmokit'
@@ -117,7 +118,7 @@ const Static = defineComponent({
         first = await reader.read()
       } catch (error) {
         if (!(error instanceof FsError)) throw error
-        if (getStatus(error)[0] === 500) ctx.logger?.warn(error)
+        if (getStatus(error)[0] === 500) ctx.get('std:logger')?.warn(error)
         return error
       }
       const body = new ReadableStream<Uint8Array>({

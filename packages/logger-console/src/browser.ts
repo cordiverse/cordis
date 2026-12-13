@@ -1,4 +1,4 @@
-import { Message } from 'cordis'
+import { Message } from '@cordisjs/logger'
 import { ConsoleExporter as Base } from './shared.js'
 
 export * from './shared.js'

@@ -1,4 +1,5 @@
 import { Context, Fiber } from 'cordis'
+import Logger from '@cordisjs/logger'
 import Fs, { WatchOptions } from '@cordisjs/fs'
 import NodeFs from '@cordisjs/fs-node'
 import { Spec } from '@cordisjs/spec'
@@ -86,6 +87,7 @@ describe('Hmr with fs', () => {
 
   async function setup(config: Partial<Hmr.WatchConfig> = {}, baseUrl = new URL('.', import.meta.url).href) {
     ctx = new Context()
+    await ctx.use(Logger)
     await ctx.use(FakeFs, { baseUrl })
     hmr = ctx.use(Hmr, { watch: { enabled: true, debounce: 50, ...config } } as Hmr.Config)
     await hmr
@@ -328,7 +330,7 @@ export const apply = ctx => ctx.on('hmr-watch/shadow', () => value)
     const path = await load('host.ts', component('host', 'v1'))
     ctx.std.hmr['hostModules'].add(pathToFileURL(path).href)
     const warnings: string[] = []
-    ctx.logger.exporter({
+    ctx.get('std:logger')!.exporter({
       export(message) {
         if (message.type === 'warn') warnings.push(format(...message.args))
       },

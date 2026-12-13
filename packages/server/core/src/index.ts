@@ -1,4 +1,5 @@
 import { Context, DisposableList, Fiber, Service, ValidationError } from 'cordis'
+import type {} from '@cordisjs/logger'
 import { Awaitable, defineProperty, Dict, trimSlash } from 'cosmokit'
 import * as http from 'node:http'
 import { ExtractParams, Keys, pathToRegexp } from 'path-to-regexp-typed'
@@ -92,7 +93,7 @@ export abstract class Route {
     this.fiber = server['ctx'].fiber
     const paths = [path]
     if (this.config.path) paths.unshift(this.config.path)
-    server['ctx'].logger?.('server:route').debug('register', label, ...paths)
+    server['ctx'].get('std:logger')?.('server:route').debug('register', label, ...paths)
     if (typeof path === 'string') {
       const { regexp, keys } = pathToRegexp(path)
       this.regexp = regexp
@@ -131,7 +132,7 @@ export abstract class Route {
     } else {
       params = capture
     }
-    this.server['ctx'].logger?.('server:route').debug('match %s with params', this.path, params)
+    this.server['ctx'].get('std:logger')?.('server:route').debug('match %s with params', this.path, params)
     const matched = Object.assign(Object.create(req), { params })
     if (this.server['ctx'].bail(this.server, 'server/route-check', matched, this)) return
     return params
@@ -249,9 +250,9 @@ class Server extends Service<Server.Intercept> {
     this._http.on('request', async (_req, _res) => {
       const req = new Request(_req)
       const res = new Response(_res)
-      this.ctx.logger?.('server:request').debug('%C %s', req.method, req.url)
+      this.ctx.get('std:logger')?.('server:request').debug('%C %s', req.method, req.url)
       _res.on('finish', () => {
-        this.ctx.logger?.('server:response').debug('%C %s %s %s', req.method, req.url, res.status, res.statusText)
+        this.ctx.get('std:logger')?.('server:response').debug('%C %s %s %s', req.method, req.url, res.status, res.statusText)
       })
       try {
         if (isEncoded(req.path)) {
@@ -266,7 +267,7 @@ class Server extends Service<Server.Intercept> {
             res.json({ issues: error.issues })
           }
         } else {
-          this.ctx.logger?.error(error)
+          this.ctx.get('std:logger')?.error(error)
           if (!res.claimed) {
             res.status = 500
           }
@@ -332,7 +333,7 @@ class Server extends Service<Server.Intercept> {
         socket.destroy()
         return
       }
-      this.ctx.logger?.('server:ws').debug('upgrade %s', req.path)
+      this.ctx.get('std:logger')?.('server:ws').debug('upgrade %s', req.path)
       await this.ctx.cascade(this, 'server/upgrade', req, async () => {
         for (const route of this.wsRoutes) {
           const params = route.check(req)
@@ -347,9 +348,9 @@ class Server extends Service<Server.Intercept> {
               route.clients.add(ws)
               ws.on('close', () => {
                 route.clients.delete(ws)
-                this.ctx.logger?.('server:ws').debug('close %s', req.path)
+                this.ctx.get('std:logger')?.('server:ws').debug('close %s', req.path)
               })
-              this.ctx.logger?.('server:ws').debug('accept %s', req.path)
+              this.ctx.get('std:logger')?.('server:ws').debug('accept %s', req.path)
               resolve(ws)
             })
           })
@@ -360,7 +361,7 @@ class Server extends Service<Server.Intercept> {
           try {
             await route['handle'](matched, accept)
           } catch (error) {
-            this.ctx.logger?.error(error)
+            this.ctx.get('std:logger')?.error(error)
             if (connection) {
               connection.close()
             } else if (!socket.destroyed) {
@@ -369,12 +370,12 @@ class Server extends Service<Server.Intercept> {
             }
           }
           if (!connection && !socket.destroyed) {
-            this.ctx.logger?.('server:ws').warn('ws handler for %s did not call accept()', req.path)
+            this.ctx.get('std:logger')?.('server:ws').warn('ws handler for %s did not call accept()', req.path)
             socket.destroy()
           }
           return
         }
-        this.ctx.logger?.('server:ws').debug('refuse %s', req.path)
+        this.ctx.get('std:logger')?.('server:ws').debug('refuse %s', req.path)
         socket.write('HTTP/1.1 404 Not Found\r\n\r\n')
         socket.destroy()
       })
@@ -392,8 +393,8 @@ class Server extends Service<Server.Intercept> {
       this._http.close((err) => err ? reject(err) : resolve())
     })
     const address = `http://${formatHost(this.host)}:${this.port}`
-    this.ctx.logger?.info('server listening at %C', address)
-    yield () => this.ctx.logger?.info(`server closing at %C`, address)
+    this.ctx.get('std:logger')?.info('server listening at %C', address)
+    yield () => this.ctx.get('std:logger')?.info(`server closing at %C`, address)
   }
 
   /** The public URL of the routes in this context, with the path prefix of its intercepts. */

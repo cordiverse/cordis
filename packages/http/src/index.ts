@@ -1,4 +1,5 @@
 import { Context, Service } from 'cordis'
+import type {} from '@cordisjs/logger'
 import { Awaitable, Binary, defineProperty, Dict, isNullable } from 'cosmokit'
 import { createRequire } from 'node:module'
 import fetchFile from '@cordisjs/fetch-file'
@@ -352,7 +353,7 @@ export class Http extends Service<Http.Intercept> {
       }
       return fetchFile(url, init as globalThis.RequestInit, {
         download: true,
-        onError: ctx.logger.error,
+        onError: (error) => ctx.get('std:logger')?.error(error),
       })
     }, { prepend: true })
 
@@ -507,17 +508,17 @@ export class Http extends Service<Http.Intercept> {
       init.dispatcher = this._resolveDispatcher(url, config)
 
       const response = await this.ctx.cascade(this, 'http/fetch', url, init, config, () => {
-        this.ctx.logger('http:request').debug('%C %s', method, url.href)
+        this.ctx.get('std:logger')?.('http:request').debug('%C %s', method, url.href)
         return this.undici.fetch(url, init) as any
       }).catch((cause) => {
-        this.ctx.logger('http:request').debug('%C %s failed: %o', method, url.href, cause)
+        this.ctx.get('std:logger')?.('http:request').debug('%C %s failed: %o', method, url.href, cause)
         if (HttpError.is(cause)) throw cause
         const error = new HttpError(`fetch ${url} failed`)
         error.cause = cause
         throw error
       })
 
-      this.ctx.logger('http:response').debug('%C %s %s %s', method, url.href, response.status, response.statusText)
+      this.ctx.get('std:logger')?.('http:response').debug('%C %s %s %s', method, url.href, response.status, response.statusText)
       response[kHttpConfig] = config
       return response
     } finally {
@@ -576,7 +577,7 @@ export class Http extends Service<Http.Intercept> {
     let socket!: WebSocket
     const dispose = this.ctx.effect(() => {
       socket = this.ctx.cascade(this, 'http/websocket', url, init, config, () => {
-        this.ctx.logger('http:ws').debug('connect %s', url.href)
+        this.ctx.get('std:logger')?.('http:ws').debug('connect %s', url.href)
         return new this.undici.WebSocket(url, init) as any
       })
       return () => socket.close(1000, 'context disposed')

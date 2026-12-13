@@ -1,8 +1,19 @@
-import { defineProperty, hyphenate } from 'cosmokit'
-import { Context } from './context.ts'
-import { Fiber } from './fiber.ts'
-import { Service } from './service.ts'
-import { createCallable, isObject, joinPrototype, symbols, Tracker } from './utils.ts'
+import { Context, Fiber, Service, symbols } from 'cordis'
+import { hyphenate } from 'cosmokit'
+
+declare module 'cordis' {
+  interface Context {
+    /**
+     * Logging service, callable to create a named `Logger`.
+     * @rename std.logger
+     */
+    'std:logger': LoggerService
+  }
+}
+
+function isObject(value: any): value is {} {
+  return value && (typeof value === 'object' || typeof value === 'function')
+}
 
 export type LoggerType = 'error' | 'info' | 'warn' | 'debug'
 
@@ -315,17 +326,15 @@ export interface LoggerService extends Record<LoggerType, LoggerMethod> {
 }
 
 /**
- * Built-in logging service installed as `ctx.logger`.
+ * Logging service provided as `std:logger`.
  *
- * Callable to create a named `Logger`, and exposes `error`, `warn`, `info` and
- * `debug` directly using the caller fiber's derived name.
+ * - Callable to create a named `Logger`, and exposes `error`, `warn`, `info` and `debug` directly using the caller fiber's derived name.
+ * - Logs the errors that the component registry reports for the fibers in its isolation realm.
+ * @instance logger
  */
-export class LoggerService {
-  declare [symbols.metadata]: LoggerService.Intercept
-
+export class LoggerService extends Service<LoggerService.Intercept> {
   private bufferSize = 1000
   private buffer: Message[] = []
-  private ctx!: Context
 
   private _snMessage = 0
   private _snExporter = 0
@@ -333,31 +342,28 @@ export class LoggerService {
   private _states = new WeakMap<Exporter, { success: number; reported?: number }>()
   private exporters = new Map<number, Exporter>()
 
+  /** @hidden */
   constructor(ctx: Context) {
-    const tracker: Tracker = {
-      property: 'ctx',
-      noShadow: true,
-    }
-    const self = createCallable('logger', joinPrototype(Object.getPrototypeOf(this), Function.prototype), tracker) as unknown as LoggerService
-    Object.assign(self, this)
-    self.ctx = ctx
-    defineProperty(self, symbols.tracker, tracker)
+    super(ctx, 'std:logger')
 
-    self.exporter({
+    this.exporter({
       colors: 3,
       export: (message) => {
-        self.buffer.push(message)
+        this.buffer.push(message)
         // for better performance
-        const overflow = self.buffer.length - self.bufferSize
+        const overflow = this.buffer.length - this.bufferSize
         if (overflow === 1) {
-          self.buffer.shift()
+          this.buffer.shift()
         } else if (overflow > 1) {
-          self.buffer.splice(0, overflow)
+          this.buffer.splice(0, overflow)
         }
       },
     })
 
-    return self
+    ctx[Context.components].on('error', (fiber, error) => {
+      if (fiber.ctx[Context.isolate]['std:logger'] !== ctx[Context.isolate]['std:logger']) return
+      fiber.ctx.get('std:logger')?.error(error)
+    })
   }
 
   /**
@@ -369,12 +375,12 @@ export class LoggerService {
       const id = ++this._snExporter
       this.exporters.set(id, exporter)
       return () => this.exporters.delete(id)
-    }, 'ctx.logger.exporter()')
+    }, 'logger.exporter()')
   }
 
-  [symbols.invoke](name?: string): Logger {
+  [Service.invoke](name?: string): Logger {
     const caller = (this as any)[symbols.caller] as Context | undefined
-    const config: LoggerService.Intercept = Service.prototype[Service.resolveIntercept].call(this)
+    const config = this[Service.resolveIntercept]()
     const fiber = (caller ?? this.ctx).fiber
     name ??= config.name
     name ??= hyphenate(fiber.name)
@@ -393,3 +399,5 @@ export class LoggerService {
     }
   }
 }
+
+export default LoggerService

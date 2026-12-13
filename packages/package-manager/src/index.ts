@@ -1,4 +1,5 @@
 import { Context, Service } from 'cordis'
+import type {} from '@cordisjs/logger'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
@@ -95,7 +96,7 @@ class PackageManager extends Service {
       cwd: root,
       env,
       timeout: this.config.timeout,
-      onOutput: (chunk: string) => this.ctx.logger.debug(chunk.trimEnd()),
+      onOutput: (chunk: string) => this.ctx.get('std:logger')?.debug(chunk.trimEnd()),
     }
     try {
       await writeFile(manifestPath, stringifyManifest(applyChanges(manifest, changes), original))

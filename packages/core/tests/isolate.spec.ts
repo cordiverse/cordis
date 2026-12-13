@@ -1,7 +1,7 @@
 import { Context, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
-import { event, sleep } from './utils.ts'
+import { captureErrors, event, sleep } from './utils.ts'
 
 describe('Isolation', () => {
   it('does not expose own provisions across isolation boundaries', async () => {
@@ -171,6 +171,7 @@ describe('Isolation', () => {
 
   it('keeps own provisions separate from the injected view', async () => {
     const root = new Context()
+    const errors = captureErrors(root)
     root.provide('foo', { value: 'outer' })
     const fiber = root.inject(['foo'], async (ctx) => {
       const first = ctx.isolate('foo')
@@ -198,7 +199,7 @@ describe('Isolation', () => {
     })
     await fiber
     await fiber.dispose()
-    expect(root.logger['buffer'].filter(message => message.type === 'error')).to.have.length(0)
+    expect(errors).toHaveLength(0)
     await root.fiber.dispose()
   })
 })

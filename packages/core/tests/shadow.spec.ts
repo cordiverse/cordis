@@ -1,5 +1,6 @@
 import { Context, Service, symbols } from '../src/index.ts'
 import { describe, expect, it } from 'vitest'
+import { captureErrors } from './utils.ts'
 
 describe('Traceable caller', () => {
   it('keeps caller metadata separate from the service shadow', async () => {
@@ -370,6 +371,7 @@ describe('Traceable caller', () => {
     }
 
     const root = new Context()
+    const errors = captureErrors(root)
     await root.use(Loader)
     await root.inject(['loader'], async (ctx) => {
       const loader = ctx['loader'] as any
@@ -378,7 +380,7 @@ describe('Traceable caller', () => {
     })
 
     expect(injected).toBe(true)
-    expect(root.logger['buffer'].filter(message => message.type === 'error')).toHaveLength(0)
+    expect(errors).toHaveLength(0)
   })
 
   it('keeps the def site when a service derives from its own ctx', async () => {

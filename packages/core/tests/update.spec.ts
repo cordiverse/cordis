@@ -1,7 +1,7 @@
 import { Context, FiberState } from '../src/index.ts'
 import { describe, expect, it } from 'vitest'
 import { mock } from 'node:test'
-import { captureLogs } from './utils.ts'
+import { captureErrors } from './utils.ts'
 
 const superseded = { code: 'SUPERSEDED' }
 
@@ -138,7 +138,7 @@ describe('Fiber: concurrent updates', () => {
 
   it('cleans up a superseded failure without failing the latest execution', async () => {
     const root = new Context()
-    const logs = captureLogs(root)
+    const errors = captureErrors(root)
     const started = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
     const applied: number[] = []
@@ -162,7 +162,7 @@ describe('Fiber: concurrent updates', () => {
 
     expect(applied).to.deep.equal([1, 1])
     expect(disposed).to.deep.equal([1])
-    expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['superseded load'])
+    expect(errors.map(e => e.error.message)).to.deep.equal(['superseded load'])
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     await root.fiber.dispose()
     expect(disposed).to.deep.equal([1, 1])
@@ -188,7 +188,7 @@ describe('Fiber: concurrent updates', () => {
 
   it.each(['before next', 'after next', 'after an accepting downstream handler'])('keeps the update of a handler that fails %s', async (mode) => {
     const root = new Context()
-    const logs = captureLogs(root)
+    const errors = captureErrors(root)
     const applied: number[] = []
     const commit = mock.fn()
     const fiber = root[Context.components].use((ctx: Context, config: { value: number }) => {
@@ -220,13 +220,13 @@ describe('Fiber: concurrent updates', () => {
       expect(applied).to.deep.equal([0])
       expect(fiber.state).to.equal(FiberState.FAILED)
     }
-    expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['handler failed'])
+    expect(errors.map(e => e.error.message)).to.deep.equal(['handler failed'])
     await root.fiber.dispose()
   })
 
   it('survives a service listener that throws when a load hands over to an update', async () => {
     const root = new Context()
-    const logs = captureLogs(root)
+    const errors = captureErrors(root)
     const release = Promise.withResolvers<void>()
     const fiber = root.use(async (ctx) => {
       ctx.provide('foo', { value: 1 })
@@ -242,14 +242,14 @@ describe('Fiber: concurrent updates', () => {
     await fiber
 
     expect(fiber.state).to.equal(FiberState.ACTIVE)
-    // the listener fails on every notification of the restart, and nothing else is logged
-    expect(new Set(logs.error.map(m => m.args[0].message))).to.deep.equal(new Set(['service listener boom']))
+    // the listener fails on every notification of the restart, and nothing else is reported
+    expect(new Set(errors.flatMap(e => e.error.errors.map((error: Error) => error.message)))).to.deep.equal(new Set(['service listener boom']))
     await root.fiber.dispose()
   })
 
   it('survives a status listener that throws', async () => {
     const root = new Context()
-    const logs = captureLogs(root)
+    const errors = captureErrors(root)
     const fiber = root.use((ctx) => {
       ctx.fiber.on('update', () => {})
     })
@@ -262,7 +262,7 @@ describe('Fiber: concurrent updates', () => {
     await fiber
 
     expect(fiber.state).to.equal(FiberState.ACTIVE)
-    expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['listener boom'])
+    expect(errors.flatMap(e => e.error.errors.map((error: Error) => error.message))).to.deep.equal(['listener boom'])
     await root.fiber.dispose()
   })
 
@@ -671,7 +671,7 @@ describe('Fiber: update acceptance', () => {
 
   it.each(['throws', 'rejects'])('keeps the update when the commit %s', async (mode) => {
     const root = new Context()
-    const logs = captureLogs(root)
+    const errors = captureErrors(root)
     const commit = mode === 'throws'
       ? () => { throw new Error('commit failed') }
       : async () => { throw new Error('commit failed') }
@@ -684,7 +684,7 @@ describe('Fiber: update acceptance', () => {
     await fiber
     expect(fiber.config).to.deep.equal({ value: 1 })
     expect(fiber.state).to.equal(FiberState.ACTIVE)
-    expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['commit failed'])
+    expect(errors.map(e => e.error.message)).to.deep.equal(['commit failed'])
     await root.fiber.dispose()
   })
 })
