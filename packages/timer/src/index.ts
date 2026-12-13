@@ -147,7 +147,7 @@ export class TimerService extends Service {
 
   /**
    * Wrap `callback` so it executes at most once per `delay` milliseconds, scheduling a trailing call unless `noTrailing` is set.
-   * @expand Scheduled
+   * @expandType Scheduled
    */
   throttle<F extends (...args: any[]) => any>(callback: F, delay: number, noTrailing?: boolean): Scheduled<F> {
     let lastCall = -Infinity
@@ -168,7 +168,7 @@ export class TimerService extends Service {
 
   /**
    * Wrap `callback` so it executes `delay` milliseconds after the most recent invocation.
-   * @expand Scheduled
+   * @expandType Scheduled
    */
   debounce<F extends (...args: any[]) => any>(callback: F, delay: number): Scheduled<F> {
     return this._schedule('ctx.debounce()', (args) => {

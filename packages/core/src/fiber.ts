@@ -374,7 +374,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    * - {@link FiberState.PENDING}: `missing` lists the required services that are currently unavailable;
    * - {@link FiberState.DISPOSED}: no further information.
    * @experimental
-   * @expand Settled
+   * @expandType Settled
    * @see https://cordis.dev/guide/cordis/advanced/fiber#settled-and-inertial-states
    */
   get settled(): Fiber.Settled<T> | undefined {
@@ -601,11 +601,11 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    *
    * @param label - diagnostic label identifying the effect.
    * @returns a function that reverts the effect; for an asynchronous setup, it can also be awaited until setup settles.
-   * @expand Effect
-   * @expand SyncEffect
-   * @expand AsyncEffect
-   * @expand Disposable
-   * @expand AsyncDisposable
+   * @expandType Effect
+   * @expandType SyncEffect
+   * @expandType AsyncEffect
+   * @expandType Disposable
+   * @expandType AsyncDisposable
    * @see https://cordis.dev/guide/cordis/essentials/effects
    * @hidden
    */
