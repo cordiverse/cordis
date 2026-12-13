@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { Context, Fiber, FiberState, LoggerLevel, Message, ValidationError } from 'cordis'
+import { Context, Fiber, FiberState, ValidationError } from 'cordis'
+import Logger, { LoggerLevel, Message } from '@cordisjs/logger'
 import Fs from '@cordisjs/fs'
 import { getImporter, setImporter, Spec, SpecConfig } from '@cordisjs/spec'
 import { Group } from '../src/index.ts'
@@ -37,7 +38,8 @@ describe('Group', () => {
     inner = new Map()
     commits = []
     events = []
-    root.logger.exporter({
+    await root.use(Logger)
+    root.get('std:logger')!.exporter({
       levels: { default: LoggerLevel.DEBUG },
       export: message => message.type === 'error' && errors.push(message),
     })

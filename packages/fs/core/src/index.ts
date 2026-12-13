@@ -1,4 +1,5 @@
 import { Context, Service } from 'cordis'
+import type {} from '@cordisjs/logger'
 import { Awaitable } from 'cosmokit'
 import { pathToFileURL } from 'node:url'
 import {
@@ -362,7 +363,7 @@ export class Fs extends Service<Fs.Intercept> {
       if (mount === connection?.mount) continue
       stops.push(this._disconnect(watcher).catch(error => watcher.emit('error', error)))
       if (!mount) {
-        this.ctx.logger.debug('watch of %s is suspended without a provider', watcher.url.href)
+        this.ctx.get('std:logger')?.debug('watch of %s is suspended without a provider', watcher.url.href)
         continue
       }
       try {

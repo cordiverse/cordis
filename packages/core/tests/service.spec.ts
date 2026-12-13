@@ -1,7 +1,7 @@
 import { Context, FiberState, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
-import { captureLogs, Counter, getHookSnapshot, sleep } from './utils.ts'
+import { captureErrors, Counter, getHookSnapshot, sleep } from './utils.ts'
 
 class Reader extends Service {
   constructor(ctx: Context) {
@@ -67,26 +67,23 @@ describe('Service', () => {
     }
 
     const root = new Context()
-    const logs = captureLogs(root)
+    const errors = captureErrors(root)
     root.provide('counter')
     root.set('counter', new Counter(root))
 
     await root.use(Foo)
     root.foo.increase()
     expect(root.foo.value).to.equal(1)
-    expect(logs.warn).to.have.length(0)
 
     const fiber = root.inject(['foo'], (ctx) => {
       root.foo.increase()
       expect(ctx.foo.value).to.equal(2)
-      expect(logs.warn).to.have.length(0)
     })
     await fiber
 
     await fiber.dispose()
     root.foo.increase()
     expect(root.foo.value).to.equal(3)
-    expect(logs.warn).to.have.length(0)
   })
 
   it('traceable effect (without inject)', async () => {

@@ -1,6 +1,5 @@
 import { Dict } from 'cosmokit'
 import { EventEmitter, Events, forwardInternal } from './events.ts'
-import { LoggerService } from './logger.ts'
 import { ServiceRegistry } from './reflect.ts'
 import { ComponentRegistry, InjectKey } from './registry.ts'
 import { getTraceable, symbols } from './utils.ts'
@@ -37,8 +36,6 @@ export interface Context {
    * @experimental
    */
   [symbols.components]: ComponentRegistry
-  /** Logging service. */
-  logger: LoggerService
   /** Namespace proxy exposing `std:*` services. */
   std: Namespace<this, 'std'>
 }
@@ -97,7 +94,6 @@ export class Context {
     this[symbols.services] = new ServiceRegistry(self)
     this[symbols.components] = new ComponentRegistry(self)
     this[symbols.events] = new EventEmitter(self, { register: forwardInternal })
-    this.logger = new LoggerService(self)
     this[symbols.services].namespace('std')
     this.fiber['_disposables'].drain()
     return self

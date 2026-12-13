@@ -1,4 +1,5 @@
-import { Context, Exporter, Formatter, Logger, Message } from 'cordis'
+import { Context } from 'cordis'
+import { Exporter, Formatter, Logger, Message } from '@cordisjs/logger'
 import { Time } from 'cosmokit'
 import z from 'schemastery'
 
@@ -34,6 +35,8 @@ export namespace ConsoleExporter {
 export class ConsoleExporter implements Exporter {
   /** Component name. */
   static readonly name = 'logger-console'
+  /** Services required by `ConsoleExporter`. */
+  static inject = ['std:logger']
 
   /** Configuration schema for `ConsoleExporter`. */
   static readonly Config: z<ConsoleExporter.Config> = z.object({
@@ -65,7 +68,7 @@ export class ConsoleExporter implements Exporter {
   constructor(ctx: Context, config: ConsoleExporter.Config = {}) {
     Object.assign(this, this.getDefaults(), config)
     this.timestamp = Date.now()
-    ctx.logger.exporter(this)
+    ctx['std:logger'].exporter(this)
   }
 
   /** Return default exporter options merged before applying user `config`. */

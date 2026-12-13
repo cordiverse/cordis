@@ -3,7 +3,7 @@ import { StandardSchemaV1 } from '@standard-schema/spec'
 import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
 import { Fiber, FiberState } from './fiber.ts'
-import { buildStack, DisposableList, resolveConfig, symbols, withProps } from './utils.ts'
+import { buildStack, DisposableList, isObject, resolveConfig, symbols, withProps } from './utils.ts'
 
 function isApplicable(object: Component) {
   return object && typeof object === 'object' && typeof object.apply === 'function'
@@ -200,6 +200,13 @@ export namespace ComponentRegistry {
      * @dispatch cascade
      */
     config(fiber: Fiber, next: () => any): any
+    /**
+     * An error that cannot be thrown to a caller occurred in `fiber`, such as a failed disposal or a rejected asynchronous listener.
+     * Errors thrown and promises rejected by the listeners of this event are dropped.
+     * @experimental
+     * @dispatch emit
+     */
+    error(fiber: Fiber, error: unknown): void
   }
 }
 
@@ -230,6 +237,19 @@ export class ComponentRegistry {
     this.on('config', (fiber, next) => {
       return resolveConfig(fiber.runtime!, next())
     })
+  }
+
+  // Dispatch the `error` event without the error handling of `emit()`,
+  // which would report a failure of a listener as another `error` event.
+  private _reportError(fiber: Fiber, error: unknown) {
+    const [, hooks] = this._events['_resolve'](['error'])
+    for (const hook of hooks) {
+      if (hook.removed) continue
+      try {
+        const result: unknown = hook.callback(fiber, error)
+        if (isObject(result)) Promise.resolve(result).catch(() => {})
+      } catch {}
+    }
   }
 
   private get counter() {

@@ -1,7 +1,7 @@
 import { Context, EventEmitter, Events, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
-import { captureLogs, event, Filter, Session } from './utils.ts'
+import { captureErrors, event, Filter, Session } from './utils.ts'
 
 export function createArray<T>(length: number, create: (index: number) => T) {
   return [...new Array(length).keys()].map(create)
@@ -404,9 +404,9 @@ describe('Events', () => {
     expect(callback.mock.calls).to.have.length(1)
   })
 
-  it('ctx.emit() logs asynchronous errors of listeners', async () => {
+  it('ctx.emit() reports asynchronous errors of listeners', async () => {
     const { root } = setup()
-    const logs = captureLogs(root)
+    const errors = captureErrors(root)
     const reason = new Error('async')
     const fiber = root.plugin((ctx) => {
       ctx.on(event, async () => {
@@ -419,8 +419,33 @@ describe('Events', () => {
     try {
       expect(() => root.emit(event)).to.not.throw()
       await new Promise(resolve => setTimeout(resolve, 0))
-      expect(logs.error.map(message => message.args[0])).to.deep.equal([reason])
-      expect(logs.error[0].fiber?.deref()).to.equal(fiber)
+      expect(errors.map(e => e.error)).to.deep.equal([reason])
+      expect(errors[0].fiber).to.equal(fiber)
+      expect(unhandled.mock.calls).to.have.length(0)
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
+  })
+
+  it('drops errors of the listeners of the error event', async () => {
+    const { root } = setup()
+    root[Context.components].on('error', () => {
+      throw new Error('sync')
+    })
+    root[Context.components].on('error', async () => {
+      throw new Error('async')
+    })
+    const errors = captureErrors(root)
+    const reason = new Error('listener')
+    root.on(event, async () => {
+      throw reason
+    })
+    const unhandled = mock.fn()
+    process.on('unhandledRejection', unhandled)
+    try {
+      root.emit(event)
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(errors.map(e => e.error)).to.deep.equal([reason])
       expect(unhandled.mock.calls).to.have.length(0)
     } finally {
       process.off('unhandledRejection', unhandled)

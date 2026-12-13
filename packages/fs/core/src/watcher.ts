@@ -132,11 +132,11 @@ export class Watcher {
   private _error(error: unknown) {
     if (this._closed) return
     const hooks = this._hooks.error
-    if (!hooks.size) return this.ctx.logger.warn(error)
+    if (!hooks.size) return this.ctx.get('std:logger')?.warn(error)
     for (const hook of [...hooks]) {
       if (hook.removed) continue
       // an error of an error listener is not dispatched again
-      (async () => hook.listener(error))().catch(error => this.ctx.logger.warn(error))
+      (async () => hook.listener(error))().catch(error => this.ctx.get('std:logger')?.warn(error))
     }
   }
 }

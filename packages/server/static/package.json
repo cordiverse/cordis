@@ -38,6 +38,7 @@
   "devDependencies": {
     "@cordisjs/fs": "^2.0.0-rc.2",
     "@cordisjs/fs-memory": "^1.0.0-rc.0",
+    "@cordisjs/logger": "^1.0.0-rc.0",
     "@cordisjs/logger-console": "^2.0.0-rc.0",
     "@cordisjs/server": "^2.0.0-rc.1",
     "@types/mime-types": "^2.1.4",

@@ -9,13 +9,13 @@ function isBuildFailure(e: any): e is BuildFailure {
 
 export function handleError(ctx: Context, e: any) {
   if (!isBuildFailure(e)) {
-    ctx.logger.warn(e)
+    ctx.get('std:logger')?.warn(e)
     return
   }
 
   for (const error of e.errors) {
     if (!error.location) {
-      ctx.logger.warn(error.text)
+      ctx.get('std:logger')?.warn(error.text)
       continue
     }
     try {
@@ -27,9 +27,9 @@ export function handleError(ctx: Context, e: any) {
         highlightCode: true,
         message: error.text,
       })
-      ctx.logger.warn(`File: ${file}:${line}:${column}\n` + formatted)
+      ctx.get('std:logger')?.warn(`File: ${file}:${line}:${column}\n` + formatted)
     } catch (e) {
-      ctx.logger.warn(e)
+      ctx.get('std:logger')?.warn(e)
     }
   }
 }

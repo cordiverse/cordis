@@ -38,7 +38,7 @@ export default defineComponent({
       // `process.connected` may still be true when the peer has already closed.
       process.send?.(message, (error: any) => {
         if (!error || closedErrors.includes(error.code)) return
-        ctx.logger.warn(error)
+        ctx.get('std:logger')?.warn(error)
       })
     }
 
@@ -47,7 +47,7 @@ export default defineComponent({
       exiting = true
       // an `exit` listener that never settles must not keep the worker alive
       setTimeout(() => process.exit(1), config.exitTimeout ?? 10000).unref()
-      ctx.logger.info(reason)
+      ctx.get('std:logger')?.info(reason)
       ctx.emitAsync('exit', signal).finally(() => process.exit())
     }
 

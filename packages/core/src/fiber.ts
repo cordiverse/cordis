@@ -517,13 +517,17 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     update.resolve()
   }
 
-  /** Call a callback whose failure is only logged. */
+  private _reportError(error: unknown) {
+    this.ctx[symbols.components]['_reportError'](this, error)
+  }
+
+  /** Call a callback whose failure is only reported. */
   private _callback<A extends any[]>(callback: ((this: Fiber, ...args: A) => void) | undefined, ...args: A) {
     try {
       const result: unknown = callback?.apply(this, args)
-      if (isObject(result)) Promise.resolve(result).catch((error) => this.ctx.logger.error(error))
+      if (isObject(result)) Promise.resolve(result).catch((error) => this._reportError(error))
     } catch (error) {
-      this.ctx.logger.error(error)
+      this._reportError(error)
     }
   }
 
@@ -638,7 +642,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
             const result = dispose()
             if (result) await result
           } catch (error) {
-            this.ctx.logger.error(error)
+            this._reportError(error)
           } finally {
             remove()
             rollback.resolve()
@@ -679,7 +683,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     // disposers as the teardown of the effect.
     task?.catch(() => {
       if (runner.epoch) return settle()
-    }).catch((error) => this.ctx.logger.error(error))
+    }).catch((error) => this._reportError(error))
 
     const wrapper = (() => settle()) as AsyncDisposable
     wrapper.then = (onFulfilled, onRejected) => {
@@ -744,7 +748,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
         return delete this._store[name]
       }
     } catch (error) {
-      impl.ctx.logger.error(error)
+      impl.ctx[symbols.components]['_reportError'](impl.ctx.fiber, error)
       return delete this._store[name]
     }
     this._store[name] = impl
@@ -820,7 +824,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
         })
       }
     } catch (reason) {
-      this.ctx.logger.error(formatError(reason, this._runner.getStack))
+      this._reportError(formatError(reason, this._runner.getStack))
       // A superseded load still needs cleanup, but cannot fail the new target.
       if (this._runner.epoch === oldEpoch) {
         this._failure = { error: reason }
@@ -880,7 +884,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     task.then(() => {
       this._continue(epoch)
     }, (reason) => {
-      this.ctx.logger.error(formatError(reason, this._runner.getStack))
+      this._reportError(formatError(reason, this._runner.getStack))
       // a failure after the execution is superseded cannot fail the new target
       if (this._runner.epoch === epoch) {
         this._failure = { error: reason }
@@ -889,7 +893,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       this._continue(epoch)
     }).catch((error) => {
       // keep `_inertia` from rejecting
-      this.ctx.logger.error(error)
+      this._reportError(error)
     }).finally(phase.resolve)
   }
 
@@ -924,7 +928,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
           await dispose()
         }, this._runner.getStack)
       } catch (reason) {
-        this.ctx.logger.error(formatError(reason, this._runner.getStack))
+        this._reportError(formatError(reason, this._runner.getStack))
       }
     }))
     // release the providers waiting for this fiber to unload

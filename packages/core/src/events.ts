@@ -126,7 +126,7 @@ export class EventEmitter<E = Events> {
       try {
         const result = Reflect.apply(hook.callback, thisArg, args)
         if (isObject(result)) {
-          Promise.resolve(result).catch((error) => hook.ctx.logger.error(error))
+          Promise.resolve(result).catch((error) => hook.ctx[symbols.components]['_reportError'](hook.ctx.fiber, error))
         }
       } catch (error) {
         errors.push(error)

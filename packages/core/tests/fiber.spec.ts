@@ -1,7 +1,7 @@
 import { Context, FiberError, FiberState, Service, ValidationError } from '../src/index.ts'
 import { expect, describe, it, vi } from 'vitest'
 import { mock } from 'node:test'
-import { captureLogs, event, sleep, withTimers } from './utils.ts'
+import { captureErrors, event, sleep, withTimers } from './utils.ts'
 
 describe('Fiber', () => {
   it('inertia lock 1', withTimers(async (root) => {
@@ -72,7 +72,7 @@ describe('Fiber', () => {
   it('component error', async () => {
     const root = new Context()
     const callback = mock.fn()
-    const logs = captureLogs(root)
+    const errors = captureErrors(root)
     const apply = mock.fn((ctx: Context, config: { foo?: boolean } | undefined) => {
       ctx.on(event, callback)
       if (!config?.foo) throw new Error('component error')
@@ -84,7 +84,7 @@ describe('Fiber', () => {
     expect(fiber1.state).to.equal(FiberState.FAILED)
     expect(fiber2.state).to.equal(FiberState.ACTIVE)
     // expect(apply.mock.calls).to.have.length(2)
-    expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['component error'])
+    expect(errors.map(e => e.error.message)).to.deep.equal(['component error'])
 
     root.emit(event)
     expect(callback.mock.calls).to.have.length(1)
@@ -109,19 +109,19 @@ describe('Fiber', () => {
 
   it.each(thrown)('fails with the value thrown by a component (%s)', async (value) => {
     const root = new Context()
-    const logs = captureLogs(root)
+    const errors = captureErrors(root)
     const fiber = root.plugin(() => { throw value })
     const error = await fiber.then(() => expect.unreachable(), reason => reason)
 
     expect(error).to.equal(value)
     expect(fiber.state).to.equal(FiberState.FAILED)
-    expect(logs.error).to.have.length(1)
-    expect(logs.error[0].args[0]).to.be.instanceOf(Error)
+    expect(errors).to.have.length(1)
+    expect(errors[0].error).to.be.instanceOf(Error)
   })
 
   it.each(thrown)('fails with the value thrown by an update listener (%s)', async (value) => {
     const root = new Context()
-    const logs = captureLogs(root)
+    const errors = captureErrors(root)
     const fiber = root.plugin((ctx) => {
       ctx.fiber.on('update', () => { throw value })
     })
@@ -131,8 +131,8 @@ describe('Fiber', () => {
 
     expect(error).to.equal(value)
     expect(fiber.state).to.equal(FiberState.FAILED)
-    expect(logs.error).to.have.length(1)
-    expect(logs.error[0].args[0]).to.be.instanceOf(Error)
+    expect(errors).to.have.length(1)
+    expect(errors[0].error).to.be.instanceOf(Error)
   })
 
   it('update recovers a failed fiber', async () => {
@@ -213,7 +213,7 @@ describe('Fiber', () => {
 
   it('dispose error', async () => {
     const root = new Context()
-    const logs = captureLogs(root)
+    const errors = captureErrors(root)
     const dispose = mock.fn(() => {
       throw new Error('test')
     })
@@ -227,12 +227,12 @@ describe('Fiber', () => {
     await expect(fiber.dispose()).resolves.toBeUndefined()
     await sleep()
     expect(dispose.mock.calls).to.have.length(1)
-    expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['test'])
+    expect(errors.map(e => e.error.message)).to.deep.equal(['test'])
   })
 
   it.each(['sync', 'async'])('completes the unload when the dispose option fails (%s)', async (mode) => {
     const root = new Context()
-    const logs = captureLogs(root)
+    const errors = captureErrors(root)
     const fiber = root[Context.components].use(() => {}, {}, {
       dispose() {
         if (mode === 'sync') throw new Error('dispose')
@@ -243,7 +243,7 @@ describe('Fiber', () => {
     await expect(fiber.dispose()).resolves.toBeUndefined()
     await sleep()
     expect(fiber.state).to.equal(FiberState.DISPOSED)
-    expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['dispose'])
+    expect(errors.map(e => e.error.message)).to.deep.equal(['dispose'])
   })
 
   it('settles a pending fiber to DISPOSED on dispose', async () => {
@@ -394,7 +394,6 @@ describe('Fiber', () => {
 
   it('restarts a failed fiber when dependencies are satisfied', async () => {
     const root = new Context()
-    captureLogs(root)
     let shouldFail = true
     const callback = mock.fn(() => {
       if (shouldFail) throw new Error('boom')
@@ -412,7 +411,6 @@ describe('Fiber', () => {
 
   it('moves a failed fiber to PENDING on restart when dependencies are missing', async () => {
     const root = new Context()
-    captureLogs(root)
     let shouldFail = true
     const callback = mock.fn(() => {
       if (shouldFail) throw new Error('boom')
@@ -436,7 +434,6 @@ describe('Fiber', () => {
 
   it('restarts a fiber unloading after failure', async () => {
     const root = new Context()
-    captureLogs(root)
     const release = Promise.withResolvers<void>()
     let shouldFail = true
     const callback = mock.fn(async (ctx: Context) => {
@@ -531,7 +528,6 @@ describe('Fiber', () => {
 
   it('rejects effect registration outside running states without side effects', async () => {
     const root = new Context()
-    captureLogs(root)
     const expectNotRunning = (ctx: Context) => {
       const child = mock.fn()
       const fiberEvents = mock.fn()
@@ -620,9 +616,9 @@ describe('Fiber', () => {
     ])
   })
 
-  it('logs errors from registry fiber listeners without interrupting registration or disposal', async () => {
+  it('reports errors from registry fiber listeners without interrupting registration or disposal', async () => {
     const root = new Context()
-    const logs = captureLogs(root)
+    const errors = captureErrors(root)
     const disposed = mock.fn()
     const component = () => disposed
 
@@ -639,7 +635,7 @@ describe('Fiber', () => {
     expect(fiber.state).to.equal(FiberState.DISPOSED)
     expect(disposed.mock.calls).to.have.length(1)
     expect(root[Context.components].has(component)).to.equal(false)
-    expect(logs.error.map(m => m.args[0].message)).to.deep.equal(['add boom', 'remove boom'])
+    expect(errors.flatMap(e => e.error.errors.map((error: Error) => error.message))).to.deep.equal(['add boom', 'remove boom'])
   })
 
   it('update config while injected service reloads', async () => {

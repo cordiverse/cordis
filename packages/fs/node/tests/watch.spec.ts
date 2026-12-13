@@ -1,4 +1,5 @@
 import { Context, Fiber } from 'cordis'
+import Logger from '@cordisjs/logger'
 import {
   closeSync, constants, mkdirSync, mkdtempSync, openSync, renameSync, rmSync,
   symlinkSync, watch as fsWatch, writeFileSync,
@@ -107,6 +108,7 @@ describe('Fs', () => {
 
   async function setup() {
     const root = new Context()
+    await root.use(Logger)
     fiber = root.use(Fs, { baseUrl: new URL('.', import.meta.url).href })
     await fiber
     await root.use(NodeFs)
@@ -490,7 +492,7 @@ describe('Fs', () => {
       async function setupWithWarnings() {
         const ctx = await setup()
         warnings = []
-        ctx.logger.exporter({
+        ctx.get('std:logger')!.exporter({
           export(message) {
             if (message.type === 'warn') warnings.push(message.args[0])
           },

@@ -42,6 +42,7 @@
     "@cordisjs/fs": "^2.0.0-rc.2",
     "@cordisjs/fs-node": "^1.0.0-rc.0",
     "@cordisjs/include": "^2.0.0-rc.2",
+    "@cordisjs/logger": "^1.0.0-rc.0",
     "@cordisjs/spec": "^1.0.0-rc.0",
     "cordis": "^4.0.0-rc.15"
   },
@@ -50,6 +51,7 @@
     "@cordisjs/fs": "^2.0.0-rc.2",
     "@cordisjs/fs-node": "^1.0.0-rc.0",
     "@cordisjs/include": "^2.0.0-rc.2",
+    "@cordisjs/logger": "^1.0.0-rc.0",
     "@cordisjs/logger-console": "^2.0.0-rc.0",
     "@cordisjs/spec": "^1.0.0-rc.0",
     "cordis": "^4.0.0-rc.15"

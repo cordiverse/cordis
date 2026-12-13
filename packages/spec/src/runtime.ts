@@ -16,9 +16,9 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
 export function callHost<A extends any[]>(host: SpecHost, method: ((this: SpecHost, ...args: A) => unknown) | undefined, ...args: A) {
   try {
     const result = method?.apply(host, args)
-    if (isThenable(result)) Promise.resolve(result).catch(error => host.ctx.logger.error(error))
+    if (isThenable(result)) Promise.resolve(result).catch(error => host.ctx.get('std:logger')?.error(error))
   } catch (error) {
-    host.ctx.logger.error(error)
+    host.ctx.get('std:logger')?.error(error)
   }
 }
 
@@ -87,7 +87,7 @@ export class SpecRuntime {
     this._report('reload', fiber!)
     fiber!.update(next.config).catch((error) => {
       if (!(error instanceof FiberError && error.code === 'SUPERSEDED')) {
-        this.spec.host.ctx.logger.error(error)
+        this.spec.host.ctx.get('std:logger')?.error(error)
       }
     })
   }
@@ -145,7 +145,7 @@ export class SpecRuntime {
   }
 
   private _fail(error: unknown) {
-    this.spec.host.ctx.logger.error(error)
+    this.spec.host.ctx.get('std:logger')?.error(error)
     this._failure = { error }
   }
 

@@ -1,4 +1,5 @@
 import { defineComponent, Service } from 'cordis'
+import type {} from '@cordisjs/logger'
 import type {} from '@cordisjs/http'
 import type { Request } from '@cordisjs/server'
 import z from 'schemastery'
@@ -147,7 +148,7 @@ const Proxy = defineComponent({
       const policy = currentPolicy
       const url = locate(req, ['http:', 'https:'], policy)
       if (!url) return new Response(null, { status: 400, statusText: 'Bad Request' })
-      ctx.logger?.debug('%s %s -> %s', req.method, req.url, url.href)
+      ctx.get('std:logger')?.debug('%s %s -> %s', req.method, req.url, url.href)
       const response = await ctx.std.http(url.href, {
         method: req.method as any,
         headers: forwardRequestHeaders(req.headers, policy),
@@ -176,11 +177,11 @@ const Proxy = defineComponent({
       const policy = currentPolicy
       const wsUrl = locate(req, ['http:', 'https:', 'ws:', 'wss:'], policy)
       if (!wsUrl) {
-        ctx.logger?.debug('WS %s is outside the target', req.url)
+        ctx.get('std:logger')?.debug('WS %s is outside the target', req.url)
         return
       }
       wsUrl.protocol = wsUrl.protocol.replace(/^http/, 'ws')
-      ctx.logger?.debug('WS %s -> %s', req.url, wsUrl.href)
+      ctx.get('std:logger')?.debug('WS %s -> %s', req.url, wsUrl.href)
 
       const headers = forwardRequestHeaders(req.headers, policy, wsHandshakeHeaders)
       const upstream = ctx.std.http.ws(wsUrl.href, { headers })
@@ -208,7 +209,7 @@ const Proxy = defineComponent({
           upstream.addEventListener('close', onClose)
         })
       } catch (error) {
-        ctx.logger?.warn(error)
+        ctx.get('std:logger')?.warn(error)
         return
       }
 
@@ -226,7 +227,7 @@ const Proxy = defineComponent({
       })
 
       downstream.addEventListener('error', ({ error }) => {
-        ctx.logger?.warn(error)
+        ctx.get('std:logger')?.warn(error)
       })
 
       upstream.addEventListener('message', ({ data }) => {

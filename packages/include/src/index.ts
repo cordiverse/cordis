@@ -1,4 +1,5 @@
 import { Context, Fiber, Service, ValidationError } from 'cordis'
+import type {} from '@cordisjs/logger'
 import { FsError } from '@cordisjs/fs'
 import { deepEqual, Dict, omit } from 'cosmokit'
 import { extname } from 'node:path'
@@ -294,7 +295,7 @@ export class Include implements SpecHost {
   }
 
   private get _logger() {
-    return this.ctx[Context.root].logger?.('spec')
+    return this.ctx[Context.root].get('std:logger')?.('spec')
   }
 
   private warn = (format: string, ...args: any[]) => {
@@ -577,7 +578,7 @@ export class Include implements SpecHost {
   /** Log `issues` and return `true`, or return `false` if there is none. */
   private _logIssues(issues: ConfigIssue[]) {
     if (!issues.length) return false
-    this.ctx.logger.error(new ConfigFileError('validate', this.filename, undefined, issues))
+    this.ctx.get('std:logger')?.error(new ConfigFileError('validate', this.filename, undefined, issues))
     return true
   }
 
@@ -649,7 +650,7 @@ export class Include implements SpecHost {
             // only a warning. With the file in an unknown state there is nothing
             // safe to write: unless another read is due, stop here and leave
             // `dirtyWrite` set for the next trigger.
-            this.ctx.logger.warn(error)
+            this.ctx.get('std:logger')?.warn(error)
             if (this.dirtyRead) continue
             return
           }
@@ -659,7 +660,7 @@ export class Include implements SpecHost {
           try {
             await this._write()
           } catch (error) {
-            this.ctx.logger.error(error)
+            this.ctx.get('std:logger')?.error(error)
           }
         }
       }
@@ -736,7 +737,7 @@ export class Include implements SpecHost {
     if (this.cache) {
       const conflicts = reconcile(this.journal, flatten(this.cache.data), flatten(data), (id, key) => index.fileOwned(id, key))
       for (const { id, reason } of conflicts) {
-        this.ctx.logger.error('config conflict in %C: entry %C %s; file wins', this.filename, id, reason)
+        this.ctx.get('std:logger')?.error('config conflict in %C: entry %C %s; file wins', this.filename, id, reason)
       }
     }
 
@@ -757,7 +758,7 @@ export class Include implements SpecHost {
     if (!this.cache || !this.journal.size) return
     const current = await this._readText()
     if (current === undefined) {
-      this.ctx.logger.warn('config file %C is missing, %d pending change(s) kept in memory', this.filename, this.journal.size)
+      this.ctx.get('std:logger')?.warn('config file %C is missing, %d pending change(s) kept in memory', this.filename, this.journal.size)
       return
     }
     if (current !== this.cache.content) {
@@ -816,7 +817,7 @@ export class Include implements SpecHost {
       await this.ctx.std.fs.access(this.url, 'write')
     } catch {
       restore()
-      this.ctx.logger.warn('config file %C is read-only, %d pending change(s) kept in memory', this.filename, this.journal.size)
+      this.ctx.get('std:logger')?.warn('config file %C is read-only, %d pending change(s) kept in memory', this.filename, this.journal.size)
       return
     }
 
@@ -829,7 +830,7 @@ export class Include implements SpecHost {
         this.dirtyWrite = true
         return
       }
-      this.ctx.logger.warn('failed to write config file %C, %d pending change(s) kept in memory', this.filename, this.journal.size)
+      this.ctx.get('std:logger')?.warn('failed to write config file %C, %d pending change(s) kept in memory', this.filename, this.journal.size)
       throw error
     }
     this.cache = { content: text, data }

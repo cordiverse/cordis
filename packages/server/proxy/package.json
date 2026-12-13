@@ -35,6 +35,7 @@
   },
   "devDependencies": {
     "@cordisjs/http": "^2.0.0-rc.1",
+    "@cordisjs/logger": "^1.0.0-rc.0",
     "@cordisjs/logger-console": "^2.0.0-rc.0",
     "@cordisjs/server": "^2.0.0-rc.1",
     "cordis": "^4.0.0-rc.15",

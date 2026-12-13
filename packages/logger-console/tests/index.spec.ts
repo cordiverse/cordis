@@ -1,4 +1,5 @@
-import { Context, Message } from 'cordis'
+import { Context } from 'cordis'
+import { LoggerService, Message } from '@cordisjs/logger'
 import { ConsoleExporter } from '@cordisjs/logger-console'
 import { expect, describe, it, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 
@@ -7,9 +8,10 @@ describe('logger-console', () => {
   let exporter: ConsoleExporter
   let data: string
 
-  beforeAll(() => {
+  beforeAll(async () => {
     vi.useFakeTimers({ now: Date.now() })
     ctx = new Context()
+    await ctx.use(LoggerService)
     exporter = new ConsoleExporter(ctx, { colors: 0, showDiff: true, showTime: '' })
     exporter.export = (msg: Message) => {
       data += exporter.render(msg) + '\n'
@@ -28,25 +30,25 @@ describe('logger-console', () => {
     const inner = new Error('message')
     inner.stack = undefined
     const outer = new AggregateError([inner], 'outer')
-    ctx.logger('test').error(outer)
+    ctx['std:logger']('test').error(outer)
     expect(data).toBe('[E] test message +0ms\n')
   })
 
   it('format object', () => {
     vi.advanceTimersByTime(2)
-    ctx.logger('test').info({ foo: 'bar' })
+    ctx['std:logger']('test').info({ foo: 'bar' })
     expect(data).toBe("[I] test { foo: 'bar' } +2ms\n")
   })
 
   it('custom formatter', () => {
     vi.advanceTimersByTime(1)
     exporter.formatters.x = () => 'custom'
-    ctx.logger('test').info('%x%%x')
+    ctx['std:logger']('test').info('%x%%x')
     expect(data).toBe('[I] test custom%x +1ms\n')
   })
 
   it('log levels', () => {
-    const logger = ctx.logger('test')
+    const logger = ctx['std:logger']('test')
     logger.debug('%C', 'foo bar')
     expect(data).toBe('')
 
@@ -57,7 +59,7 @@ describe('logger-console', () => {
 
   it('label style', () => {
     exporter.label = { align: 'right', width: 10, margin: 2 }
-    ctx.logger('test').info('message\nmessage')
+    ctx['std:logger']('test').info('message\nmessage')
     expect(data).toBe([
       '      test  [I]  message\n',
       '                 message +0ms\n',

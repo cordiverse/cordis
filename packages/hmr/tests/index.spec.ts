@@ -2,7 +2,8 @@ import { Context, Fiber, FiberState } from 'cordis'
 import Fs from '@cordisjs/fs'
 import NodeFs from '@cordisjs/fs-node'
 import Include from '@cordisjs/include'
-import Logger from '@cordisjs/logger-console'
+import Logger from '@cordisjs/logger'
+import LoggerConsole from '@cordisjs/logger-console'
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { expect, describe, it, beforeAll, afterAll, afterEach, beforeEach } from 'vitest'
@@ -62,6 +63,7 @@ async function createContext(group: string, configFile: string): Promise<{ ctx: 
   const dir = copyFixtures(group)
   const ctx = new Context()
   await ctx.use(Logger)
+  await ctx.use(LoggerConsole)
   await ctx.use(Fs)
   await ctx.use(NodeFs)
   const fiber = ctx.use(Include, {
@@ -441,7 +443,7 @@ describe('HMR', () => {
 
     it('skips a child whose host is replaced during unload', async () => {
       const warnings: string[] = []
-      const dispose = ctx.logger.exporter({
+      const dispose = ctx.get('std:logger')!.exporter({
         export(message) {
           if (message.type === 'warn') warnings.push(message.args[0])
         },

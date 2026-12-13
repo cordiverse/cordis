@@ -309,7 +309,6 @@ describe('Effects', () => {
 
   it('dispose after a failing setup rejects with the rollback error', async () => {
     const root = new Context()
-    ;(root.logger as any).error = () => {}
     const dispose = root.effect(async function* () {
       yield () => {
         throw new Error('rollback')
@@ -398,7 +397,7 @@ describe('Effects', () => {
   it('keeps the setup error when synchronous rollback fails', () => {
     const root = new Context()
     const logged: unknown[] = []
-    ;(root.logger as any).error = (reason: unknown) => logged.push(reason)
+    const off = root[Context.components].on('error', (_, reason) => { logged.push(reason) })
     const seq: number[] = []
     const e1 = new Error('first')
     const e2 = new Error('second')
@@ -419,6 +418,7 @@ describe('Effects', () => {
     expect(logged[0]).to.be.instanceOf(SuppressedError)
     expect((logged[0] as any).error).to.equal(e1)
     expect((logged[0] as any).suppressed).to.equal(e2)
+    off()
     expect(root.fiber.getEffects()).to.deep.equal([])
   })
 
@@ -441,7 +441,7 @@ describe('Effects', () => {
 
   it.each(['before', 'during', 'after'])('waits for async rollback of a failing synchronous effect (unload timing: %s)', (timing) => withTimers(async (root) => {
     const logged: unknown[] = []
-    ;(root.logger as any).error = (reason: unknown) => logged.push(reason)
+    root[Context.components].on('error', (_, reason) => { logged.push(reason) })
     const seq: number[] = []
     const rollbackError = new Error('rollback')
     const setupError = new Error('setup')
@@ -593,7 +593,6 @@ describe('Effects', () => {
   }))
 
   it('async component iterator rolls back yielded effects in LIFO order on failure', withTimers(async (root) => {
-    ;(root.logger as any).error = () => {}
     const seq: string[] = []
     const fiber = root.use(async function* () {
       yield async () => {

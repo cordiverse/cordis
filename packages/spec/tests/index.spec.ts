@@ -1,7 +1,8 @@
 import { mock } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { Context, Fiber, FiberState, LoggerLevel, Message, Service, ValidationError } from 'cordis'
+import { Context, Fiber, FiberState, Service, ValidationError } from 'cordis'
+import Logger, { LoggerLevel, Message } from '@cordisjs/logger'
 import Fs from '@cordisjs/fs'
 import { Spec, SpecHost, SpecConfig, validateSpecConfig } from '../src/index.ts'
 import { getImporter, setImporter } from '../src/import.ts'
@@ -32,7 +33,8 @@ describe('Spec', () => {
     modules = Object.create(null)
     imported = []
     innerFibers = new Map()
-    root.logger.exporter({
+    await root.use(Logger)
+    root.get('std:logger')!.exporter({
       levels: { default: LoggerLevel.DEBUG },
       export: message => message.type === 'error' && errors.push(message),
     })
@@ -252,7 +254,7 @@ describe('Spec', () => {
       modules['./worker'] = () => {}
       const hostCtx = root
         .intercept('std:fs', { baseUrl: 'file:///config-dir/' })
-        .intercept('logger', { name: 'loader' })
+        .intercept('std:logger', { name: 'loader' })
       const hosted = withHost(root.intercept('std:fs', { baseUrl: 'file:///other/' }), {
         ctx: hostCtx,
         report() {
