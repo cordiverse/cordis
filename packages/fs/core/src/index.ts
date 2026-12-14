@@ -162,7 +162,15 @@ function deferred(open: (state: Opening) => Promise<ReadableStream<Uint8Array> |
   function close() {
     if (closed || state.cancelled) return
     closed = true
+    reader?.releaseLock()
     controller.close()
+  }
+
+  function fail(error: unknown) {
+    if (closed || state.cancelled) return
+    closed = true
+    reader?.releaseLock()
+    controller.error(error)
   }
 
   return new ReadableStream<Uint8Array>({
@@ -181,7 +189,7 @@ function deferred(open: (state: Opening) => Promise<ReadableStream<Uint8Array> |
         reader.closed.then(() => {
           ended = true
           if (!pulling) close()
-        }, error => controller.error(error))
+        }, fail)
       })()
       return opened
     },
@@ -190,6 +198,9 @@ function deferred(open: (state: Opening) => Promise<ReadableStream<Uint8Array> |
       let result: ReadableStreamReadResult<Uint8Array>
       try {
         result = await reader!.read()
+      } catch (error) {
+        fail(error)
+        return
       } finally {
         pulling = false
       }
@@ -201,7 +212,11 @@ function deferred(open: (state: Opening) => Promise<ReadableStream<Uint8Array> |
     cancel(value) {
       state.cancelled = true
       reason = value
-      if (reader) return reader.cancel(value)
+      if (reader) {
+        const pending = reader.cancel(value)
+        reader.releaseLock()
+        return pending
+      }
       if (state.requested) return opened!.then(() => cancelling, () => {})
     },
   }, { highWaterMark: 0 })
