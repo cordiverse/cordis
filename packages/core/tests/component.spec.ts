@@ -1,4 +1,4 @@
-import { Component, Context, defineComponent, Service } from '../src/index.ts'
+import { Component, Context, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { inspect } from 'util'
@@ -29,7 +29,7 @@ describe('Component', () => {
 
     expect(callback.mock.calls).to.have.length(1)
     expect(callback.mock.calls[0].arguments[1]).to.deep.equal(options)
-    expect(defineComponent(component)).to.equal(component)
+    expect(Component.define(component)).to.equal(component)
   })
 
   it('apply component through deprecated ctx.plugin()', async () => {

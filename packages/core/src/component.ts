@@ -164,14 +164,6 @@ export namespace Component {
   }
 }
 
-/**
- * @deprecated Use {@linkcode Component.define} instead.
- * @hidden
- */
-export function defineComponent<const P extends Component.Object>(component: P): P {
-  return component
-}
-
 declare module './context.ts' {
   interface Context extends Pick<ComponentRegistry, 'inject' | 'use' | 'plugin'> {}
 }

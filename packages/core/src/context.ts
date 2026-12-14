@@ -1,7 +1,7 @@
 import { Dict } from 'cosmokit'
 import { EventEmitter, Events, forwardInternal } from './events.ts'
 import { ServiceRegistry } from './reflect.ts'
-import { ComponentRegistry, InjectKey } from './registry.ts'
+import { ComponentRegistry, InjectKey } from './component.ts'
 import { getTraceable, symbols } from './utils.ts'
 import { Fiber } from './fiber.ts'
 
