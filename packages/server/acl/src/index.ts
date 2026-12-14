@@ -1,4 +1,4 @@
-import { defineComponent } from 'cordis'
+import { Component } from 'cordis'
 import type {} from '@cordisjs/logger'
 import type {} from '@cordisjs/server'
 import z from 'schemastery'
@@ -55,7 +55,7 @@ const Config: z<Acl.Config> = z.object({
 })
 
 /** Enforce `Host` header access control lists on `std:server` routes. */
-const Acl = defineComponent({
+const Acl = Component.define({
   name: 'server:acl',
   inject: ['std:server'],
   Config,

@@ -157,9 +157,17 @@ export namespace Component {
     : void
 
   export type Args<P> = undefined extends Config<P> ? [config?: Config<P>] : [config: Config<P>]
+
+  /** Define an object component with contextual typing and preserved component shape. */
+  export function define<const P extends Component.Object>(component: P): P {
+    return component
+  }
 }
 
-/** Define an object component with contextual typing and preserved component shape. */
+/**
+ * @deprecated Use {@linkcode Component.define} instead.
+ * @hidden
+ */
 export function defineComponent<const P extends Component.Object>(component: P): P {
   return component
 }

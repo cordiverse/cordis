@@ -1,8 +1,8 @@
-import { defineComponent } from 'cordis'
+import { Component } from 'cordis'
 import { Cli, Command } from './index.ts'
 import kleur from 'kleur'
 
-export default defineComponent({
+export default Component.define({
   name: 'cli-help',
   inject: ['std:cli'],
   apply(ctx) {

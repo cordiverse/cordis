@@ -1,4 +1,4 @@
-import { defineComponent } from 'cordis'
+import { Component } from 'cordis'
 
 declare module 'cordis' {
   interface Events {
@@ -27,7 +27,7 @@ export interface DaemonConfig {
 // errors raised by writing to an IPC channel whose peer has gone
 const closedErrors = ['EPIPE', 'ECONNRESET', 'ERR_IPC_CHANNEL_CLOSED']
 
-export default defineComponent({
+export default Component.define({
   name: 'daemon',
   * apply(ctx, config: DaemonConfig = {}) {
     let exiting = false
