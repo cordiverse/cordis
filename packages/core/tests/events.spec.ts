@@ -89,42 +89,43 @@ interface Plain extends Pick<EventEmitter<TickEvents>, 'on' | 'once'> {}
 describe('Events', () => {
   it('supports symbol event names across dispatch modes', async () => {
     const { root } = setup()
-    const event = Symbol('event')
+    const sym = Symbol('event')
+    const emitter = new EventEmitter<{ [sym](value: number): number }>(root)
     const callback = mock.fn((value: number) => value)
-    const dispose = root.on(event, callback)
+    const dispose = emitter.on(sym, callback)
 
-    root.emit(event, 1)
-    expect(root.bail(event, 2)).to.equal(2)
-    expect(await root.bailAsync(event, 3)).to.equal(3)
-    await root.emitAsync(event, 4)
+    emitter.emit(sym, 1)
+    expect(emitter.bail(sym, 2)).to.equal(2)
+    expect(await emitter.bailAsync(sym, 3)).to.equal(3)
+    await emitter.emitAsync(sym, 4)
     expect(callback.mock.calls.map(call => call.arguments[0])).to.deep.equal([1, 2, 3, 4])
 
     dispose()
-    root.emit(event, 5)
+    emitter.emit(sym, 5)
     expect(callback.mock.calls).to.have.length(4)
   })
 
   it('forwards deprecated dispatch methods to their replacements', async () => {
     const { root } = setup()
-    const event = Symbol('event')
     const callback = mock.fn((value: number) => value)
-    root.on(event, callback)
+    root.on('test/value', callback)
     root.on('test/cascade', (value, next) => value + next())
 
-    await root.parallel(event, 1)
-    expect(await root.serial(event, 2)).to.equal(2)
+    await root.parallel('test/value', 1)
+    expect(await root.serial('test/value', 2)).to.equal(2)
     expect(root.waterfall('test/cascade', 1, () => 2)).to.equal(3)
     expect(callback.mock.calls.map(call => call.arguments[0])).to.deep.equal([1, 2])
   })
 
-  it('supports symbol event names with ctx.once()', () => {
+  it('supports symbol event names with once()', () => {
     const { root } = setup()
-    const event = Symbol('once')
+    const sym = Symbol('once')
+    const emitter = new EventEmitter<{ [sym](): void }>(root)
     const callback = mock.fn()
-    root.once(event, callback)
+    emitter.once(sym, callback)
 
-    root.emit(event)
-    root.emit(event)
+    emitter.emit(sym)
+    emitter.emit(sym)
     expect(callback.mock.calls).to.have.length(1)
   })
 
@@ -149,7 +150,6 @@ describe('Events', () => {
 
   it('removes empty event buckets after disposal', () => {
     const { root } = setup()
-    const event = Symbol('temporary')
     const first = root.on(event, () => {})
     const second = root.on(event, () => {})
 
@@ -352,13 +352,14 @@ describe('Events', () => {
     dispose()
   })
 
-  it('ctx.emitAsync() labels symbol events', async () => {
+  it('emitAsync() labels symbol events', async () => {
     const { root } = setup()
-    const event = Symbol('emitAsync')
-    root.on(event, () => {
+    const sym = Symbol('emitAsync')
+    const emitter = new EventEmitter<{ [sym](): void }>(root)
+    emitter.on(sym, () => {
       throw new Error('test')
     })
-    const error = await root.emitAsync(event).catch(e => e)
+    const error = await emitter.emitAsync(sym).catch(e => e)
     expect(error).to.be.instanceof(AggregateError)
     expect(error.message).to.equal('one or more listeners of event Symbol(emitAsync) failed')
   })

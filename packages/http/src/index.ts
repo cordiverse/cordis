@@ -129,8 +129,9 @@ export namespace HttpError {
   export type Code = 'TIMEOUT' | 'STATUS_ERROR'
 }
 
-Object.defineProperty(HttpError.prototype, kHttpError, {
-  value: true,
+Object.defineProperties(HttpError.prototype, {
+  name: { value: 'HttpError', writable: true, configurable: true },
+  [kHttpError]: { value: true },
 })
 
 /**

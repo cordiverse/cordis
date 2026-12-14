@@ -98,6 +98,12 @@ export class CliSyntaxError extends Error {
   command = ''
 }
 
+Object.defineProperty(CliSyntaxError.prototype, 'name', {
+  value: 'CliSyntaxError',
+  writable: true,
+  configurable: true,
+})
+
 /** Registered command supporting typed arguments, options, aliases and an action handler. */
 export class Command<A extends any[] = any[], O extends {} = {}> {
   private _arguments: Param[] = []

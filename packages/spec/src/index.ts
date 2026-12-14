@@ -71,7 +71,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Validate `value` against the `SpecConfig` structure and return any Standard Schema issues.
+ * Validate `value` against the `SpecConfig` structure and return any {@link https://standardschema.dev/ | Standard Schema} issues.
  * @experimental
  */
 export function validateSpecConfig(value: unknown): StandardSchemaV1.Issue[] {
@@ -150,7 +150,7 @@ export class Spec {
    */
   static readonly hostKey: unique symbol = Symbol.for('cordis.spec.host')
 
-  /** Standard Schema validator for `SpecConfig`. */
+  /** {@link https://standardschema.dev/ | Standard Schema} validator for `SpecConfig`. */
   static Config: StandardSchemaV1<SpecConfig> = {
     '~standard': {
       version: 1,

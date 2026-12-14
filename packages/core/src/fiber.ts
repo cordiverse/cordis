@@ -102,6 +102,12 @@ export class FiberError extends Error {
   }
 }
 
+Object.defineProperty(FiberError.prototype, 'name', {
+  value: 'FiberError',
+  writable: true,
+  configurable: true,
+})
+
 /** @experimental */
 export namespace FiberError {
   export type Code = keyof typeof messages
@@ -401,7 +407,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   /**
-   * Abort signal for this fiber, aborted when the fiber starts unloading.
+   * Abort signal for the current execution of this fiber, aborted as soon as the fiber stops running.
    * @experimental
    * @see https://cordis.dev/guide/cordis/advanced/fiber#abort-signal
    */

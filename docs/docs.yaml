@@ -8,9 +8,14 @@ sidebar:
       items:
         - advanced/fiber.md
   reference:
-    - text: Cordis
+    - link: cordis/index.md
       items:
+        - cordis/context.md
         - cordis/fiber.md
+        - cordis/component.md
+        - cordis/service.md
+        - cordis/events.md
+        - cordis/utilities.md
     - text: Other Packages
       items:
         - other/timer.md

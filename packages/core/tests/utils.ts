@@ -50,6 +50,7 @@ export class Filter {
 declare module '../src/events.ts' {
   interface Events {
     [event](): void
+    'test/value'(value: number): number
     'test/cascade'(value: number, next: () => number): number
     'test/async-cascade'(value: number, next: () => number): Promise<number>
     '__proto__'(): void

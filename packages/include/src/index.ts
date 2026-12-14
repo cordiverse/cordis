@@ -55,8 +55,6 @@ export interface ConfigIssue {
  * @experimental
  */
 export class ConfigFileError extends Error {
-  name = 'ConfigFileError'
-
   constructor(
     /** Pipeline stage at which the failure occurred. */
     readonly stage: ConfigStage,
@@ -72,10 +70,20 @@ export class ConfigFileError extends Error {
   }
 }
 
+Object.defineProperty(ConfigFileError.prototype, 'name', {
+  value: 'ConfigFileError',
+  writable: true,
+  configurable: true,
+})
+
 /** The file changed or disappeared between the pre-check and the rename. */
-class StaleWriteError extends Error {
-  name = 'StaleWriteError'
-}
+class StaleWriteError extends Error {}
+
+Object.defineProperty(StaleWriteError.prototype, 'name', {
+  value: 'StaleWriteError',
+  writable: true,
+  configurable: true,
+})
 
 function isNotFound(error: unknown) {
   return error instanceof FsError && error.code === 'NotFound'

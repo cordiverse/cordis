@@ -1,7 +1,6 @@
 import { Context } from '../src/index.ts'
 
 declare const ctx: Context
-declare const dynamicEvent: symbol
 declare const ready: unique symbol
 
 declare module '../src/events.ts' {
@@ -17,6 +16,3 @@ ctx.on(ready, count => count.toFixed())
 ctx.bail(ready, 'wrong')
 // @ts-expect-error registered symbol listeners retain their declared parameters
 ctx.on(ready, (count: string) => count.length)
-
-ctx.emit(dynamicEvent, 'dynamic', 1)
-ctx.on(dynamicEvent, (...args) => args)

@@ -11,14 +11,17 @@ function formatPath(path: StandardSchemaV1.Issue['path']) {
 }
 
 /**
- * Error thrown when a value fails Standard Schema validation.
+ * Error thrown when a value fails {@link https://standardschema.dev/ | Standard Schema} validation.
+ * @experimental
  * @instance error
  */
 export class ValidationError extends TypeError {
-  name = 'ValidationError'
-
+  /**
+   * Create a `ValidationError` from {@link https://standardschema.dev/ | Standard Schema} validation issues.
+   * @param message - summary prefix prepended to the formatted issue list (defaults to `'invalid config'`).
+   */
   constructor(
-    /** Standard Schema validation issues reported for the value. */
+    /** {@link https://standardschema.dev/ | Standard Schema} validation issues reported for the value. */
     public issues: readonly StandardSchemaV1.Issue[],
     message = 'invalid config',
   ) {
@@ -31,22 +34,23 @@ export class ValidationError extends TypeError {
     }).join('\n'))
   }
 
-  /** Test whether `error` is a `ValidationError`, including across separate copies of `cordis`. */
+  /** Test whether `error` is a `ValidationError`. */
   static is(error: unknown): error is ValidationError {
     return !!error?.[kValidationError]
   }
 
   /**
    * Extract plain property keys from a Standard Schema issue path.
-   * @experimental
+   * @hidden
    */
   static normalizePath(path: StandardSchemaV1.Issue['path'] = []) {
     return path.map(segment => typeof segment === 'object' ? segment.key : segment)
   }
 }
 
-Object.defineProperty(ValidationError.prototype, kValidationError, {
-  value: true,
+Object.defineProperties(ValidationError.prototype, {
+  name: { value: 'ValidationError', writable: true, configurable: true },
+  [kValidationError]: { value: true },
 })
 
 /**
@@ -107,7 +111,10 @@ export class DisposableList<T extends WeakKey> {
     }
   }
 
-  /** Remove the most recent insertion of `value` from the list. */
+  /**
+   * Remove the most recent insertion of `value` from the list.
+   * @hidden
+   */
   delete(value: T) {
     const sn = this.weak.get(value)
     if (!sn) return
@@ -122,11 +129,13 @@ export class DisposableList<T extends WeakKey> {
     return values
   }
 
+  /** @hidden */
   [Symbol.iterator](): IterableIterator<T> {
     if (!this.head.size) return this.tail.values()
     return [...this.head.values()].reverse().concat([...this.tail.values()]).values()
   }
 
+  /** @hidden */
   [Symbol.for('nodejs.util.inspect.custom')]() {
     return [...this]
   }
