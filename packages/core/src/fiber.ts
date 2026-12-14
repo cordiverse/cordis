@@ -1,7 +1,7 @@
 import { Awaitable, Dict, isNullable } from 'cosmokit'
 import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
-import { Component } from './registry.ts'
+import { Component } from './component.ts'
 import { buildStack, composeError, DisposableList, formatError, getTraceable, isConstructor, isObject, SuppressedError, symbols } from './utils.ts'
 import { Impl } from './reflect.ts'
 

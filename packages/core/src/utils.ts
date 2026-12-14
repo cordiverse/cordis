@@ -1,7 +1,7 @@
 import { defineProperty } from 'cosmokit'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { Context } from './context.ts'
-import type { Component } from './registry.ts'
+import type { Component } from './component.ts'
 import type { Service } from './service.ts'
 
 const kValidationError = Symbol.for('ValidationError')
