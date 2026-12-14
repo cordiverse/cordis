@@ -67,7 +67,7 @@ describe('Include', () => {
         // the write of `a` is held at the rename
         await entered
         app.update('b', { config: { tag: 'b', value: 2 } })
-        await app.include().resolve('b')!.settle()
+        await app.include().resolve('b')!
         expect(app.config('a').value).toBe(2)
         expect(app.config('b').value).toBe(2)
       } finally {

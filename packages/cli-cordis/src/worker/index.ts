@@ -24,8 +24,8 @@ export interface Config {
 
 /**
  * Boot a Cordis application context inside the worker process, installing the
- * logger service, stdio error guards, optional daemon supervision, filesystem
- * services, prelude specs and the entry configuration.
+ * logger service, stdio error guards, filesystem services, prelude specs, the
+ * entry configuration and, once these have loaded, optional daemon supervision.
  * @experimental
  */
 export async function start(config: Config) {
@@ -47,20 +47,21 @@ export async function start(config: Config) {
     ctx.get('std:logger')?.warn(error)
   })
 
-  if (config.daemon.enabled) {
-    await ctx.use(daemon, config.daemon)
-  }
   await ctx.use(Fs, { baseUrl: config.baseUrl })
   await ctx.use(NodeFs)
   if (config.prelude?.length) {
     const hosted = ctx.extend({ [Spec.hostKey]: { ctx } })
     for (const item of config.prelude) {
-      const spec = await hosted.use(Spec, item)
-      await spec?.settle().catch(noop)
+      await hosted.use(Spec, item)
     }
   }
   await ctx.use(Include, {
     path: config.path,
     logger: true,
   })
+  // Load the daemon after startup so it announces `start` only on success;
+  // the parent does not restart a worker that exits before `start`.
+  if (config.daemon.enabled) {
+    await ctx.use(daemon, config.daemon)
+  }
 }

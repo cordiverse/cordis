@@ -256,8 +256,8 @@ describe('Include sync', () => {
       await entered
       // meanwhile the outer declaration adds a patch, which is accepted at once
       app.update('inc', { config: { path: `./${inner}`, patches: raw([patch, { id: 'b', disabled: true }]) } })
-      await app.include().resolve('inc')!.settle()
-      await app.inc().resolve('b')?.settle()
+      await app.include().resolve('inc')!
+      await app.inc().resolve('b')
       expect(app.config('b')).toBeUndefined()
     } finally {
       open()
@@ -282,7 +282,7 @@ describe('Include sync', () => {
       app.inc().update('a', {}, 'g')
       await entered
       app.update('inc', { config: { path: `./${inner}`, patches: raw([patch, { id: 'b', disabled: true }]) } })
-      await app.include().resolve('inc')!.settle()
+      await app.include().resolve('inc')!
     } finally {
       open()
     }
@@ -308,7 +308,7 @@ describe('Include sync', () => {
       await entered
       // the override goes away while the change to it is written
       app.update('inc', { config: { path: `./${inner}`, patches: raw([]) } })
-      await app.include().resolve('inc')!.settle()
+      await app.include().resolve('inc')!
     } finally {
       open()
     }
@@ -394,7 +394,7 @@ describe('Include sync', () => {
       app.inc().update('x', { config: { tag: 'x', value: 2 } })
       // the tree holds both changes while they are written
       await entered
-      await app.inc().resolve('x')!.settle()
+      await app.inc().resolve('x')!
       expect(app.config('x').value).toBe(2)
       expect(app.logs('error')).toEqual([])
     } finally {

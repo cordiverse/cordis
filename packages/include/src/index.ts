@@ -420,7 +420,7 @@ export class Include implements SpecHost {
       }
       const revision = this._revision
       const specs = [...this._specs.values()]
-      const results = await Promise.allSettled(specs.map(spec => spec.settle()))
+      const results = await Promise.allSettled(specs)
       if (this._draining || root?.inertia || this._dying.size || this._revision !== revision) continue
       const current = [...this._specs.values()]
       if (current.length !== specs.length || current.some(spec => !specs.includes(spec) || spec.inertia)) continue

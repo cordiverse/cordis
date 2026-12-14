@@ -52,7 +52,7 @@ export class Group {
   }
 
   /** The spec fiber of each child, by `id`. */
-  private _children = new Map<string, Fiber>()
+  private _children = new Map<string, Fiber<Spec>>()
   /** The unloading of the spec fibers of the removed children. */
   private _dying = new Set<Promise<unknown>>()
   /** Incremented on every reconciliation and write-back. */
@@ -142,11 +142,7 @@ export class Group {
       }
       const revision = this._revision
       const children = [...this._children.values()]
-      const results = await Promise.allSettled(children.map(async (fiber) => {
-        // the spec fiber constructs the `Spec` when it loads
-        await fiber
-        await fiber.ctx[Spec.key]!.settle()
-      }))
+      const results = await Promise.allSettled(children)
       // the group changed while waiting
       if (fiber.inertia || this._revision !== revision) continue
       const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : [])
