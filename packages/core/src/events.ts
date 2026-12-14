@@ -288,15 +288,10 @@ export class EventEmitter<E = Events> {
 
   /**
    * Register an event listener that is removed when the fiber of its owner context unloads.
-   * @param options - listener options; a boolean is shorthand for `{ prepend }`.
    * @returns a disposer that unregisters the listener.
    */
-  on<K extends keyof E>(name: K, listener: E[K], options?: boolean | EventOptions): Disposable<void>
-  on(name: keyof any, listener: any, options?: boolean | EventOptions) {
-    if (typeof options !== 'object') {
-      options = { prepend: options }
-    }
-
+  on<K extends keyof E>(name: K, listener: E[K], options?: EventOptions): Disposable<void>
+  on(name: keyof any, listener: any, options: EventOptions = {}) {
     this.ctx.fiber.assertRunning()
     listener = this.ctx[symbols.services]['bind'](listener)
     const label = `${this.options.label ?? 'ctx'}.on(${typeof name === 'symbol' ? name.toString() : JSON.stringify(name)})`
@@ -307,11 +302,10 @@ export class EventEmitter<E = Events> {
 
   /**
    * Register an event listener that unregisters itself upon its first invocation.
-   * @param options - listener options; a boolean is shorthand for `{ prepend }`.
    * @returns a disposer that unregisters the listener before it fires.
    */
-  once<K extends keyof E>(name: K, listener: E[K], options?: boolean | EventOptions): Disposable<void>
-  once(name: keyof any, listener: any, options?: boolean | EventOptions) {
+  once<K extends keyof E>(name: K, listener: E[K], options?: EventOptions): Disposable<void>
+  once(name: keyof any, listener: any, options?: EventOptions) {
     let called = false
     let registering = true
     const dispose = this.on(name as any, function (this: any, ...args: any[]) {
