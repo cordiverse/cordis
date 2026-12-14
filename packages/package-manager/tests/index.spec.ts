@@ -153,6 +153,45 @@ function fixture(name: string) {
   return fixtures.find(fixture => fixture.name === name)!
 }
 
+/** The projects that the service rejects: a name, a fixture, its files and the extra fields of its manifest. */
+const preconditions: [string, Fixture, Record<string, string>, object?][] = [
+  ['npm with a nested strategy', fixture('npm'), { '.npmrc': 'install-strategy=nested\n' }],
+  ['npm with a linked strategy', fixture('npm'), { '.npmrc': 'install-strategy=linked\n' }],
+  ['pnpm with pnp', fixture('pnpm'), { 'pnpm-workspace.yaml': 'nodeLinker: pnp\n' }],
+  ['pnpm 9 with an isolated layout', { ...fixture('pnpm isolated'), packageManager: async () => 'pnpm@9.15.4' }, {}],
+  ['pnpm with a global virtual store', fixture('pnpm isolated'), { 'pnpm-workspace.yaml': 'enableGlobalVirtualStore: true\n' }],
+  ['yarn classic with pnp in the manifest', fixture('yarn classic'), { 'yarn.lock': '' }, { installConfig: { pnp: true } }],
+  ['yarn classic with pnp in .yarnrc', fixture('yarn classic'), { '.yarnrc': '--install.pnp true\n', 'yarn.lock': '' }],
+  ['yarn classic with a modules folder', fixture('yarn classic'), { '.yarnrc': '--modules-folder lib\n', 'yarn.lock': '' }],
+  ['yarn classic with a meta folder', fixture('yarn classic'), { '.yarnrc': 'enable-meta-folder true\n', 'yarn.lock': '' }],
+  ['yarn berry with pnp', fixture('yarn berry'), { '.yarnrc.yml': 'nodeLinker: pnp\n', 'yarn.lock': '' }],
+]
+
+/**
+ * Fetches every agent that the tests start through Corepack. A download that
+ * Corepack starts on the first use of an agent has no timeout, so a stalled
+ * connection would fail the first test that uses it at the 60-second limit of
+ * detecting the agent. Each attempt fails after 60 seconds without output.
+ */
+async function prefetchAgents() {
+  const specs = new Set<string>()
+  for (const fixture of [...fixtures, ...preconditions.map(([, fixture]) => fixture)]) {
+    if (fixture.kind !== 'npm') specs.add(await fixture.packageManager())
+  }
+  const env = createEnv()
+  const corepack = which('corepack', env)
+  if (!corepack) throw new Error('corepack is not found in PATH')
+  for (let attempt = 1; ; attempt++) {
+    try {
+      // `--cache-only` leaves the default versions of Corepack unchanged
+      await run(corepack, ['install', '-g', '--cache-only', ...specs], { cwd: temp, env, timeout: 60000 })
+      return
+    } catch (error) {
+      if (attempt === 3) throw new Error(`Corepack failed to fetch ${[...specs].join(', ')}`, { cause: error })
+    }
+  }
+}
+
 let counter = 0
 
 function createProject(files: Record<string, string>) {
@@ -280,11 +319,13 @@ function expectRestored(before: ReturnType<typeof snapshot>, after: ReturnType<t
   expect(packageFiles(after.tree)).to.deep.equal(packageFiles(before.tree))
 }
 
+// the prefetch makes up to three attempts of 60 seconds each without output
 beforeAll(async () => {
   rmSync(temp, { recursive: true, force: true })
   mkdirSync(temp, { recursive: true })
   await registry.start()
-})
+  await prefetchAgents()
+}, 240000)
 
 afterAll(async () => {
   await registry.stop()
@@ -412,18 +453,7 @@ describe('preconditions', () => {
     expect(readFileSync(join(dir, 'package.json'), 'utf8')).to.equal('{ "name": "project" }\n')
   })
 
-  it.each([
-    ['npm with a nested strategy', fixture('npm'), { '.npmrc': 'install-strategy=nested\n' }],
-    ['npm with a linked strategy', fixture('npm'), { '.npmrc': 'install-strategy=linked\n' }],
-    ['pnpm with pnp', fixture('pnpm'), { 'pnpm-workspace.yaml': 'nodeLinker: pnp\n' }],
-    ['pnpm 9 with an isolated layout', { ...fixture('pnpm isolated'), packageManager: async () => 'pnpm@9.15.4' }, {}],
-    ['pnpm with a global virtual store', fixture('pnpm isolated'), { 'pnpm-workspace.yaml': 'enableGlobalVirtualStore: true\n' }],
-    ['yarn classic with pnp in the manifest', fixture('yarn classic'), { 'yarn.lock': '' }, { installConfig: { pnp: true } }],
-    ['yarn classic with pnp in .yarnrc', fixture('yarn classic'), { '.yarnrc': '--install.pnp true\n', 'yarn.lock': '' }],
-    ['yarn classic with a modules folder', fixture('yarn classic'), { '.yarnrc': '--modules-folder lib\n', 'yarn.lock': '' }],
-    ['yarn classic with a meta folder', fixture('yarn classic'), { '.yarnrc': 'enable-meta-folder true\n', 'yarn.lock': '' }],
-    ['yarn berry with pnp', fixture('yarn berry'), { '.yarnrc.yml': 'nodeLinker: pnp\n', 'yarn.lock': '' }],
-  ] as [string, Fixture, Record<string, string>, object?][])('rejects %s', async (_, fixture, files, extra = {}) => {
+  it.each(preconditions)('rejects %s', async (_, fixture, files, extra = {}) => {
     const manifest = JSON.stringify({ name: 'project', packageManager: await fixture.packageManager(), ...extra })
     const dir = createProject({ 'package.json': manifest, ...files })
     const pm = await setup(dir)
