@@ -40,7 +40,7 @@ export interface Request {
   formData(): Promise<FormData>
   /** Parse the request body as JSON. */
   json(): Promise<any>
-  /** Parse the request body as JSON and validate it with a Standard Schema validator, throwing `ValidationError` on failure. */
+  /** Parse the request body as JSON and validate it with a {@link https://standardschema.dev/ | Standard Schema} validator, throwing `ValidationError` on failure. */
   json<S extends StandardSchemaV1>(schema: S): Promise<StandardSchemaV1.InferOutput<S>>
   /** Read the request body as UTF-8 text. */
   text(): Promise<string>

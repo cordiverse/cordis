@@ -2,8 +2,8 @@
 
 Represents an instantiation of a component, managing its lifecycle, effects, configuration updates and active tasks.
 
-::: info
-See: [Fiber](../../guide/advanced/fiber.md)
+::: see
+[Fiber](../../guide/advanced/fiber.md)
 :::
 
 ## Context

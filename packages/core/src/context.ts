@@ -27,7 +27,7 @@ export interface Context {
    */
   [symbols.events]: EventEmitter<Events>
   /**
-   * Service registry backing the context proxy.
+   * Service registry.
    * @experimental
    */
   [symbols.services]: ServiceRegistry
@@ -45,7 +45,7 @@ export interface Context {
  * @instance ctx
  */
 export class Context {
-  /** Symbol key for the root context (`ctx[Context.root]`). */
+  /** Symbol key for the root context ({@linkcode ctx[Context.root]}). */
   static readonly root: unique symbol = symbols.root
   /**
    * Symbol key for a context's listener filter predicate consulted during event dispatch.
@@ -53,28 +53,28 @@ export class Context {
    * @hidden
    */
   static readonly filter: unique symbol = symbols.filter
-  /** Symbol key for the service isolation map (`ctx[Context.isolate]`). */
+  /** Symbol key for the service isolation map ({@linkcode ctx[Context.isolate]}). */
   static readonly isolate: unique symbol = symbols.isolate
-  /** Symbol key for the service interception map (`ctx[Context.intercept]`). */
+  /** Symbol key for the service interception map ({@linkcode ctx[Context.intercept]}). */
   static readonly intercept: unique symbol = symbols.intercept
   /**
-   * Symbol key for the event bus (`ctx[Context.events]`).
+   * Symbol key for the event bus ({@linkcode ctx[Context.events]}).
    * @experimental
    * @hidden
    */
   static readonly events: unique symbol = symbols.events
   /**
-   * Symbol key for the service registry (`ctx[Context.services]`).
+   * Symbol key for the service registry ({@linkcode ctx[Context.services]}).
    * @experimental
    */
   static readonly services: unique symbol = symbols.services
   /**
-   * Symbol key for the component registry (`ctx[Context.components]`).
+   * Symbol key for the component registry ({@linkcode ctx[Context.components]}).
    * @experimental
    */
   static readonly components: unique symbol = symbols.components
 
-  /** Test whether `value` is a Cordis context, including across realms and separate copies of `cordis`. */
+  /** Test whether `value` is a Cordis context. */
   static is(value: any): value is Context {
     return !!value?.[Context.is as any]
   }
@@ -84,7 +84,7 @@ export class Context {
     Context.prototype[Context.is as any] = true
   }
 
-  /** Create a root context with the built-in services installed. */
+  /** Create a root context. */
   constructor() {
     this[symbols.isolate] = Object.create(null)
     this[symbols.intercept] = Object.create(null)

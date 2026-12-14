@@ -3,7 +3,7 @@ import { Context } from './context.ts'
 import { locate } from './reflect.ts'
 import { createCallable, joinPrototype, symbols, Tracker } from './utils.ts'
 
-/** Base class for services registered on `Context`. */
+/** Base class for services registered on {@linkcode Context}. */
 export abstract class Service<out T = never> {
   /** Symbol key for an optional instance method run after class construction; its return value is collected as an effect. */
   static readonly init: unique symbol = symbols.init
@@ -30,6 +30,7 @@ export abstract class Service<out T = never> {
   /**
    * Symbol key for context-tracing metadata attached to tracked objects.
    * @experimental
+   * @hidden
    */
   static readonly tracker: unique symbol = symbols.tracker
   /**
@@ -43,10 +44,11 @@ export abstract class Service<out T = never> {
    */
   static readonly resolveIntercept: unique symbol = symbols.resolveIntercept
 
+  /** @hidden */
   declare [symbols.metadata]: T
 
   /** The service name under which this instance is registered. */
-  name!: string
+  private name!: string
 
   /** Register this instance as service `name` on `ctx`. */
   constructor(
@@ -73,6 +75,7 @@ export abstract class Service<out T = never> {
   /**
    * Default event filter matching contexts in the same isolation realm for this service.
    * @experimental
+   * @hidden
    */
   protected [symbols.filter](ctx: Context) {
     return ctx[symbols.isolate][this.name] === this.ctx[symbols.isolate][this.name]
@@ -103,8 +106,8 @@ export abstract class Service<out T = never> {
 
   /**
    * Resolve the effective intercept metadata for the current caller by combining
-   * the admitting fiber's `inject` metadata and ancestor `ctx.intercept()`
-   * entries through `[Service.mergeIntercept]`.
+   * the admitting fiber's `inject` metadata and ancestor {@linkcode Context#intercept}
+   * entries through {@linkcode Service.mergeIntercept | [Service.mergeIntercept]}.
    * @experimental
    */
   [symbols.resolveIntercept](): T {
@@ -122,6 +125,7 @@ export abstract class Service<out T = never> {
     return merge.apply(this, values)
   }
 
+  /** @hidden */
   static [Symbol.hasInstance](instance: any) {
     if (!instance) return false
     let constructor = instance.constructor

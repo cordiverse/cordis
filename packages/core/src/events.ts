@@ -17,6 +17,10 @@ declare module './context.ts' {
   export interface Context extends Pick<EventEmitter<Events>, EventEmitter.Method | 'parallel' | 'serial' | 'waterfall'> {}
 }
 
+/**
+ * Options of an event listener, accepted by `on()` and `once()`.
+ * @instance options
+ */
 export interface EventOptions {
   /** Insert the listener before existing listeners for the same event. */
   prepend?: boolean
@@ -61,17 +65,19 @@ export namespace EventEmitter {
 }
 
 /**
- * Event dispatch and subscription, held by a host object as a property.
+ * Typed event subscription and dispatch with automatic listener cleanup when a component unloads.
  *
- * - A listener is registered as an effect of its owner context, and is removed when the fiber of that context unloads.
- * - The owner context is the use-site context through which the emitter is accessed if it is reached through a traced object, such as a service, or `ctx` otherwise.
- *
- * The event bus installed as `ctx[Context.events]` is an instance whose dispatch and subscription methods are mixed onto `Context`.
+ * - Each listener is removed automatically when the fiber of its owner context unloads.
+ * - When reached through a traced object (such as a service), the owner context is the use-site context; otherwise it is `ctx`.
  * @instance events
  */
 export class EventEmitter<E = Events> {
   private _hooks: Record<keyof any, Hook[]> = Object.create(null)
 
+  /**
+   * Create an `EventEmitter` scoped to `ctx`.
+   * @expandType EventEmitter.Options section
+   */
   constructor(
     private ctx: Context,
     private options: EventEmitter.Options = {},
@@ -89,6 +95,7 @@ export class EventEmitter<E = Events> {
    * Define `methods` on `proto`, each forwarding to the emitter held in `property` of the receiver.
    * Throws if `proto` already defines one of `methods`.
    * @experimental
+   * @expandType EventEmitter.Method
    */
   static mixin(proto: {}, property: string, methods: readonly EventEmitter.Method[]) {
     for (const key of methods) {
@@ -342,7 +349,6 @@ export function forwardInternal(this: Context, name: keyof any, listener: any, o
 }
 
 export interface Events {
-  [key: symbol]: (...args: any[]) => any
   /**
    * @experimental
    * @deprecated Use `ctx[Context.components].on('fiber')` instead.

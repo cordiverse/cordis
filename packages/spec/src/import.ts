@@ -26,13 +26,18 @@ function toPath(url: string) {
 }
 
 export class ModuleNotFoundError extends Error {
-  name = 'ModuleNotFoundError'
   code = 'ERR_MODULE_NOT_FOUND'
 
   constructor(public specifier: string, message: string) {
     super(message)
   }
 }
+
+Object.defineProperty(ModuleNotFoundError.prototype, 'name', {
+  value: 'ModuleNotFoundError',
+  writable: true,
+  configurable: true,
+})
 
 /**
  * The `import` method of Node's internal ESM loader.

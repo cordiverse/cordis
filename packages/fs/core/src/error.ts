@@ -10,7 +10,6 @@ export class FsError extends Error {
     return !!(value as any)?.[kFsError]
   }
 
-  name = 'FsError'
   declare [kFsError]: true
 
   constructor(
@@ -25,7 +24,10 @@ export class FsError extends Error {
   }
 }
 
-FsError.prototype[kFsError] = true
+Object.defineProperties(FsError.prototype, {
+  name: { value: 'FsError', writable: true, configurable: true },
+  [kFsError]: { value: true },
+})
 
 export namespace FsError {
   export type Code =

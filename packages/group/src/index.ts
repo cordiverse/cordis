@@ -39,7 +39,7 @@ export class Group {
   /** @internal */
   static readonly key: unique symbol = Symbol.for('cordis.group')
 
-  /** Standard Schema validator for a group's `SpecConfig[]` declarations. */
+  /** {@link https://standardschema.dev/ | Standard Schema} validator for a group's `SpecConfig[]` declarations. */
   static Config: StandardSchemaV1<SpecConfig[]> = {
     '~standard': {
       version: 1,

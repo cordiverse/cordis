@@ -72,21 +72,33 @@ export namespace Inject {
   }
 }
 
+/**
+ * A component definition passed to {@link Context.use}: a function, a class or an object with an `apply` method.
+ *
+ * - All three shapes receive `(ctx, config)` and accept the metadata properties of {@link Component.Base}.
+ * - A function or `apply` method may return an effect (such as a cleanup function) that is reverted on unload; a class component can define `[Service.init]()` for the same purpose.
+ * @expandType Component.Function code
+ * @expandType Component.Constructor code
+ * @expandType Component.Object code
+ * @expandType Component.Base section
+ */
 export type Component<T = any> =
   | Component.Function<T>
   | Component.Constructor<T>
   | Component.Object<T>
 
 export namespace Component {
+  /**
+   * Shared metadata properties accepted on any {@link Component} shape.
+   * @instance component
+   */
   export interface Base<T = any> {
     /** Display name used for fiber diagnostics and default logger names. */
     name?: string
-    /** Standard Schema validator applied to configuration before activation or update. */
+    /** {@link https://standardschema.dev/ | Standard Schema} validator applied to configuration before activation or update. */
     Config?: StandardSchemaV1<any, T>
-    /** Services required before the component activates. */
+    /** Services required before the component activates, as an array of service names or a map from service name to interception metadata. */
     inject?: Inject
-    /** Service names whose intercept metadata the component declares it consumes. */
-    intercept?: Dict<boolean>
   }
 
   export interface Transform<S, T> {
@@ -109,6 +121,7 @@ export namespace Component {
   /**
    * Shared runtime record tracking all live fibers for a registered component callback.
    * @experimental
+   * @hidden
    */
   export interface Runtime {
     /** Display name copied from the first registered component shape. */
@@ -152,33 +165,20 @@ export function defineComponent<const P extends Component.Object>(component: P):
 }
 
 declare module './context.ts' {
-  export interface Context {
-    /**
-     * Run `callback` as a child component whenever all services in `deps` are
-     * available, unloading and re-running it when a dependency changes.
-     */
-    inject(deps: Inject, callback: Component.Function<void>): Fiber<void>
-    /**
-     * Instantiate `component` in the current context and return its `Fiber`.
-     * Awaiting the returned fiber waits until it settles; see `Fiber.then()`.
-     */
-    use<P extends Component>(component: P, ...args: Component.Args<P>): Fiber<Component.Instance<P>>
-    /** @deprecated Use `ctx.use()` instead. */
-    plugin<P extends Component>(component: P, ...args: Component.Args<P>): Fiber<Component.Instance<P>>
-  }
+  interface Context extends Pick<ComponentRegistry, 'inject' | 'use' | 'plugin'> {}
 }
 
 export namespace ComponentRegistry {
   export interface Events {
     /**
-     * A component fiber was registered in the registry, or removed with its `uid` cleared to `null` on disposal.
+     * A component fiber was registered in the registry, or removed on disposal.
      * Listeners must not change the fiber's state.
      * @experimental
      * @dispatch emit
      */
     fiber(fiber: Fiber): void
     /**
-     * A fiber was reassigned to a replacement component by `components.replace()`,
+     * A fiber was reassigned to a replacement component by {@link ComponentRegistry.replace},
      * after its dependencies are re-checked and before the fiber restarts.
      * Listeners must not change the fiber's state.
      * @experimental
@@ -186,7 +186,7 @@ export namespace ComponentRegistry {
      */
     replace(fiber: Fiber): void
     /**
-     * A fiber transitioned to a new `FiberState`.
+     * A fiber transitioned to a new {@linkcode FiberState}.
      * Listeners must not change the fiber's state.
      * @experimental
      * @dispatch emit
@@ -194,7 +194,7 @@ export namespace ComponentRegistry {
     status(fiber: Fiber, oldValue: FiberState): void
     /**
      * Resolve a fiber's raw configuration before activation or update.
-     * The built-in listener validates the result of `next()` against `fiber.runtime.Config`.
+     * The built-in listener validates the result of `next()` against the component's `Config` schema.
      * Listeners must not change the fiber's state.
      * @experimental
      * @dispatch cascade
@@ -213,7 +213,7 @@ export namespace ComponentRegistry {
 export interface ComponentRegistry extends Pick<EventEmitter<ComponentRegistry.Events>, 'on'> {}
 
 /**
- * Component registry installed as `ctx[Context.components]`, managing component runtimes and their fibers.
+ * Component registry installed as `ctx[Context.components]`, managing registered components and their fibers.
  * @instance components
  */
 export class ComponentRegistry {
@@ -260,6 +260,7 @@ export class ComponentRegistry {
    * Extract the identifying executable function from `component`.
    * @returns the executable function, or `undefined` if `component` is invalid.
    * @experimental
+   * @hidden
    */
   resolve(component: Component): Function | undefined {
     // component.apply may throw
@@ -290,6 +291,7 @@ export class ComponentRegistry {
   /**
    * Return the runtime record for `component` (following replacement aliases), or `undefined` if not registered.
    * @experimental
+   * @hidden
    */
   get(component: Component) {
     const key = this._forward(component)?.[0]
@@ -299,6 +301,7 @@ export class ComponentRegistry {
   /**
    * Return whether `component` (or its replacement alias) has a registered runtime.
    * @experimental
+   * @hidden
    */
   has(component: Component) {
     const key = this._forward(component)?.[0]
@@ -310,8 +313,10 @@ export class ComponentRegistry {
   }
 
   /**
-   * Replace `oldComponent` with `newComponent`, forwarding future references
-   * and restarting all live fibers of `oldComponent` under `newComponent`.
+   * Replace `oldComponent` with `newComponent`.
+   *
+   * - Reassigns and restarts all live fibers of `oldComponent` under `newComponent`.
+   * - Redirects subsequent calls using `oldComponent` (such as `ctx.use(oldComponent)`) to `newComponent`.
    * @returns the live fibers that were reassigned.
    * @experimental
    */
@@ -344,6 +349,7 @@ export class ComponentRegistry {
   /**
    * Iterate the identifying callback functions of registered runtimes.
    * @experimental
+   * @hidden
    */
   keys() {
     return this._internal.keys()
@@ -352,6 +358,7 @@ export class ComponentRegistry {
   /**
    * Iterate the registered `Component.Runtime` records.
    * @experimental
+   * @hidden
    */
   values() {
     return this._internal.values()
@@ -360,6 +367,7 @@ export class ComponentRegistry {
   /**
    * Iterate `[callback, runtime]` pairs of registered runtimes.
    * @experimental
+   * @hidden
    */
   entries() {
     return this._internal.entries()
@@ -368,30 +376,53 @@ export class ComponentRegistry {
   /**
    * Invoke `callback` for each registered runtime and its identifying callback.
    * @experimental
+   * @hidden
    */
   forEach(callback: (value: Component.Runtime, key: Function) => void) {
     return this._internal.forEach(callback)
   }
 
-  /** @see Context.inject */
-  inject(inject: Inject, callback: Component.Function<void>): Fiber<void> {
-    return this.use({ inject, apply: callback, name: callback.name })
+  /**
+   * Run `callback` as a child component whenever all services in `deps` are
+   * available, unloading and re-running it when a dependency changes.
+   * Shorthand for `ctx.use({ inject: deps, apply: callback })`.
+   */
+  inject(deps: Inject, callback: Component.Function<void>): Fiber<void> {
+    return this.use({ inject: deps, apply: callback, name: callback.name })
   }
 
   /**
-   * @deprecated Use `use()` instead.
+   * @deprecated Use {@linkcode Context.use} instead.
    * @hidden
    */
-  plugin<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): Fiber<Component.Instance<P>> {
+  plugin<P extends Component>(component: P, ...args: Component.Args<P>): Fiber<Component.Instance<P>>
+  /**
+   * @deprecated Use {@linkcode Context.use} instead.
+   * @hidden
+   */
+  plugin<P extends Component>(component: P, config: any, options: Fiber.Options | undefined): Fiber<Component.Instance<P>>
+  plugin(component: Component, config?: any, options: Fiber.Options = {}) {
     const getStack = options.getStack ?? buildStack()
     return this.use(component, config, { ...options, getStack })
   }
 
   /**
-   * @param options - lifecycle hooks and stack-capture options for the fiber.
-   * @see Context.use
+   * Instantiate `component` in the current context and return its {@linkcode Fiber}.
+   * Awaiting the returned fiber waits until it settles; see {@link Fiber.then}.
+   * @hidden
    */
-  use<P extends Component>(component: P, config?: any, options: Fiber.Options = {}): Fiber<Component.Instance<P>> {
+  use<P extends Component>(component: P, ...args: Component.Args<P>): Fiber<Component.Instance<P>>
+  use<P extends Component>(
+    component: P,
+    config: any,
+    /**
+     * lifecycle hooks and stack-capture options for the fiber.
+     * @experimental
+     * @hidden
+     */
+    options: Fiber.Options | undefined,
+  ): Fiber<Component.Instance<P>>
+  use(component: Component, config?: any, options: Fiber.Options = {}) {
     const getStack = options.getStack ?? buildStack()
     // check if it's a valid component
     const forwarded = this._forward(component)

@@ -76,6 +76,12 @@ class SkipError extends Error {
   }
 }
 
+Object.defineProperty(SkipError.prototype, 'name', {
+  value: 'SkipError',
+  writable: true,
+  configurable: true,
+})
+
 /**
  * Whether a resolution records a request that may resolve elsewhere later,
  * unlike a URL or an absolute path, which resolves to itself.

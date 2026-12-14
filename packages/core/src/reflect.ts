@@ -145,14 +145,14 @@ export namespace ServiceRegistry {
      */
     service(this: Context, name: string, value: any): void
     /**
-     * Intercept a non-accessor service property read on a component context proxy.
+     * Intercept a service property read on a component context.
      * Throwing `error` produces an `Error` with the caller's stack trace.
      * @experimental
      * @dispatch cascade
      */
     get(ctx: Context, name: string, error: Error, next: () => any): any
     /**
-     * Intercept a non-accessor service property assignment on a context proxy.
+     * Intercept a service property assignment on a context.
      * Throwing `error` produces an `Error` with the caller's stack trace.
      * @experimental
      * @dispatch cascade
@@ -164,7 +164,7 @@ export namespace ServiceRegistry {
 export interface ServiceRegistry extends Pick<EventEmitter<ServiceRegistry.Events>, 'on'> {}
 
 /**
- * Service registry installed as `ctx[Context.services]`, backing the context proxy, service store, accessors and mixins.
+ * Service registry installed as `ctx[Context.services]`, managing service registration, resolution and notifications.
  * @instance services
  */
 export class ServiceRegistry {
@@ -324,7 +324,7 @@ export class ServiceRegistry {
   /**
    * Register a service implementation that is removed on unload.
    *
-   * - Throws if `name` is already declared as an accessor or already provided in the same isolation realm.
+   * - Throws if `name` is already declared on `Context` or already provided in the same isolation realm.
    * - Disposal notifies dependents and waits for all dependent fibers to finish unloading before withdrawing the provision.
    * @param check - optional availability predicate evaluated in a dependent's context.
    * @returns a disposer that unregisters the service.
