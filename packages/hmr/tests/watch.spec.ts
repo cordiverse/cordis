@@ -95,9 +95,8 @@ describe('Hmr with fs', () => {
 
   async function mount(name: string) {
     const f = ctx.extend({ [Spec.hostKey]: { ctx } }).use(Spec, { name })
-    const instance = await f
     specs.push(f)
-    await instance!.settle()
+    await f
   }
 
   async function load(name: string, content: string) {

@@ -15,6 +15,7 @@ declare module 'cordis' {
   interface Context {
     /**
      * The nearest `Spec` instance of this context.
+     * `Spec` is a thenable, so awaiting it or returning it from an async function settles with its declaration.
      * @experimental
      */
     spec: Spec
@@ -136,7 +137,7 @@ function within(table: Dict<symbol> | null, boundary: Dict<symbol>, name: string
 
 /**
  * Realizes the declaration of a component within the lifecycle of its spec fiber,
- * and exposes `update()` and `settle()` for reconciling and awaiting it.
+ * exposing `update()` to reconcile it and `then()` to await its settlement.
  */
 export class Spec {
   /**
@@ -267,23 +268,60 @@ export class Spec {
   }
 
   /**
-   * The lifecycle state of this spec, which is the first that applies of:
-   * - the state of the spec fiber, if it is neither `ACTIVE` nor `UPDATING`;
-   * - `FAILED`, if any field of the config fails to evaluate, or the component fails to import;
-   * - `LOADING`, while the component specified by `name` is being imported;
-   * - `PENDING`, while waiting for the services of `inject`;
-   * - `undefined`, if there is no `fiber` or its state is `DISPOSED`;
-   * - the state of `fiber`.
+   * The lifecycle state of this spec, which is `snapshot?.state`.
    * @experimental
    */
   get state(): FiberState | undefined {
+    return this.snapshot?.state
+  }
+
+  /**
+   * Snapshot of the lifecycle state of this spec, which is the first that applies of:
+   * - the snapshot of the spec fiber, if it is not `ACTIVE`;
+   * - the snapshot of `fiber`, if its `uid` is `null` and it has not settled (e.g. `UNLOADING` after the component is disabled);
+   * - `FAILED`, if `inject` fails to evaluate;
+   * - the snapshot of the fiber that declares the services of `inject`, if it is not `ACTIVE` (e.g. `PENDING` while waiting for them);
+   * - `FAILED`, if any other field of the config fails to evaluate, or the component fails to import;
+   * - `LOADING`, while the component specified by `name` is being imported;
+   * - the snapshot of `fiber`, if its `uid` is not `null`;
+   * - `undefined` otherwise, as no component is running.
+   *
+   * A settled state implies that no work of this spec is in flight.
+   * @experimental
+   */
+  get snapshot(): Fiber.Snapshot | undefined {
+    // The result is the snapshot of the first stage, from the outermost, that is not `ACTIVE`.
+    // Two requirements of fibers determine the order:
+    // - a settled state is reported only when no work is in flight;
+    // - a stage takes precedence over the stages that it creates on load and releases on unload.
+    // Branches that never hold at the same time are unordered.
+
+    // the spec fiber, which creates every stage and waits for a detached inner fiber on unload
     const specFiber = this.ctx.fiber
-    if (!specFiber.isReady) return specFiber.state
-    if (this._failure || this._runtime?.['_failure']) return FiberState.FAILED
-    if (this._runtime?.['_importTask']) return FiberState.LOADING
-    if (this._outerFiber && !this._outerFiber.isReady) return FiberState.PENDING
+    if (specFiber.state !== FiberState.ACTIVE) return specFiber.snapshot
+
+    // A detached inner fiber that has not settled is in flight, while the stages below
+    // may already report a settled state, e.g. a failure or the outer fiber in `PENDING`.
+    // It never coexists with a live inner fiber.
     const inner = this._innerFiber
-    if (inner && inner.state !== FiberState.DISPOSED) return inner.state
+    if (inner?.uid === null && inner.state !== FiberState.DISPOSED) return inner.snapshot
+
+    // The failure of `inject`, settled, hence after a detached inner fiber.
+    // It removes the outer fiber and the runtime, so it excludes the stages below.
+    if (this._failure) return { state: FiberState.FAILED, error: this._failure.error }
+
+    // the outer fiber, which creates the runtime
+    const outer = this._outerFiber
+    if (outer && outer.state !== FiberState.ACTIVE) return outer.snapshot
+
+    // The runtime and the inner fiber that it creates, hence after the outer fiber.
+    // They are mutually exclusive:
+    // - a failure stops the import and the inner fiber;
+    // - an import starts without a live inner fiber, and ends as it creates one.
+    const runtime = this._runtime
+    if (runtime?.['_failure']) return { state: FiberState.FAILED, error: runtime['_failure'].error }
+    if (runtime?.['_importTask']) return { state: FiberState.LOADING, inertia: runtime['_importTask'].promise }
+    if (inner && inner.uid !== null) return inner.snapshot
   }
 
   /** Update the declaration through the spec fiber. */
@@ -456,23 +494,50 @@ export class Spec {
     }
   }
 
-  /** The pending work of this declaration, or `undefined` when it is idle. */
+  /**
+   * The pending work of this declaration, or `undefined` when it is idle.
+   * @experimental
+   */
   get inertia(): Promise<unknown> | undefined {
+    const inner = this._innerFiber
     return this.ctx.fiber.inertia
       ?? this._outerFiber?.inertia
-      ?? (this._innerFiber?.uid === null ? this._innerFiber.then(noop, noop) : undefined)
+      // a detached inner fiber stays in place for a few microtasks after it settles
+      ?? (inner?.uid === null && inner.state !== FiberState.DISPOSED ? inner.then(noop, noop) : undefined)
       ?? this._runtime?.['_pending']()
   }
 
-  /** Wait until all pending work of this spec and its inner fiber have settled. */
-  async settle(): Promise<void> {
-    for (let task = this.inertia; task; task = this.inertia) await task
-    await this.ctx.fiber
-    if (this._failure) throw this._failure.error
-    await this._outerFiber
-    const failure = this._runtime?.['_failure']
-    if (failure) throw failure.error
-    await this._innerFiber
+  private async _settle(): Promise<Fiber.Snapshot | undefined> {
+    while (this.inertia) {
+      await this.inertia
+    }
+    // a spec without pending work is in a settled state
+    return this.snapshot
+  }
+
+  /**
+   * Wait until this spec settles, then call:
+   * - `onRejected` with the failure, if `state` is `FAILED`;
+   * - `onFulfilled` with the component instance, if `state` is `ACTIVE` and the component is a class;
+   * - `onFulfilled` with `undefined` otherwise.
+   *
+   * Unlike a `Promise`, `onFulfilled` receives a thenable instance as is without unwrapping it;
+   * `await spec` and `spec.then()` without `onFulfilled` still unwrap it through `Promise` resolution.
+   * @experimental
+   */
+  then<R1 = unknown, R2 = never>(
+    onFulfilled?: ((value: unknown) => R1) | null,
+    onRejected?: ((reason: unknown) => R2) | null,
+  ): Promise<Awaited<R1 | R2>> {
+    // returning a thenable from a callback resolves the returned promise, hence `Awaited`
+    return this._settle().then((snapshot) => {
+      if (snapshot?.state === FiberState.FAILED) {
+        if (!onRejected) throw snapshot.error
+        return onRejected(snapshot.error)
+      }
+      const value = snapshot?.state === FiberState.ACTIVE ? snapshot.value : undefined
+      return onFulfilled ? onFulfilled(value) : value as R1
+    }) as Promise<Awaited<R1 | R2>>
   }
 }
 

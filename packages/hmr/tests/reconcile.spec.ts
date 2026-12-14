@@ -82,10 +82,10 @@ describe('Hmr.reconcile', () => {
 
   async function mount(config: { name: string; inject?: string[] }) {
     const f = ctx.extend({ [Spec.hostKey]: { ctx } }).use(Spec, config)
-    const instance = await f
     specs.push(f)
-    await instance!.settle().catch(() => {})
-    return instance!
+    await Promise.resolve(f).catch(() => {})
+    // wrapped so the async function does not unwrap the thenable `Spec`
+    return { spec: f.ctx[Spec.key]! }
   }
 
   async function load(name: string, content: string) {
@@ -146,7 +146,7 @@ describe('Hmr.reconcile', () => {
     await setup()
     const path = fixture('entry.ts', component('entry', 'v1', `
   ctx.effect(() => () => stats.entryDisposed = true)`))
-    const instance = await mount({ name: './__reconcile__/entry.ts' })
+    const { spec: instance } = await mount({ name: './__reconcile__/entry.ts' })
     const inner = instance['_innerFiber']!
     expect(ctx.bail('reconcile/entry' as any)).to.equal('v1')
 
@@ -315,7 +315,7 @@ export function apply(ctx: Context) {
     await setup()
     ctx.provide('reconcileScope', {})
     const path = fixture('scoped.ts', component('scoped', 'v1'))
-    const instance = await mount({ name: './__reconcile__/scoped.ts', inject: ['reconcileScope'] })
+    const { spec: instance } = await mount({ name: './__reconcile__/scoped.ts', inject: ['reconcileScope'] })
     const outer = instance['_outerFiber']!
     const inner = instance['_innerFiber']!
     expect(outer).to.be.ok
@@ -453,15 +453,15 @@ export function apply(ctx: Context) {
   ctx.on('reconcile/disabled' as any, () => value)
 }
 `)
-    const instance = await mount({ name: './__reconcile__/disabled.ts' })
+    const { spec: instance } = await mount({ name: './__reconcile__/disabled.ts' })
     await instance.update({ name: './__reconcile__/disabled.ts', disabled: true })
-    await instance.settle()
+    await instance
 
     writeFileSync(dep, `export const value = 'v2'\n`)
     await ctx.std.hmr.reconcile(() => [dep])
 
     await instance.update({ name: './__reconcile__/disabled.ts', disabled: false })
-    await instance.settle()
+    await instance
     expect(ctx.bail('reconcile/disabled' as any)).to.equal('v2')
   })
 

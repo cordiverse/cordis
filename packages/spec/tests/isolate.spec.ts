@@ -52,15 +52,18 @@ describe('Spec: isolate', () => {
 
   async function mount(config: SpecConfig) {
     const fiber = hosted.use(Spec, config)
-    await fiber
+    // settle only the spec fiber without unwrapping the `Spec`
+    await fiber.then(() => {})
     const spec = fiber.ctx[Spec.key]!
     specs.push(spec)
-    return spec
+    // wrapped so the async function does not unwrap the thenable `Spec`
+    return { spec }
   }
 
   async function sleep() {
     await new Promise(resolve => setTimeout(resolve, 0))
-    for (const spec of specs) await spec.settle()
+    // a failure of a declaration is asserted by the test itself
+    for (const spec of specs) await spec.then(() => {}, () => {})
     await new Promise(resolve => setTimeout(resolve, 0))
   }
 
@@ -75,8 +78,8 @@ describe('Spec: isolate', () => {
     let injector!: Spec
 
     beforeEach(async () => {
-      provider = await mount({ name: 'bar' })
-      injector = await mount({ name: 'foo' })
+      ;({ spec: provider } = await mount({ name: 'bar' }))
+      ;({ spec: injector } = await mount({ name: 'foo' }))
       await sleep()
       expect(foo.mock.calls).toHaveLength(1)
       resetCalls()
@@ -145,7 +148,7 @@ describe('Spec: isolate', () => {
         return () => active.delete(config.tag)
       }, { inject: ['bar'] })
       const children = [{ name: 'tagged', config: { tag: 'group' } }]
-      const group = await mount({ name: 'group', config: children })
+      const { spec: group } = await mount({ name: 'group', config: children })
       await mount({ name: 'tagged', config: { tag: 'top' } })
       await sleep()
       expect([...active].sort()).toEqual(['group', 'top'])
@@ -185,7 +188,7 @@ describe('Spec: isolate', () => {
     })
 
     it('keeps the injectors of nested realms when an outer realm changes', async () => {
-      const outer = await mount({
+      const { spec: outer } = await mount({
         name: 'group',
         config: [{
           name: 'group',
@@ -216,7 +219,7 @@ describe('Spec: isolate', () => {
       await mount({ name: 'bar', isolate: { bar: 'alpha' }, config: { value: 'alpha' } })
       await mount({ name: 'bar', isolate: { bar: 'beta' }, config: { value: 'beta' } })
       const config = [{ name: 'foo' }]
-      const group = await mount({ name: 'group', isolate: { bar: 'alpha' }, config })
+      const { spec: group } = await mount({ name: 'group', isolate: { bar: 'alpha' }, config })
       await sleep()
       expect(values).toEqual(['alpha'])
 
@@ -232,7 +235,7 @@ describe('Spec: isolate', () => {
       await mount({ name: 'foo', isolate: { bar: 'alpha' } })
       await mount({ name: 'foo', isolate: { bar: 'beta' } })
       const config = [{ name: 'bar', config: { value: 'inner' } }]
-      const group = await mount({ name: 'group', isolate: { bar: 'alpha' }, config })
+      const { spec: group } = await mount({ name: 'group', isolate: { bar: 'alpha' }, config })
       await sleep()
       expect(foo.mock.calls).toHaveLength(1)
 
@@ -264,7 +267,7 @@ describe('Spec: isolate', () => {
         }
       }, { inject: ['svc'] })
 
-      const provider = await mount({ name: 'provider', config: { tag: 't' } })
+      const { spec: provider } = await mount({ name: 'provider', config: { tag: 't' } })
       await sleep()
       await provider.update({ name: 'provider', config: { tag: 't' }, isolate: { svc: 'B' } })
       await mount({ name: 'consumer', isolate: { svc: 'B' } })
@@ -287,7 +290,7 @@ describe('Spec: isolate', () => {
       modules.provider = (ctx: Context) => {
         ctx.provide('svc', { tag: 'p' })
       }
-      const provider = await mount({ name: 'provider' })
+      const { spec: provider } = await mount({ name: 'provider' })
       await sleep()
 
       const outside: unknown[] = []
@@ -319,7 +322,7 @@ describe('Spec: isolate', () => {
       const fiber = hosted.use(Spec, { name: './worker', isolate: { 'std:fs': true } })
       await fiber
       const spec = fiber.ctx[Spec.key]!
-      await spec.settle()
+      await spec
 
       expect(fiber.state).toBe(FiberState.ACTIVE)
       expect(imported).toEqual([{ specifier: './worker', parentURL: 'file:///app/' }])
@@ -358,9 +361,9 @@ describe('Spec: isolate', () => {
       await sleep()
 
       // an unisolated service of the parent is reachable; an isolated one is not
-      await specs[0].settle()
+      await specs[0]
       expect(seen).toEqual([{ ns: 'n1' }])
-      await expect(specs[1].settle()).rejects.toThrow(/env/)
+      await expect(specs[1]).rejects.toThrow(/env/)
     })
 
     it('reloads the outer fiber with the implementation selected by a change of isolate', async () => {
@@ -372,7 +375,7 @@ describe('Spec: isolate', () => {
       const worker = mock.fn()
       modules.worker = worker
       const decl = { name: 'worker', disabled: { __jsExpr: 'bar.off' }, inject: ['bar'] }
-      const spec = await mount({ ...decl, isolate: { bar: 'alpha' } })
+      const { spec: spec } = await mount({ ...decl, isolate: { bar: 'alpha' } })
       await sleep()
       expect(worker.mock.calls).toHaveLength(1)
 
