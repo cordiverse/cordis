@@ -121,13 +121,13 @@ Components that can reconcile configuration changes without unloading can listen
 
 ```ts twoslash
 import type { Request } from '@cordisjs/server'
-import { defineComponent } from 'cordis'
+import { Component } from 'cordis'
 interface ProxyConfig { target: string }
 interface Policy { target: string }
 declare function createPolicy(config: ProxyConfig): Policy
 declare function forward(req: Request, policy: Policy): Promise<Response>
 // ---cut---
-export const Proxy = defineComponent({
+export const Proxy = Component.define({
   name: 'server:proxy',
   inject: ['std:server'],
   apply(ctx, config: ProxyConfig) {

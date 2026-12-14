@@ -13,7 +13,7 @@ A component is a function, a class or an object with an `apply` method that is i
 ::: api code cordis:Component
 :::
 
-::: api cordis:defineComponent
+::: api cordis:Component.define
 :::
 
 ::: api cordis:ComponentRegistry

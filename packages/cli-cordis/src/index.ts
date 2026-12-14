@@ -2,7 +2,7 @@ import { ChildProcess, fork } from 'node:child_process'
 import { extname, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { defineComponent } from 'cordis'
+import { Component } from 'cordis'
 import type {} from '@cordisjs/cli'
 import type {} from '@cordisjs/fs'
 import type { Config } from './worker/index.ts'
@@ -14,7 +14,7 @@ interface Event {
 }
 
 /** Component that registers the root `--version` option and `run` command on `ctx.std.cli`. */
-const CliCordis = defineComponent({
+const CliCordis = Component.define({
   name: 'cli-cordis',
   inject: ['std:cli', 'std:fs'],
   apply(ctx, config: Config) {

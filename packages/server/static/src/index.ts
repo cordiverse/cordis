@@ -1,4 +1,4 @@
-import { defineComponent } from 'cordis'
+import { Component } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { FsError } from '@cordisjs/fs'
 import type {} from '@cordisjs/server'
@@ -63,7 +63,7 @@ function getStatus(error?: FsError): [status: number, statusText: string] {
 }
 
 /** Serve static files from `std:fs` over `std:server`. */
-const Static = defineComponent({
+const Static = Component.define({
   name: 'server:static',
   inject: ['std:server', 'std:fs'],
   Config,

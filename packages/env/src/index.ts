@@ -1,4 +1,4 @@
-import { defineComponent } from 'cordis'
+import { Component } from 'cordis'
 import { parse } from 'dotenv'
 import { expand } from 'dotenv-expand'
 import { FsError } from '@cordisjs/fs'
@@ -33,7 +33,7 @@ const Config: z<Env.Config> = z.object({
  * - Variables already present in `process.env` take precedence over file values.
  * - When `config.populate` is enabled, loaded variables are written to `process.env` and restored on unload if unchanged.
  */
-const Env = defineComponent({
+const Env = Component.define({
   name: 'env',
   inject: ['std:fs'],
   Config,

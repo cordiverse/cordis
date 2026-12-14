@@ -1,4 +1,4 @@
-import { defineComponent, Service } from 'cordis'
+import { Component, Service } from 'cordis'
 import type {} from '@cordisjs/logger'
 import type {} from '@cordisjs/http'
 import type { Request } from '@cordisjs/server'
@@ -98,7 +98,7 @@ function createPolicy({ target, isolateOrigin = false, requestHeaders }: Proxy.C
 }
 
 /** Reverse-proxy HTTP and WebSocket requests from `std:server` to an upstream target. */
-const Proxy = defineComponent({
+const Proxy = Component.define({
   name: 'server:proxy',
   inject: ['std:http', 'std:server'],
   Config,
