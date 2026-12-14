@@ -516,8 +516,8 @@ describe('NodeFs', () => {
   })
 
   describe('directory names', () => {
-    // Windows always uses valid UTF-8 names, and macOS rejects such a name with
-    // EILSEQ when it is created, so neither can hold the fixture
+    // Windows file names are UTF-16 rather than raw bytes, and macOS rejects
+    // non-UTF-8 names with `EILSEQ`, so neither can create the fixture.
     it.skipIf(process.platform === 'win32' || process.platform === 'darwin')('fails to list a name that is not valid UTF-8', async () => {
       const name = Buffer.concat([Buffer.from('bad-'), Buffer.from([0x80, 0xfe]), Buffer.from('.txt')])
       writeFileSync(Buffer.concat([Buffer.from(fixture), Buffer.from(sep), name]), 'secret')

@@ -348,10 +348,7 @@ class NodeFs extends BaseFs {
 
   async* readdir(url: URL) {
     const filename = toPath(url)
-    // `node:fs` types do not describe the buffer encoding of `opendir()`. Without
-    // it the name would be decoded lossily, and the location built from a name
-    // that is not valid UTF-8 would name another entry, so the entries are read
-    // as bytes and decoded strictly by `decodePath()`.
+    // The `node:fs` type declarations omit `'buffer'` from `opendir()` and type `Dir.read()` as `Dirent<string>`.
     const dir = await call(url, 'readdir', () => opendir(filename, { encoding: 'buffer' } as any))
     try {
       while (true) {
