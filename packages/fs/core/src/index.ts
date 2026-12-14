@@ -163,9 +163,9 @@ function deferred(open: (state: Opening) => Promise<ReadableStream<Uint8Array> |
   }
 
   function fail(error: unknown) {
-    reader?.releaseLock()
     if (closed || state.cancelled) return
     closed = true
+    reader?.releaseLock()
     controller.error(error)
   }
 
