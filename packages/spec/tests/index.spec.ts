@@ -1,7 +1,7 @@
 import { mock } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Context, Fiber, FiberState, Service, ValidationError } from 'cordis'
+import { Context, Fiber, FiberError, FiberState, Service, ValidationError } from 'cordis'
 import Logger, { LoggerLevel, Message } from '@cordisjs/logger'
 import Fs from '@cordisjs/fs'
 import { Spec, SpecHost, SpecConfig, validateSpecConfig } from '../src/index.ts'
@@ -1725,6 +1725,37 @@ describe('Spec', () => {
       await spec
       await fiber.dispose()
       expect(spec.snapshot).toEqual({ state: FiberState.DISPOSED })
+    })
+  })
+
+  describe('evaluate()', () => {
+    it('evaluates in the context of the services of inject', async () => {
+      modules.worker = () => {}
+      const { spec } = await mount(root, { name: 'worker', inject: ['dep'] })
+      await spec
+      expect(() => spec.evaluate('dep.value')).toThrow(expect.objectContaining({ code: 'NOT_RUNNING' }))
+
+      // provided by another component, which the spec fiber does not contain
+      root.plugin((ctx: Context) => {
+        ctx.provide('dep', { value: 1 })
+      })
+      await spec
+      expect(spec.evaluate('dep.value + 1')).toBe(2)
+    })
+
+    it('throws the errors of the expression as is', async () => {
+      modules.worker = () => {}
+      const { spec } = await mount(root, { name: 'worker' })
+      await spec
+      expect(() => spec.evaluate('(')).toThrow(SyntaxError)
+    })
+
+    it('throws when the spec is disposed', async () => {
+      modules.worker = () => {}
+      const { fiber, spec } = await mount(root, { name: 'worker' })
+      await spec
+      await fiber.dispose()
+      expect(() => spec.evaluate('1')).toThrow(FiberError)
     })
   })
 

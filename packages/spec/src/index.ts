@@ -3,12 +3,12 @@ import type {} from '@cordisjs/logger'
 import type {} from '@cordisjs/fs'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
-import { formatLocation, interpolate, isJsExpr, isRawValue, JsExpr, SourceLocation, swap } from './expression.ts'
+import { evaluate, formatLocation, interpolate, isJsExpr, isRawValue, JsExpr, SourceLocation, swap } from './expression.ts'
 import { callHost, isObject, SpecRuntime } from './runtime.ts'
 
 export { isJsExpr, isRawValue } from './expression.ts'
 export type { JsExpr, RawValue, SourceLocation } from './expression.ts'
-export { getImporter, setImporter, unwrapExports } from './import.ts'
+export { getImporter, importModule, setImporter, unwrapExports } from './import.ts'
 export type { Importer } from './import.ts'
 
 declare module 'cordis' {
@@ -322,6 +322,21 @@ export class Spec {
     if (runtime?.['_failure']) return { state: FiberState.FAILED, error: runtime['_failure'].error }
     if (runtime?.['_importTask']) return { state: FiberState.LOADING, inertia: runtime['_importTask'].promise }
     if (inner && inner.uid !== null) return inner.snapshot
+  }
+
+  /**
+   * Evaluate a JavaScript expression in the context where this spec evaluates `disabled`, `intercept` and `config`.
+   * Errors of the expression are thrown as is.
+   * - Throws a `FiberError` with code `DISPOSED` if this spec is disposed.
+   * - Throws a `FiberError` with code `NOT_RUNNING` while the services of `inject` are unavailable.
+   * @experimental
+   */
+  evaluate(expr: string): unknown {
+    if (this.ctx[Spec.key] !== this) throw new FiberError('DISPOSED')
+    // The outer fiber declares the services of `inject`, and constructs the runtime on its context when applied.
+    const ctx = this._outerFiber ? this._runtime?.ctx : this.ctx
+    if (!ctx) throw new FiberError('NOT_RUNNING', 'the services of inject are unavailable')
+    return evaluate(ctx, expr)
   }
 
   /** Update the declaration through the spec fiber. */

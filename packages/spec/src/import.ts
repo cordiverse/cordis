@@ -104,11 +104,19 @@ export function unwrapExports(exports: any) {
 }
 
 /**
- * Import the module named by a spec. A relative name is resolved against
- * `baseUrl`, which defaults to the working directory. A bare name is resolved
- * from `baseUrl` through the importer, and otherwise from this package.
+ * Import a module in the same way as a spec imports its component.
+ * A relative `name` is resolved against `baseUrl`, which defaults to the working directory.
+ * @experimental
  */
-export function importModule(name: string, baseUrl?: string, getStack?: () => string[]): Promise<any> {
+export function importModule(
+  name: string,
+  baseUrl?: string,
+  /**
+   * The frames of the declaration, appended to the stack of a `ModuleNotFoundError`.
+   * @hidden
+   */
+  getStack?: () => string[],
+): Promise<any> {
   // On Windows, a drive-letter path is converted with `pathToFileURL`.
   if (process.platform === 'win32' && driveLetter.test(name)) {
     name = pathToFileURL(name).href
