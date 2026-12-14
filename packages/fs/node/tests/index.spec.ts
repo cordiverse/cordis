@@ -514,4 +514,24 @@ describe('NodeFs', () => {
       expect(() => ctx.std.fs.watch('file://host/a.txt')).to.throw(FsError).with.property('code', 'InvalidPath')
     })
   })
+
+  describe('directory names', () => {
+    // Windows file names are UTF-16 rather than raw bytes, and macOS rejects
+    // non-UTF-8 names with `EILSEQ`, so neither can create the fixture.
+    it.skipIf(process.platform === 'win32' || process.platform === 'darwin')('fails to list a name that is not valid UTF-8', async () => {
+      const name = Buffer.concat([Buffer.from('bad-'), Buffer.from([0x80, 0xfe]), Buffer.from('.txt')])
+      writeFileSync(Buffer.concat([Buffer.from(fixture), Buffer.from(sep), name]), 'secret')
+      let error: unknown
+      try {
+        for await (const entry of ctx.std.fs.dir(pathToFileURL(fixture)).list()) {
+          void entry
+        }
+      } catch (reason) {
+        error = reason
+      }
+      expect(error).to.be.instanceOf(FsError)
+      expect(error).to.have.property('code', 'InvalidPath')
+    })
+  })
+
 })
