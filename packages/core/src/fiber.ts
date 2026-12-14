@@ -151,13 +151,16 @@ export namespace Fiber {
   }
 
   /**
-   * Result of a fiber in a settled lifecycle state.
+   * Lifecycle state of a fiber together with the data associated with that state.
    * @experimental
    */
-  export type Settled<T = unknown> =
-    | { state: FiberState.ACTIVE; value: T | undefined }
-    | { state: FiberState.FAILED; error: unknown }
+  export type Snapshot<T = unknown> =
     | { state: FiberState.PENDING; missing: string[] }
+    | { state: FiberState.LOADING; inertia: Promise<void> }
+    | { state: FiberState.ACTIVE; value: T | undefined }
+    | { state: FiberState.UPDATING; value: T | undefined; inertia: Promise<void> }
+    | { state: FiberState.FAILED; error: unknown }
+    | { state: FiberState.UNLOADING; inertia: Promise<void> }
     | { state: FiberState.DISPOSED }
 }
 
@@ -374,21 +377,26 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   /**
-   * The result of this fiber in a settled lifecycle state, or `undefined` while a lifecycle phase is in flight:
-   * - {@link FiberState.ACTIVE}: `value` is the instance of the current execution, if the component is a class;
-   * - {@link FiberState.FAILED}: `error` is the failure;
+   * Snapshot of the current lifecycle state of this fiber and its associated data:
    * - {@link FiberState.PENDING}: `missing` lists the required services that are currently unavailable;
+   * - {@link FiberState.LOADING} and {@link FiberState.UNLOADING}: `inertia` is the promise for the in-flight phase ({@link Fiber.inertia});
+   * - {@link FiberState.ACTIVE}: `value` is the instance of the current execution, if the component is a class;
+   * - {@link FiberState.UPDATING}: both `value` and `inertia`, as defined above;
+   * - {@link FiberState.FAILED}: `error` is the failure;
    * - {@link FiberState.DISPOSED}: no further information.
    * @experimental
-   * @expandType Settled
+   * @expandType Snapshot
    * @see https://cordis.dev/guide/cordis/advanced/fiber#settled-and-inertial-states
    */
-  get settled(): Fiber.Settled<T> | undefined {
+  get snapshot(): Fiber.Snapshot<T> {
     const state = this._state
     switch (state) {
-      case FiberState.ACTIVE: return { state, value: this._instance }
-      case FiberState.FAILED: return { state, error: this._failure!.error }
       case FiberState.PENDING: return { state, missing: Object.keys(this.inject).filter(name => !this._store[name]) }
+      case FiberState.LOADING: return { state, inertia: this._inertia! }
+      case FiberState.ACTIVE: return { state, value: this._instance }
+      case FiberState.UPDATING: return { state, value: this._instance, inertia: this._inertia! }
+      case FiberState.FAILED: return { state, error: this._failure!.error }
+      case FiberState.UNLOADING: return { state, inertia: this._inertia! }
       case FiberState.DISPOSED: return { state }
     }
   }
@@ -959,12 +967,12 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     if (this._pendingUpdates.length) this._updateInactive()
   }
 
-  private async _settle(): Promise<Fiber.Settled<T>> {
+  private async _settle(): Promise<Fiber.Snapshot<T>> {
     while (this._inertia) {
       await this._inertia
     }
     // a fiber without a phase in flight is in a settled state
-    return this.settled!
+    return this.snapshot
   }
 
   /**

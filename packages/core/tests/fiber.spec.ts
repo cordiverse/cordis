@@ -747,32 +747,61 @@ describe('fiber.then()', () => {
   })
 })
 
-describe('fiber.settled', () => {
+describe('fiber.snapshot', () => {
   class Foo {
     constructor(public ctx: Context) {}
   }
 
-  it('is undefined while a lifecycle phase is in flight', async () => {
+  it('reports the inertia of a loading fiber', async () => {
     const root = new Context()
     const release = Promise.withResolvers<void>()
     const fiber = root.use(async () => {
       await release.promise
     })
     await new Promise<void>(resolve => setTimeout(resolve))
-    expect(fiber.state).to.equal(FiberState.LOADING)
-    expect(fiber.settled).to.equal(undefined)
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.LOADING, inertia: fiber.inertia })
     release.resolve()
     await fiber
-    expect(fiber.settled).to.deep.equal({ state: FiberState.ACTIVE, value: undefined })
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.ACTIVE, value: undefined })
+  })
+
+  it('reports the instance and the inertia of an updating fiber', async () => {
+    const root = new Context()
+    const release = Promise.withResolvers<void>()
+    const fiber = root.use(class {
+      constructor(public ctx: Context, public config: {}) {
+        ctx.fiber.on('update', () => release.promise)
+      }
+    }, {})
+    const instance = await fiber
+    const updating = fiber.update({})
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.UPDATING, value: instance, inertia: fiber.inertia })
+    release.resolve()
+    await updating
+    await fiber
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.ACTIVE, value: instance })
+  })
+
+  it('reports the inertia of an unloading fiber', async () => {
+    const root = new Context()
+    const release = Promise.withResolvers<void>()
+    const fiber = root.use((ctx) => {
+      ctx.effect(() => () => release.promise)
+    })
+    await fiber
+    const disposing = fiber.dispose()
+    await new Promise<void>(resolve => setTimeout(resolve))
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.UNLOADING, inertia: fiber.inertia })
+    release.resolve()
+    await disposing
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.DISPOSED })
   })
 
   it('reports the instance of an active fiber', async () => {
     const root = new Context()
     const fiber = root.use(Foo)
     const instance = await fiber
-    const settled = fiber.settled
-    expect(settled?.state).to.equal(FiberState.ACTIVE)
-    expect(settled?.state === FiberState.ACTIVE && settled.value).to.equal(instance)
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.ACTIVE, value: instance })
   })
 
   it('reports the failure of a failed fiber', async () => {
@@ -782,26 +811,26 @@ describe('fiber.settled', () => {
       throw error
     })
     await expect(fiber).rejects.toBe(error)
-    expect(fiber.settled).to.deep.equal({ state: FiberState.FAILED, error })
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.FAILED, error })
   })
 
   it('reports the unavailable services of a pending fiber', async () => {
     const root = new Context()
     const fiber = root.inject(['foo', 'bar'], () => {})
     await fiber
-    expect(fiber.settled).to.deep.equal({ state: FiberState.PENDING, missing: ['foo', 'bar'] })
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, missing: ['foo', 'bar'] })
 
     const dispose = root.provide('foo', 1)
     await fiber
-    expect(fiber.settled).to.deep.equal({ state: FiberState.PENDING, missing: ['bar'] })
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, missing: ['bar'] })
 
     root.provide('bar', 1)
     await fiber
-    expect(fiber.settled?.state).to.equal(FiberState.ACTIVE)
+    expect(fiber.snapshot.state).to.equal(FiberState.ACTIVE)
 
     dispose()
     await fiber
-    expect(fiber.settled).to.deep.equal({ state: FiberState.PENDING, missing: ['foo'] })
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, missing: ['foo'] })
   })
 
   it('reports the failure until a failed fiber is disposed', async () => {
@@ -812,19 +841,19 @@ describe('fiber.settled', () => {
     })
     await expect(fiber).rejects.toBe(error)
 
-    const settled: unknown[] = []
+    const snapshots: unknown[] = []
     let waiting: Promise<unknown> | undefined
     root[Context.components].on('fiber', (current) => {
-      if (current === fiber) settled.push(fiber.settled)
+      if (current === fiber) snapshots.push(fiber.snapshot)
     })
     root[Context.components].on('status', (current) => {
       if (current !== fiber) return
-      settled.push(fiber.settled)
+      snapshots.push(fiber.snapshot)
       waiting = fiber.await()
     })
     await fiber.dispose()
 
-    expect(settled).to.deep.equal([
+    expect(snapshots).to.deep.equal([
       { state: FiberState.FAILED, error },
       { state: FiberState.DISPOSED },
     ])

@@ -55,12 +55,12 @@ describe('registry.replace()', () => {
     await fiber
     expect(fiber.state).to.equal(FiberState.PENDING)
 
-    const settled: unknown[] = []
+    const snapshots: unknown[] = []
     root[Context.components].on('replace', (fiber) => {
-      settled.push(fiber.settled)
+      snapshots.push(fiber.snapshot)
     })
     root[Context.components].replace(old, next)
-    expect(settled).to.deep.equal([{ state: FiberState.PENDING, missing: ['other'] }])
+    expect(snapshots).to.deep.equal([{ state: FiberState.PENDING, missing: ['other'] }])
   })
 
   it('reports errors from registry replace listeners without interrupting replacement', async () => {
