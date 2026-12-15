@@ -1,4 +1,4 @@
-import { Context, FiberState, Component } from '../src/index.ts'
+import { Context, Fiber, FiberState, Component } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { captureErrors, sleep } from './utils.ts'
@@ -324,5 +324,29 @@ describe('registry.replace()', () => {
     await fiber.dispose()
     expect([...root[Context.components].keys()]).to.have.length(0)
     expect(root[Context.components].has(next)).to.equal(false)
+  })
+})
+
+describe('service access during a replacement', () => {
+  it('resolves the services of the old execution while it unloads', async () => {
+    const root = new Context()
+    root.provide('foo', 42)
+    const values: unknown[] = []
+    const old = (ctx: Context) => {
+      values.push(ctx.foo)
+      return () => values.push(ctx.foo)
+    }
+    let fiber!: Fiber
+    await root.inject(['foo'], (ctx) => {
+      fiber = ctx.use(old)
+    })
+    await fiber
+
+    // the old execution does not declare `foo`, but its parent does
+    const errors = captureErrors(root)
+    root[Context.components].replace(old, { inject: ['foo'], apply: old })
+    await fiber
+    expect(errors).to.deep.equal([])
+    expect(values).to.deep.equal([42, 42, 42])
   })
 })
