@@ -124,8 +124,8 @@ function liveNested(stats: any) {
   return (stats.nestedApplied ?? 0) - (stats.nestedDisposed ?? 0)
 }
 
-function liveUids(gate: Gate) {
-  return gate.fibers.filter(fiber => fiber.uid !== null).map(fiber => fiber.uid)
+function liveIds(gate: Gate) {
+  return gate.fibers.filter(fiber => fiber.runtime!.fibers.has(fiber)).map(fiber => fiber.id)
 }
 
 function dropCached(name: string) {
@@ -315,7 +315,8 @@ describe('HMR', () => {
 
     beforeEach(() => {
       for (let i = gate.fibers.length - 1; i >= 0; i--) {
-        if (gate.fibers[i].uid === null) gate.fibers.splice(i, 1)
+        const fiber = gate.fibers[i]
+        if (!fiber.runtime!.fibers.has(fiber)) gate.fibers.splice(i, 1)
       }
       gate.acquired = gate.fibers.length
       gate.applies = 0
@@ -359,10 +360,10 @@ describe('HMR', () => {
       await include.settle()
 
       expect(spec.config.disabled).to.equal(true)
-      expect(previous.uid).to.equal(null)
+      expect(previous.state).to.equal(FiberState.DISPOSED)
       expect(ctx.bail('hmr-test/get-value')).to.equal(undefined)
       expect(gate.applies).to.equal(0)
-      expect(liveUids(gate)).to.deep.equal([])
+      expect(liveIds(gate)).to.deep.equal([])
     }, 15000)
 
     it('does not rebuild an entry removed during unload', async () => {
@@ -378,10 +379,10 @@ describe('HMR', () => {
       await reloaded
       await include.settle()
 
-      expect(previous.uid).to.equal(null)
+      expect(previous.state).to.equal(FiberState.DISPOSED)
       expect(ctx.bail('hmr-test/get-value')).to.equal(undefined)
       expect(gate.applies).to.equal(0)
-      expect(liveUids(gate)).to.deep.equal([])
+      expect(liveIds(gate)).to.deep.equal([])
     }, 15000)
 
     it('does not duplicate an entry disabled and re-enabled during unload', async () => {
@@ -398,10 +399,10 @@ describe('HMR', () => {
       await reloaded
       await include.settle()
 
-      expect(previous.uid).to.equal(null)
+      expect(previous.state).to.equal(FiberState.DISPOSED)
       expect(ctx.bail('hmr-test/get-value')).to.equal('second-init')
       expect(gate.applies).to.equal(1)
-      expect(liveUids(gate)).to.deep.equal([spec['_innerFiber']!.uid])
+      expect(liveIds(gate)).to.deep.equal([spec['_innerFiber']!.id])
     }, 15000)
 
     it('rebuilds a child of an active host that reused the component', async () => {
@@ -412,7 +413,7 @@ describe('HMR', () => {
       const host = include.resolve('host')!
       const hostRoot = host['_innerFiber']!
       try {
-        await waitFor(() => liveUids(gate).length === 2)
+        await waitFor(() => liveIds(gate).length === 2)
         const appliesBefore = gate.applies
 
         const inside = arm(gate)
@@ -427,14 +428,14 @@ describe('HMR', () => {
         // both the spec root and the child of the host are rebuilt in place
         expect(gate.applies - appliesBefore).to.equal(2)
         expect(spec['_innerFiber']).to.equal(previous)
-        expect(liveUids(gate)).to.have.length(2)
+        expect(liveIds(gate)).to.have.length(2)
         // rebuilding the child does not take over the host's spec root
         expect(host['_innerFiber']).to.equal(hostRoot)
 
         include.update('host', { disabled: true })
         await include.settle()
-        expect(hostRoot.uid).to.equal(null)
-        expect(liveUids(gate)).to.deep.equal([spec['_innerFiber']!.uid])
+        expect(hostRoot.state).to.equal(FiberState.DISPOSED)
+        expect(liveIds(gate)).to.deep.equal([spec['_innerFiber']!.id])
       } finally {
         include.remove('host')
         await include.settle()
@@ -453,7 +454,7 @@ describe('HMR', () => {
         await include.settle()
         const host = include.resolve('host')!
         const hostRoot = host['_innerFiber']!
-        await waitFor(() => liveUids(gate).length === 2)
+        await waitFor(() => liveIds(gate).length === 2)
 
         const inside = arm(gate)
         component.modify(content => content.replace("value = 'initial'", "value = 'host-replaced'"))
@@ -462,7 +463,7 @@ describe('HMR', () => {
         await waitFor(() => gate.acquired === 0)
 
         include.update('host', { disabled: true })
-        await waitFor(() => hostRoot.uid === null)
+        await waitFor(() => !hostRoot.runtime!.fibers.has(hostRoot))
         include.update('host', { disabled: false })
 
         gate.release?.()
@@ -472,7 +473,7 @@ describe('HMR', () => {
         // the stale child would be rebuilt under the disposed host and throw
         expect(warnings.filter(w => w.includes('failed to reload'))).to.deep.equal([])
         // the spec root and the child mounted by the new host
-        expect(liveUids(gate).length).to.equal(2)
+        expect(liveIds(gate).length).to.equal(2)
       } finally {
         dispose()
         include.remove('host')

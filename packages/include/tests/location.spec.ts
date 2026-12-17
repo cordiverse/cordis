@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { FiberState } from 'cordis'
 import MemoryFs from '@cordisjs/fs-memory'
 import { setImporter } from '@cordisjs/spec'
 import { fixture, harness } from './utils.ts'
@@ -351,13 +352,13 @@ describe('Include source locations', () => {
       await app.settle()
       expect(app.logs('warn')).toEqual([expect.stringContaining(`(at ${at(app.filename, invalid, '1\n')})`)])
       expect(app.include().resolve('a')!['_innerFiber']).toBe(fiber)
-      expect(fiber.uid).toBeTruthy()
+      expect(fiber.state).not.toBe(FiberState.DISPOSED)
       expect(await app.text()).toBe(invalid)
 
       const fixed = '- id: a\n  name: ./test-component\n  disabled: true\n'
       await app.write(fixed)
       await app.settle()
-      expect(fiber.uid).toBeNull()
+      expect(fiber.state).toBe(FiberState.DISPOSED)
     }, 10000)
 
     it('locates entries nested in groups', async () => {
@@ -405,7 +406,7 @@ describe('Include source locations', () => {
         `  - entry must be an object (at ${at(app.filename, invalid, 'null')})`,
       ].join('\n'))])
       // the previous tree stays as it was
-      expect(app.include().resolve('a')!['_innerFiber']!.uid).toBeTruthy()
+      expect(app.include().resolve('a')!['_innerFiber']!.state).not.toBe(FiberState.DISPOSED)
       expect(app.include().resolve('g')).toBeUndefined()
     }, 10000)
 
@@ -638,7 +639,7 @@ describe('Include source locations', () => {
       ].join('\n')])
       // the update is rejected, and the component keeps running
       expect(app.include().resolve('a')!['_innerFiber']).toBe(fiber)
-      expect(fiber.uid).toBeTruthy()
+      expect(fiber.state).not.toBe(FiberState.DISPOSED)
     }, 10000)
 
     it('leaves an expression changed at runtime unlocated', async () => {

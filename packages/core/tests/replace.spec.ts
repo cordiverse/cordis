@@ -11,7 +11,7 @@ describe('registry.replace()', () => {
     const next = mock.fn()
     const fiber = root.use(old, { foo: 1 })
     await fiber
-    const { uid } = fiber
+    const { id } = fiber
 
     const replaced = root[Context.components].replace(old, next)
     await Promise.all(replaced)
@@ -21,7 +21,8 @@ describe('registry.replace()', () => {
     expect(next.mock.calls).to.have.length(1)
     expect(next.mock.calls[0].arguments[1]).to.deep.equal({ foo: 1 })
     // the reference returned by `ctx.use()` stays valid
-    expect(fiber.uid).to.equal(uid)
+    expect(replaced[0]).to.equal(fiber)
+    expect(fiber.id).to.equal(id)
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     expect(fiber.runtime).to.equal(root[Context.components].get(next))
     expect([...root[Context.components].keys()]).to.deep.equal([next])

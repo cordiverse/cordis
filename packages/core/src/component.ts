@@ -3,7 +3,7 @@ import { StandardSchemaV1 } from '@standard-schema/spec'
 import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
 import { Fiber, FiberState } from './fiber.ts'
-import { buildStack, DisposableList, isObject, resolveConfig, symbols, withProps } from './utils.ts'
+import { buildStack, isObject, resolveConfig, symbols, withProps } from './utils.ts'
 
 function isApplicable(object: Component) {
   return object && typeof object === 'object' && typeof object.apply === 'function'
@@ -127,7 +127,7 @@ export namespace Component {
     /** Display name copied from the first registered component shape. */
     name?: string
     /** Live fibers currently associated with this component runtime. */
-    fibers: DisposableList<Fiber>
+    fibers: Set<Fiber>
     /** Executable function identifying this runtime in the registry. */
     callback: globalThis.Function
     /** Standard Schema validator applied to each fiber's configuration. */
@@ -252,7 +252,7 @@ export class ComponentRegistry {
     }
   }
 
-  private get counter() {
+  private _allocateId() {
     return ++this._counter
   }
 
@@ -283,7 +283,7 @@ export class ComponentRegistry {
   private _create(callback: Function, component: Component) {
     let name = component.name
     if (name === 'apply') name = undefined
-    const runtime: Component.Runtime = { name, callback, fibers: new DisposableList(), Config: component.Config }
+    const runtime: Component.Runtime = { name, callback, fibers: new Set(), Config: component.Config }
     this._internal.set(callback, runtime)
     return runtime
   }

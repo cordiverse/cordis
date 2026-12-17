@@ -759,7 +759,7 @@ class Hmr extends Service {
     // Pass an explicit onFulfilled so a thenable instance (such as a Spec) is not unwrapped.
     await Promise.all(fibers.map(fiber => fiber.then(() => {}, () => {})))
     // a fiber below another restarted fiber may have been disposed by it
-    result.settled = fibers.filter(fiber => fiber.uid !== null)
+    result.settled = fibers.filter(fiber => fiber.runtime!.fibers.has(fiber))
 
     return result
   }
@@ -799,7 +799,7 @@ namespace Hmr {
    */
   export interface Result {
     /**
-     * The replaced fibers that remain alive (`uid !== null`). Fibers disposed
+     * The replaced fibers whose disposal has not started. Fibers disposed
      * by a restarted ancestor are omitted; a fiber whose new component fails to
      * apply is left `FAILED`.
      */

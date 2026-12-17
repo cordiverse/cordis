@@ -216,19 +216,18 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
 
   // Identity and registration
   /**
-   * Unique identifier within the registry; `0` for the root fiber and `null` once disposed.
+   * Unique identifier within the component registry, preserved across restarts and disposal.
    * @experimental
-   * @hidden
    */
-  uid: number | null
+  readonly id: number
   /** Context created for this fiber's component. */
   readonly ctx: Context
   /** Dispose this fiber (or restart the root fiber) and resolve once teardown completes. */
   readonly dispose: () => Promise<void>
-  private _remove: (() => void) | undefined
   private readonly _events: EventEmitter<Fiber.Events>
 
   // Lifecycle
+  private _disposed = false
   private _state = FiberState.PENDING
   private _inertia: Promise<void> | undefined
   private _failure: { error: unknown } | undefined
@@ -287,7 +286,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     const getStack = options.getStack ?? (() => [])
 
     if (runtime) {
-      this.uid = parent[symbols.components]['counter']
+      this.id = parent[symbols.components]['_allocateId']()
       this.ctx = parent.extend({ fiber: this })
       this._events = new EventEmitter(this.ctx, { label: 'ctx.fiber' })
 
@@ -313,28 +312,28 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       }
 
       this.dispose = parent.fiber.effect(() => {
-        this._remove = runtime.fibers.push(this)
+        runtime.fibers.add(this)
         this._setInject(inject)
         this._callback(() => this.ctx[symbols.components]['_events'].emit('fiber', this))
         this._advanceInactive()
         return async () => {
-          this.uid = null
+          this._disposed = true
           // a later update is rejected by `update()`, so the stack stays empty
           for (const update of this._pendingUpdates.splice(0)) {
             update.reject(new FiberError('SUPERSEDED'))
           }
           const runtime = this.runtime!
-          this._remove!()
+          runtime.fibers.delete(this)
           for (const name in this._inject) {
             this.ctx[symbols.services]['_untrack'](this, name)
           }
-          if (!runtime.fibers.length) {
+          if (!runtime.fibers.size) {
             this.ctx[symbols.components]['_unregister'](runtime)
           }
           this._callback(() => this.ctx[symbols.components]['_events'].emit('fiber', this))
           this._bump()
           this._callback(this.options.dispose)
-          // `_reload`, `_updateActive` and `_unload` log their own work errors
+          // `_load`, `_updateActive` and `_unload` log their own work errors
           // instead of rejecting `_inertia`.
           while (this._inertia) {
             await this._inertia
@@ -343,7 +342,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
         }
       }, 'ctx.use()')
     } else {
-      this.uid = 0
+      this.id = 0
       this.ctx = parent
       this._events = new EventEmitter(this.ctx, { label: 'ctx.fiber' })
       this._state = FiberState.ACTIVE
@@ -433,7 +432,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    * @see https://cordis.dev/guide/cordis/advanced/fiber#running-states
    */
   get isRunning() {
-    return this.uid !== null && (
+    return !this._disposed && (
       this._state === FiberState.LOADING ||
       this._state === FiberState.ACTIVE ||
       this._state === FiberState.UPDATING
@@ -508,7 +507,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    */
   restart() {
     const fiber = this.ctx.fiber
-    if (fiber.uid === null) {
+    if (fiber._disposed) {
       throw new FiberError('DISPOSED')
     }
     fiber._failure = undefined
@@ -528,7 +527,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   update(config: any): Promise<void> {
     const fiber = this.ctx.fiber
     const update = createUpdate(config)
-    if (fiber.uid === null) {
+    if (fiber._disposed) {
       update.reject(new FiberError('DISPOSED'))
       return update.promise
     }
@@ -554,15 +553,15 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    * @hidden
    */
   setInject(inject: Inject) {
-    if (this.uid === null) throw new FiberError('DISPOSED')
+    if (this._disposed) throw new FiberError('DISPOSED')
     this._setInject(Inject.resolve(inject))
     this._advance()
   }
 
   private _replace(runtime: Component.Runtime, inject: Dict<any>) {
     if (runtime !== this.runtime) {
-      this._remove!()
-      this._remove = runtime.fibers.push(this)
+      this.runtime!.fibers.delete(this)
+      runtime.fibers.add(this)
       this.runtime = runtime
     }
     this._setInject(inject)
@@ -603,9 +602,9 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
 
   /** Advance the lifecycle without an existing execution. */
   private _advanceInactive() {
-    if (this.uid !== null && !this._failure && this._tryCommit()) {
+    if (!this._disposed && !this._failure && this._tryCommit()) {
       this._updateState(() => {
-        this._inertia = this._reload()
+        this._inertia = this._load()
         return FiberState.LOADING
       })
     } else if (this._pendingUpdates.length) {
@@ -631,13 +630,13 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   private _getState() {
-    if (this.uid === null) return FiberState.DISPOSED
+    if (this._disposed) return FiberState.DISPOSED
     if (this._failure) return FiberState.FAILED
     if (this._committed) return FiberState.ACTIVE
     return FiberState.PENDING
   }
 
-  private async _reload() {
+  private async _load() {
     const oldEpoch = this._runner.epoch
     try {
       await Promise.resolve()
@@ -809,7 +808,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   private _notify(names: readonly string[], filter: (ctx: Context, name: string) => boolean) {
-    if (this.uid === null) return
+    if (this._disposed) return
     let changed = false
     for (const name of names) {
       if (!(name in this._inject) || !filter(this.ctx, name)) continue

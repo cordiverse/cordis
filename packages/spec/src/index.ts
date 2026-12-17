@@ -189,7 +189,7 @@ export class Spec {
   private _outerFiber?: Fiber
   /**
    * The inner fiber of this declaration:
-   * - while its `uid` is non-null, it is live and belongs to `_runtime`;
+   * - before disposal starts, it belongs to `_runtime`;
    * - otherwise, it is unloading, and is cleared once it settles.
    */
   private _innerFiber?: Fiber
@@ -278,12 +278,12 @@ export class Spec {
   /**
    * Snapshot of the lifecycle state of this spec, which is the first that applies of:
    * - the snapshot of the spec fiber, if it is not `ACTIVE`;
-   * - the snapshot of `fiber`, if its `uid` is `null` and it has not settled (e.g. `UNLOADING` after the component is disabled);
+   * - the snapshot of `fiber`, if disposal has started but not finished (e.g. `UNLOADING` after the component is disabled);
    * - `FAILED`, if `inject` fails to evaluate;
    * - the snapshot of the fiber that declares the services of `inject`, if it is not `ACTIVE` (e.g. `PENDING` while waiting for them);
    * - `FAILED`, if any other field of the config fails to evaluate, or the component fails to import;
    * - `LOADING`, while the component specified by `name` is being imported;
-   * - the snapshot of `fiber`, if its `uid` is not `null`;
+   * - the snapshot of `fiber`, if disposal has not started;
    * - `undefined` otherwise, as no component is running.
    *
    * A settled state implies that no work of this spec is in flight.
@@ -304,7 +304,7 @@ export class Spec {
     // may already report a settled state, e.g. a failure or the outer fiber in `PENDING`.
     // It never coexists with a live inner fiber.
     const inner = this._innerFiber
-    if (inner?.uid === null && inner.state !== FiberState.DISPOSED) return inner.snapshot
+    if (inner && !inner.runtime!.fibers.has(inner) && inner.state !== FiberState.DISPOSED) return inner.snapshot
 
     // The failure of `inject`, settled, hence after a detached inner fiber.
     // It removes the outer fiber and the runtime, so it excludes the stages below.
@@ -321,7 +321,7 @@ export class Spec {
     const runtime = this._runtime
     if (runtime?.['_failure']) return { state: FiberState.FAILED, error: runtime['_failure'].error }
     if (runtime?.['_importTask']) return { state: FiberState.LOADING, inertia: runtime['_importTask'].promise }
-    if (inner && inner.uid !== null) return inner.snapshot
+    if (inner && inner.runtime!.fibers.has(inner)) return inner.snapshot
   }
 
   /**
@@ -518,7 +518,7 @@ export class Spec {
     return this.ctx.fiber.inertia
       ?? this._outerFiber?.inertia
       // a detached inner fiber stays in place for a few microtasks after it settles
-      ?? (inner?.uid === null && inner.state !== FiberState.DISPOSED ? inner.then(noop, noop) : undefined)
+      ?? (inner && !inner.runtime!.fibers.has(inner) && inner.state !== FiberState.DISPOSED ? inner.then(noop, noop) : undefined)
       ?? this._runtime?.['_pending']()
   }
 
