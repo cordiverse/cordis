@@ -108,11 +108,6 @@ export function validateSpecConfig(value: unknown): StandardSchemaV1.Issue[] {
   return issues
 }
 
-function hasSameKeys(a: Dict, b: Dict) {
-  const keys = Object.keys(a)
-  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key))
-}
-
 function quote(value: string) {
   return /^\w*$/.test(value) ? value : JSON.stringify(value)
 }
@@ -374,25 +369,33 @@ export class Spec {
       return
     }
 
-    // step 3: inject, rebuilt when the set of names changes
+    // step 3: only a transition between empty and non-empty declarations changes the context
+    const outer = this._outerFiber
     if (!this._inject || !deepEqual(next.inject, prev.inject)) {
-      if (!this._resolveInject(next.inject)) {
+      const initialized = !!this._inject
+      this._resolveInject(next.inject)
+      if (!initialized || !this._inject || !outer !== !Object.keys(this._inject).length) {
         this._stop()
         if (this._inject) this._start()
         return
       }
-      // the outer fiber reads the values of `inject` on each resolution
-      this._outerFiber?.setInject(this._inject!)
+      if (outer) {
+        const loading = outer.state === FiberState.LOADING
+        outer.setInject(this._inject)
+        // An in-flight outer load could evaluate the new declaration with its old bindings.
+        // Restarting may repeat an import, but this load has not yet created an inner fiber.
+        if (loading) return outer.restart()
+      }
     }
 
     // step 4: the rest of the declaration; without a `SpecRuntime`,
     // the one that the outer fiber constructs later reads `this.config`
+    if (outer?.state === FiberState.UNLOADING) return
     this._runtime?.update(next)
   }
 
-  /** Evaluate `inject` into `_inject`, and return whether the set of names is unchanged. */
+  /** Evaluate `inject` into `_inject`, which is `undefined` on failure. */
   private _resolveInject(inject: SpecConfig['inject']) {
-    const prev = this._inject
     try {
       const value = composeError(
         () => interpolate(this.ctx, inject, ['inject'], this._locate, this._getStack),
@@ -407,7 +410,6 @@ export class Spec {
       this._failure = { error }
       this._inject = undefined
     }
-    return !!prev && !!this._inject && hasSameKeys(prev, this._inject)
   }
 
   private _start() {

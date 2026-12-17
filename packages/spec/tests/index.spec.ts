@@ -1100,6 +1100,43 @@ describe('Spec', () => {
       expect(apply.mock.calls).toHaveLength(1)
     })
 
+    it('evaluates the latest declaration after inject changes during the outer load', async () => {
+      const apply = mock.fn()
+      modules.worker = apply
+      const { spec } = await mount(root, { name: 'worker', inject: ['dep'] })
+      await spec
+      await root.use((ctx: Context) => { ctx.provide('settings', { value: 42 }) })
+      root.provide('dep', {})
+      await spec.update({
+        name: 'worker',
+        inject: ['settings'],
+        disabled: { __jsExpr: '!settings.value' },
+        config: { value: { __jsExpr: 'settings.value' } },
+      })
+      await spec
+      expect(errors).toHaveLength(0)
+      expect(apply.mock.calls).toHaveLength(1)
+      expect(apply.mock.calls[0].arguments[1]).toEqual({ value: 42 })
+    })
+
+    it('waits for an added dependency without failing', async () => {
+      const apply = mock.fn()
+      modules.worker = apply
+      root.provide('settings', {})
+      const { spec } = await mount(root, { name: 'worker', inject: ['settings'] })
+      await spec
+      expect(apply.mock.calls).toHaveLength(1)
+
+      await spec.update({ name: 'worker', inject: ['settings', 'dep'] })
+      await spec
+      expect(innerOf(spec)).toBeUndefined()
+
+      root.provide('dep', {})
+      await spec
+      expect(innerOf(spec)?.state).toBe(FiberState.ACTIVE)
+      expect(apply.mock.calls).toHaveLength(2)
+    })
+
     it('waits again on a dependency loss without disabling the declaration', async () => {
       const committed: SpecConfig[] = []
       let reads = 0
@@ -1268,11 +1305,15 @@ describe('Spec', () => {
       }
     })
 
-    it('rebuilds only when the key set of inject changes, and passes new values to the services', async () => {
+    it('passes new injection metadata to services and preserves the inner fiber on removal', async () => {
       const apply = mock.fn()
       modules.worker = apply
       await root.use(Settings, {})
       const { spec } = await mount(root, { name: 'worker' })
+      await spec
+      expect(apply.mock.calls).toHaveLength(1)
+
+      await spec.update({ name: 'worker', inject: [] })
       await spec
       expect(apply.mock.calls).toHaveLength(1)
 
@@ -1291,9 +1332,20 @@ describe('Spec', () => {
       expect(innerOf(spec)).toBe(fiber)
       expect((fiber.ctx as any).settings.read()).toEqual({ value: 2 })
 
+      root.provide('dep', {})
+      await spec.update({ name: 'worker', inject: ['settings', 'dep'] })
+      await spec
+      const expanded = innerOf(spec)!
+      expect(expanded.state).toBe(FiberState.ACTIVE)
+      const loads = apply.mock.calls.length
+      await spec.update({ name: 'worker', inject: ['dep'] })
+      await spec
+      expect(innerOf(spec)).toBe(expanded)
+      expect(apply.mock.calls).toHaveLength(loads)
+
       await spec.update({ name: 'worker', inject: { __jsExpr: '[]' } })
       await spec
-      expect(apply.mock.calls).toHaveLength(3)
+      expect(apply.mock.calls).toHaveLength(loads + 1)
     })
 
     it('rejects when inject or intercept evaluates to a value of another type', async () => {
