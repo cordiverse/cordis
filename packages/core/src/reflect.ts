@@ -123,7 +123,7 @@ export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl
   let fiber = ctx.fiber
   while (true) {
     let impl: Impl | undefined
-    for (const provision of fiber['provisions']) {
+    for (const provision of fiber['_provisions']) {
       if (provision.name === name && provision.ctx[symbols.isolate][name] === key) impl = provision
     }
     if (impl) return { impl }
@@ -133,7 +133,7 @@ export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl
     }
     // the committed view holds exactly the names granted to the execution,
     // which may differ from the current `inject`
-    const committed = fiber['committed']
+    const committed = fiber['_committed']
     if (name in (committed ?? fiber.inject)) return { fiber, impl: committed?.[name] }
     if (!fiber.runtime) return
     fiber = fiber.parent.fiber
@@ -355,7 +355,7 @@ export class ServiceRegistry {
         throw new Error(`service "${name}" has been registered at <${this.store[key].ctx.fiber.name}>`)
       }
       this.store[key] = impl
-      this.ctx.fiber['provisions'].add(impl)
+      this.ctx.fiber['_provisions'].add(impl)
       if (this.ctx.fiber.isReady) {
         this.notify([name])
       }
@@ -370,7 +370,7 @@ export class ServiceRegistry {
         })
         impl.release = undefined
         // ensure self access before dependencies cleanup
-        this.ctx.fiber['provisions'].delete(impl)
+        this.ctx.fiber['_provisions'].delete(impl)
       }
     }, `ctx.provide(${JSON.stringify(name)})`)
   }
