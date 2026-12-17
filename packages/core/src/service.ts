@@ -44,7 +44,10 @@ export abstract class Service<out T = never> {
    */
   static readonly resolveIntercept: unique symbol = symbols.resolveIntercept
 
-  /** @hidden */
+  /**
+   * @experimental
+   * @hidden
+   */
   declare [symbols.metadata]: T
 
   /** The service name under which this instance is registered. */

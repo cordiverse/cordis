@@ -342,7 +342,7 @@ export class LoggerService extends Service<LoggerService.Intercept> {
   private _states = new WeakMap<Exporter, { success: number; reported?: number }>()
   private exporters = new Map<number, Exporter>()
 
-  /** @hidden */
+  /** Component constructor of the `std:logger` service. */
   constructor(ctx: Context) {
     super(ctx, 'std:logger')
 

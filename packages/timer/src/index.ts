@@ -19,7 +19,7 @@ export type Scheduled<F extends (...args: any[]) => any> =
  * @instance timer
  */
 export class TimerService extends Service {
-  /** @hidden */
+  /** Component constructor of the `std:timer` service. */
   constructor(ctx: Context) {
     super(ctx, 'std:timer')
     ctx[Context.services].mixin('std:timer', ['timeout', 'interval', 'throttle', 'debounce', 'setTimeout', 'setInterval'])
