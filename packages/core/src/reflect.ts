@@ -2,7 +2,7 @@ import { defineProperty, Dict, isNullable } from 'cosmokit'
 import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
 import { getTraceable, symbols, withProps } from './utils.ts'
-import type { Disposable, Fiber } from './fiber.ts'
+import { type Disposable, type Fiber, FiberState } from './fiber.ts'
 
 declare module './context.ts' {
   interface Context extends Pick<ServiceRegistry, 'get' | 'set' | 'provide'> {}
@@ -99,6 +99,12 @@ export interface Impl {
   ctx: Context
   // Fibers whose current execution holds this implementation.
   dependents: Set<Fiber>
+  /**
+   * Fibers whose own `provide` of the same key failed because this binding was
+   * present. They are restarted when the binding is withdrawn, so the outcome
+   * no longer depends on load order once the key becomes free.
+   */
+  contenders?: Set<Fiber>
   release?: () => void
   value?: any
   check?: () => boolean
@@ -351,8 +357,16 @@ export class ServiceRegistry {
       this.ctx[symbols.root][symbols.isolate][name] ??= Symbol(name)
       const key = this.ctx[symbols.isolate][name]
       const impl: Impl = { uid: ++this._implCounter, name, value, ctx: this.ctx, check, isolate: key, dependents: new Set() }
-      if (this.store[key]) {
-        throw new Error(`service "${name}" has been registered at <${this.store[key].ctx.fiber.name}>`)
+      const existing = this.store[key]
+      if (existing) {
+        // Remember the loser so that releasing the key can retry it. In the
+        // calculus a second declaration of a provided key is never admitted and
+        // may be inserted once the key is free; here the fiber fails instead, so
+        // give it the same second chance when the holder withdraws.
+        if (existing.ctx.fiber !== this.ctx.fiber) {
+          (existing.contenders ??= new Set()).add(this.ctx.fiber)
+        }
+        throw new Error(`service "${name}" has been registered at <${existing.ctx.fiber.name}>`)
       }
       this.store[key] = impl
       this.ctx.fiber['_provisions'].add(impl)
@@ -362,6 +376,13 @@ export class ServiceRegistry {
       return async () => {
         if (this.store[impl.isolate] === impl) delete this.store[impl.isolate]
         this.ctx.isolate(name, impl.isolate)[symbols.services].notify([name])
+        // The key is free again: retry every live contender that is still
+        // failed. `restart()` clears the failure and schedules a reload.
+        const contenders = impl.contenders
+        impl.contenders = undefined
+        for (const fiber of contenders ?? []) {
+          if (fiber.uid !== null && fiber.state === FiberState.FAILED) fiber.restart()
+        }
         // Retired bindings cannot gain new dependents. Wait only for their
         // cleanup, even if a fiber has left the registry or starts a new load.
         await new Promise<void>((resolve) => {
