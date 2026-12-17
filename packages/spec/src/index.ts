@@ -382,7 +382,7 @@ export class Spec {
         return
       }
       // the outer fiber reads the values of `inject` on each resolution
-      if (this._outerFiber) this._outerFiber.inject = this._inject!
+      this._outerFiber?.setInject(this._inject!)
     }
 
     // step 4: the rest of the declaration; without a `SpecRuntime`,
