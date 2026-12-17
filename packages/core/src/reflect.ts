@@ -97,6 +97,7 @@ export interface Impl {
   uid: number
   name: string
   ctx: Context
+  // Fibers whose current execution holds this implementation.
   dependents: Set<Fiber>
   release?: () => void
   value?: any
@@ -130,8 +131,8 @@ export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl
       if (!table || Object.hasOwn(table, name)) return
       table = Object.getPrototypeOf(table)
     }
-    // the committed view holds exactly the names declared by the execution,
-    // which may differ from the current `inject` after a replacement
+    // the committed view holds exactly the names granted to the execution,
+    // which may differ from the current `inject`
     const committed = fiber['committed']
     if (name in (committed ?? fiber.inject)) return { fiber, impl: committed?.[name] }
     if (!fiber.runtime) return
@@ -250,6 +251,8 @@ export class ServiceRegistry {
   store: Dict<Impl, symbol> = Object.create(null)
   private props: Dict<Property> = Object.create(null)
   private _implCounter = 0
+  /** Registered fibers indexed by their declared service names. */
+  private _dependents: Dict<Set<Fiber>> = Object.create(null)
   private _events: EventEmitter<ServiceRegistry.Events>
 
   static {
@@ -377,18 +380,13 @@ export class ServiceRegistry {
    * @experimental
    */
   notify(names: readonly string[], filter = (ctx: Context, name: string) => ctx[symbols.isolate][name] === this.ctx[symbols.isolate][name]) {
-    for (const runtime of this.ctx[symbols.components].values()) {
-      for (const fiber of [...runtime.fibers]) {
-        let hasUpdate = false
-        for (const name of names) {
-          if (!(name in fiber.inject)) continue
-          if (!filter(fiber.ctx, name)) continue
-          hasUpdate = true
-          fiber['_checkImpl'](name)
-        }
-        if (!hasUpdate) continue
-        fiber['_refresh']()
-      }
+    // collected before any refresh, so that changes of `_dependents` during the loop do not affect it
+    const fibers = new Set<Fiber>()
+    for (const name of names) {
+      for (const fiber of this._dependents[name] ?? []) fibers.add(fiber)
+    }
+    for (const fiber of fibers) {
+      fiber['_notify'](names, filter)
     }
     for (const name of names) {
       const self: Context = Object.create(this.ctx)
@@ -398,6 +396,17 @@ export class ServiceRegistry {
       } catch (error) {
         this.ctx[symbols.components]['_reportError'](this.ctx.fiber, error)
       }
+    }
+  }
+
+  private _track(fiber: Fiber, name: string) {
+    (this._dependents[name] ??= new Set()).add(fiber)
+  }
+
+  private _untrack(fiber: Fiber, name: string) {
+    const fibers = this._dependents[name]
+    if (fibers?.delete(fiber) && !fibers.size) {
+      delete this._dependents[name]
     }
   }
 
