@@ -226,7 +226,7 @@ export class ComponentRegistry {
     EventEmitter.mixin(this.prototype, '_events', ['on'])
   }
 
-  /** @hidden */
+  /** @internal */
   constructor(private ctx: Context) {
     defineProperty(this, symbols.tracker, {
       property: 'ctx',
