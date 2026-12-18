@@ -415,7 +415,8 @@ export class Fs extends Service<Fs.Intercept> {
   // versioned `stat()` before the read, which also gives the size for 3. A
   // `stat()` that does not report versions is not queried for a size, as the
   // size may belong to another version.
-  private _read(url: URL, slices: readonly ReadOptions[], ifMatch?: string): ReadableStream<Uint8Array> {
+  /** @internal */
+  _read(url: URL, slices: readonly ReadOptions[], ifMatch?: string): ReadableStream<Uint8Array> {
     const mount = this._route(url)
     const provider = this._provider(url, 'read', mount)
     const { range, conditional } = provider.capabilities ?? {}
@@ -470,7 +471,8 @@ export class Fs extends Service<Fs.Intercept> {
   // attempt, or an unread stream, is cancelled without waiting, as the
   // cancellation of one branch of a tee remains pending until the consumer
   // of the other branch finishes.
-  private async _write(url: URL, data: Blob | ReadableStream<Uint8Array>, options: WriteOptions): Promise<WriteResult> {
+  /** @internal */
+  async _write(url: URL, data: Blob | ReadableStream<Uint8Array>, options: WriteOptions): Promise<WriteResult> {
     try {
       checkVersion(options.ifMatch)
       if (options.exclusive && options.ifMatch !== undefined) {

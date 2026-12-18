@@ -171,8 +171,11 @@ export interface ServiceRegistry extends Pick<EventEmitter<ServiceRegistry.Event
  * @instance services
  */
 export class ServiceRegistry {
-  /** Proxy traps implementing property resolution on `Context`. */
-  private static handler: ProxyHandler<Context> = {
+  /**
+   * Proxy traps implementing property resolution on `Context`.
+   * @internal
+   */
+  static _handler: ProxyHandler<Context> = {
     get: (target, prop, ctx: Context) => {
       if (INTERNAL_SERVICES.includes(prop)) {
         return getTraceable(ctx, Reflect.get(target, prop, ctx))
@@ -384,7 +387,7 @@ export class ServiceRegistry {
       for (const fiber of this._dependents[name] ?? []) fibers.add(fiber)
     }
     for (const fiber of fibers) {
-      fiber['_notify'](names, filter)
+      fiber._notify(names, filter)
     }
     for (const name of names) {
       const self: Context = Object.create(this.ctx)
@@ -392,16 +395,18 @@ export class ServiceRegistry {
       try {
         this._events.emit(self, 'service', name, this._getImpl(name, false)?.value)
       } catch (error) {
-        this.ctx[symbols.components]['_reportError'](this.ctx.fiber, error)
+        this.ctx[symbols.components]._reportError(this.ctx.fiber, error)
       }
     }
   }
 
-  private _track(fiber: Fiber, name: string) {
+  /** @internal */
+  _track(fiber: Fiber, name: string) {
     (this._dependents[name] ??= new Set()).add(fiber)
   }
 
-  private _untrack(fiber: Fiber, name: string) {
+  /** @internal */
+  _untrack(fiber: Fiber, name: string) {
     const fibers = this._dependents[name]
     if (fibers?.delete(fiber) && !fibers.size) {
       delete this._dependents[name]
@@ -480,7 +485,8 @@ export class ServiceRegistry {
     return getTraceable(this.ctx, value)
   }
 
-  private bind<T extends Function>(callback: T) {
+  /** @internal */
+  _bind<T extends Function>(callback: T) {
     return new Proxy(callback, {
       apply: (target, thisArg, args) => {
         return Reflect.apply(target, this.trace(thisArg), args.map(arg => this.trace(arg)))

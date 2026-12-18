@@ -133,7 +133,7 @@ export class EventEmitter<E = Events> {
       try {
         const result = Reflect.apply(hook.callback, thisArg, args)
         if (isObject(result)) {
-          Promise.resolve(result).catch((error) => hook.ctx[symbols.components]['_reportError'](hook.ctx.fiber, error))
+          Promise.resolve(result).catch((error) => hook.ctx[symbols.components]._reportError(hook.ctx.fiber, error))
         }
       } catch (error) {
         errors.push(error)
@@ -293,7 +293,7 @@ export class EventEmitter<E = Events> {
   on<K extends keyof E>(name: K, listener: E[K], options?: EventOptions): Disposable<void>
   on(name: keyof any, listener: any, options: EventOptions = {}) {
     this.ctx.fiber.assertRunning()
-    listener = this.ctx[symbols.services]['bind'](listener)
+    listener = this.ctx[symbols.services]._bind(listener)
     const label = `${this.options.label ?? 'ctx'}.on(${typeof name === 'symbol' ? name.toString() : JSON.stringify(name)})`
     const next = (callback = listener, _options = options) => this._register(label, name, callback, _options)
     if (!this.options.register) return next()

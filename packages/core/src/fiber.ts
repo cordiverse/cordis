@@ -285,7 +285,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     const getStack = options.getStack ?? (() => [])
 
     if (runtime) {
-      this.id = parent[symbols.components]['_allocateId']()
+      this.id = parent[symbols.components]._allocateId()
       this.ctx = parent.extend({ fiber: this })
       this._events = new EventEmitter(this.ctx, { label: 'ctx.fiber' })
 
@@ -324,10 +324,10 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
           const runtime = this.runtime!
           runtime.fibers.delete(this)
           for (const name in this._inject) {
-            this.ctx[symbols.services]['_untrack'](this, name)
+            this.ctx[symbols.services]._untrack(this, name)
           }
           if (!runtime.fibers.size) {
-            this.ctx[symbols.components]['_unregister'](runtime)
+            this.ctx[symbols.components]._unregister(runtime)
           }
           this._callback(() => this.ctx[symbols.components]['_events'].emit('fiber', this))
           this._bump()
@@ -557,7 +557,8 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     this._advance()
   }
 
-  private _replace(runtime: Component.Runtime, inject: Dict<any>) {
+  /** @internal */
+  _replace(runtime: Component.Runtime, inject: Dict<any>) {
     if (runtime !== this.runtime) {
       this.runtime!.fibers.delete(this)
       runtime.fibers.add(this)
@@ -799,16 +800,17 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     this._inject = inject
     const services = this.ctx[symbols.services]
     for (const name in prevInject) {
-      if (!(name in inject)) services['_untrack'](this, name)
+      if (!(name in inject)) services._untrack(this, name)
     }
     this._staged = Object.create(null)
     for (const name in inject) {
-      if (!(name in prevInject)) services['_track'](this, name)
+      if (!(name in prevInject)) services._track(this, name)
       this._stage(name)
     }
   }
 
-  private _notify(names: readonly string[], filter: (ctx: Context, name: string) => boolean) {
+  /** @internal */
+  _notify(names: readonly string[], filter: (ctx: Context, name: string) => boolean) {
     if (this._disposed) return
     let changed = false
     for (const name of names) {
@@ -836,7 +838,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     try {
       if (impl.check && !impl.check.call(getTraceable(this.ctx, impl.value))) return
     } catch (error) {
-      impl.ctx[symbols.components]['_reportError'](impl.ctx.fiber, error)
+      impl.ctx[symbols.components]._reportError(impl.ctx.fiber, error)
       return
     }
     return impl
@@ -1099,6 +1101,6 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   private _reportError(error: unknown) {
-    this.ctx[symbols.components]['_reportError'](this, error)
+    this.ctx[symbols.components]._reportError(this, error)
   }
 }

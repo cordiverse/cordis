@@ -241,7 +241,8 @@ export class ComponentRegistry {
 
   // Dispatch the `error` event without the error handling of `emit()`,
   // which would report a failure of a listener as another `error` event.
-  private _reportError(fiber: Fiber, error: unknown) {
+  /** @internal */
+  _reportError(fiber: Fiber, error: unknown) {
     const [, hooks] = this._events['_resolve'](['error'])
     for (const hook of hooks) {
       if (hook.removed) continue
@@ -252,7 +253,8 @@ export class ComponentRegistry {
     }
   }
 
-  private _allocateId() {
+  /** @internal */
+  _allocateId() {
     return ++this._counter
   }
 
@@ -308,7 +310,8 @@ export class ComponentRegistry {
     return !!key && this._internal.has(key)
   }
 
-  private _unregister(runtime: Component.Runtime) {
+  /** @internal */
+  _unregister(runtime: Component.Runtime) {
     this._internal.delete(runtime.callback)
   }
 
@@ -341,7 +344,7 @@ export class ComponentRegistry {
     target ??= this._create(key, newComponent)
 
     for (const fiber of fibers) {
-      fiber['_replace'](target, Inject.resolve(newComponent.inject))
+      fiber._replace(target, Inject.resolve(newComponent.inject))
     }
     return fibers
   }

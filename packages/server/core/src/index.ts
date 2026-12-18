@@ -274,7 +274,7 @@ class Server extends Service<Server.Intercept> {
           }
         }
       }
-      res['_end']()
+      res._end()
     })
 
     this.ctx.on('server/request', async (req, res, next) => {
