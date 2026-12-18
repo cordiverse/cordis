@@ -827,6 +827,17 @@ describe('@cordisjs/server', () => {
       expect(statusCode).to.equal(404)
     })
 
+    it('should answer 500 when a server/upgrade listener throws', async () => {
+      ctx.std.server.ws('/ws')
+      ctx.on('server/upgrade', () => {
+        throw new Error('test error')
+      }, { prepend: true })
+      await sleep()
+
+      const { statusCode } = await connectRaw('/ws')
+      expect(statusCode).to.equal(500)
+    })
+
     it('should answer a malformed percent-encoded path of an upgrade with 400', async () => {
       ctx.std.server.ws('/ws/:name')
       await sleep()
