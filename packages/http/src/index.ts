@@ -286,14 +286,18 @@ export class Http extends Service<Http.Intercept> {
 
   static {
     const require = createRequire(import.meta.url)
+    // Try Node's bundled copy first: Node accepts `_` for `-` in flags, so
+    // `process.execArgv` cannot predict whether it is exposed. Fall back to the
+    // optional `undici` peer; a miss leaves `Http._undici` unset.
     try {
-      if (process.execArgv.includes('--expose-internals')) {
-        this._undici = require('internal/deps/undici/undici')
-        setupInternalUndici(this._undici)
-      } else {
+      const undici = require('internal/deps/undici/undici')
+      setupInternalUndici(undici)
+      this._undici = undici
+    } catch {
+      try {
         this._undici = require('undici')
-      }
-    } catch {}
+      } catch {}
+    }
 
     for (const method of ['get', 'delete'] as const) {
       defineProperty(Http.prototype, method, async function (this: Http, url: string | URL, config?: Http.Config) {
