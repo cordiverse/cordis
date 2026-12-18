@@ -482,3 +482,11 @@ describe('HMR', () => {
     }, 15000)
   })
 })
+
+describe('component-tree fixture', () => {
+  it('publishes the shared counters when the module loads', async () => {
+    delete (globalThis as any).__hmrTest
+    await import('./fixtures/component-tree.ts')
+    expect((globalThis as any).__hmrTest).toBeDefined()
+  })
+})
