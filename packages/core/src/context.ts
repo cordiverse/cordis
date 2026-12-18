@@ -95,7 +95,7 @@ export class Context {
     this[symbols.components] = new ComponentRegistry(self)
     this[symbols.events] = new EventEmitter(self, { register: forwardInternal })
     this[symbols.services].namespace('std')
-    this.fiber['_disposables'].drain()
+    this.fiber['_disposables'].clear()
     return self
   }
 

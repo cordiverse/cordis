@@ -1,4 +1,4 @@
-import { Context, DisposableList, Fiber, Service, ValidationError } from 'cordis'
+import { Context, Fiber, Service, ValidationError } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { Awaitable, defineProperty, Dict, trimSlash } from 'cosmokit'
 import * as http from 'node:http'
@@ -156,7 +156,8 @@ export class WsRoute extends Route {
     super(server, 'WS', path, options)
     const self = this
     this.dispose = server['ctx'].effect(function* () {
-      yield server.wsRoutes.push(self)
+      server.wsRoutes.add(self)
+      yield () => server.wsRoutes.delete(self)
       yield () => {
         for (const socket of self.clients) {
           socket.close()
@@ -185,9 +186,9 @@ export class HttpRoute extends Route {
     if (key) {
       Object.assign(this.options, this.config.routes?.[key])
     }
-    const self = this
-    this.dispose = server['ctx'].effect(function* () {
-      yield server.httpRoutes.push(self)
+    this.dispose = server['ctx'].effect(() => {
+      server.httpRoutes.add(this)
+      return () => { server.httpRoutes.delete(this) }
     }, `ctx.std.server.${method}(${typeof path === 'string' ? JSON.stringify(path) : path})`)
   }
 }
@@ -230,12 +231,12 @@ class Server extends Service<Server.Intercept> {
    * Registered HTTP routes evaluated in registration order.
    * @experimental
    */
-  readonly httpRoutes = new DisposableList<HttpRoute>()
+  readonly httpRoutes = new Set<HttpRoute>()
   /**
    * Registered WebSocket routes evaluated in registration order during upgrade.
    * @experimental
    */
-  readonly wsRoutes = new DisposableList<WsRoute>()
+  readonly wsRoutes = new Set<WsRoute>()
 
   /** Bind host address once the server has started listening. */
   host!: string

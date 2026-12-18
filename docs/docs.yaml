@@ -15,7 +15,6 @@ sidebar:
         - cordis/component.md
         - cordis/service.md
         - cordis/events.md
-        - cordis/utilities.md
     - text: Other Packages
       items:
         - other/timer.md

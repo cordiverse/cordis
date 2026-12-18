@@ -18,3 +18,6 @@ A component is a function, a class or an object with an `apply` method that is i
 
 ::: api cordis:ComponentRegistry
 :::
+
+::: api cordis:ValidationError
+:::

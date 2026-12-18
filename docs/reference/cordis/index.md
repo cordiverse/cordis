@@ -11,4 +11,3 @@ The package `cordis` contains the core of the framework.
 - [Component](./component.md): component definitions and the component registry.
 - [Service](./service.md): the base class of services and the service registry.
 - [EventEmitter](./events.md): typed event subscription and dispatch.
-- [Utilities](./utilities.md): errors and data structures shared across Cordis packages.

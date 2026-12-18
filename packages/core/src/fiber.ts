@@ -2,7 +2,7 @@ import { Awaitable, Dict, isNullable } from 'cosmokit'
 import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
 import { Component, Inject } from './component.ts'
-import { buildStack, composeError, DisposableList, formatError, getTraceable, isConstructor, isObject, SuppressedError, symbols } from './utils.ts'
+import { buildStack, composeError, formatError, getTraceable, isConstructor, isObject, SuppressedError, symbols } from './utils.ts'
 import { Impl } from './reflect.ts'
 
 declare module './context.ts' {
@@ -40,9 +40,8 @@ export interface EffectMetadata {
 
 interface EffectNode {
   label?: string
-  children: DisposableList<Disposable>
-  remove: () => void
-  settled?: boolean
+  dispose: Disposable
+  children: Disposable[]
 }
 
 interface EffectRunner<T> {
@@ -157,7 +156,8 @@ export namespace Fiber {
     | { state: FiberState.DISPOSED }
 }
 
-function drain(disposables: DisposableList<Disposable>): void | Promise<void> {
+function drain(disposables: Disposable[]): void | Promise<void> {
+  if (!disposables.length) return
   let hasError = false
   let error: unknown
   const record = (reason: unknown) => {
@@ -169,15 +169,14 @@ function drain(disposables: DisposableList<Disposable>): void | Promise<void> {
     }
   }
 
-  const items = disposables.drain().reverse()
-  const drainAsync = async (first: PromiseLike<unknown>, start: number) => {
+  const drainAsync = async (first: PromiseLike<unknown>) => {
     try {
       await first
     } catch (reason) {
       record(reason)
     }
-    for (let i = start; i < items.length; i++) {
-      const dispose = items[i]
+    while (disposables.length) {
+      const dispose = disposables.pop()!
       try {
         await dispose()
       } catch (reason) {
@@ -187,12 +186,12 @@ function drain(disposables: DisposableList<Disposable>): void | Promise<void> {
     if (hasError) throw error
   }
 
-  for (let i = 0; i < items.length; i++) {
-    const dispose = items[i]
+  while (disposables.length) {
+    const dispose = disposables.pop()!
     try {
       const result = dispose()
       if (isObject(result) && 'then' in result) {
-        return drainAsync(result as PromiseLike<unknown>, i + 1)
+        return drainAsync(result as PromiseLike<unknown>)
       }
     } catch (reason) {
       record(reason)
@@ -247,7 +246,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   private _release: (() => void) | undefined
 
   // Effects and tasks
-  private readonly _disposables = new DisposableList<Disposable>()
+  private readonly _disposables = new Set<Disposable>()
   private readonly _effects = new WeakMap<Disposable, EffectNode>()
   private _controller: AbortController | undefined
   private _tasks: Set<Promise<unknown>> | undefined
@@ -644,7 +643,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
         let node: EffectNode | undefined
         await this._execute(this._runner, (dispose) => {
           if (!node) {
-            const children = new DisposableList<Disposable>()
+            const children: Disposable[] = []
             node = this._registerEffect(() => drain(children), children, 'apply')
           }
           this._collect(node.children, dispose)
@@ -663,7 +662,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   private async _unload() {
     this._instance = undefined
     // An effect setup that triggered this unload must register its disposer
-    // or pending rollback before the list is drained.
+    // or pending rollback before taking the snapshot.
     await Promise.resolve()
     const controller = this._controller
     const tasks = this._tasks
@@ -684,7 +683,9 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     // Disposers are started in the reverse order of registration and run
     // concurrently; the order does not make one teardown wait for another.
     // Effects that depend on one another use an effect iterator or a service.
-    await Promise.all(this._disposables.drain().reverse().map(async (dispose) => {
+    const disposables = [...this._disposables].reverse()
+    this._disposables.clear()
+    await Promise.all(disposables.map(async (dispose) => {
       try {
         await composeError(async (info) => {
           // force async stack trace
@@ -893,7 +894,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   effect(setup: () => Effect, label?: string): any {
     this.assertRunning()
 
-    const disposables = new DisposableList<Disposable>()
+    const disposables: Disposable[] = []
     const dispose = () => drain(disposables)
     const runner: EffectRunner<boolean> = {
       execute: setup,
@@ -907,7 +908,8 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     } catch (reason) {
       if (disposables.length) {
         const rollback = Promise.withResolvers<void>()
-        const remove = this._disposables.push(() => rollback.promise)
+        const wait = () => rollback.promise
+        this._disposables.add(wait)
         ;(async () => {
           try {
             const result = dispose()
@@ -915,7 +917,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
           } catch (error) {
             this._reportError(error)
           } finally {
-            remove()
+            this._disposables.delete(wait)
             rollback.resolve()
           }
         })()
@@ -923,14 +925,11 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       throw reason
     }
 
-    // The teardown starts on the first call. Every later call returns the
-    // same teardown, so that each caller can wait for it to settle. The effect
-    // stays in its owner's disposables until the teardown settles, so that an
-    // unloading fiber or outer effect also waits for a teardown started earlier.
+    // All callers share one teardown. Keep the default registration until it
+    // settles so that unloading the fiber also waits for a manual teardown.
     let teardown: void | Promise<void>
     const finalize = () => {
-      node.settled = true
-      node.remove()
+      this._disposables.delete(wrapper)
     }
 
     const run = () => {
@@ -969,12 +968,15 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   /**
-   * Detach an effect disposer created by {@link Fiber.effect} from this fiber so that
-   * the caller becomes responsible for calling it.
+   * Detach an effect disposer created by {@link Fiber.effect} from this fiber's
+   * automatic disposal, leaving the caller responsible for calling it. Does not
+   * remove the disposer from a component or enclosing effect that returned or
+   * yielded it.
    * @experimental
    */
   leak(dispose: Disposable) {
-    this._effects.get(dispose)?.remove()
+    const node = this._effects.get(dispose)
+    if (node) this._disposables.delete(node.dispose)
   }
 
   /**
@@ -983,7 +985,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    * @hidden
    */
   getEffects() {
-    const collect = (disposables: DisposableList<Disposable>): EffectMetadata[] => {
+    const collect = (disposables: Iterable<Disposable>): EffectMetadata[] => {
       const result: EffectMetadata[] = []
       for (const dispose of disposables) {
         const node = this._effects.get(dispose)
@@ -1050,21 +1052,16 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     }, runner.getStack)
   }
 
-  private _registerEffect(dispose: Disposable, children: DisposableList<Disposable>, label?: string): EffectNode {
-    const node = { label, children, remove: this._disposables.push(dispose) }
+  private _registerEffect(dispose: Disposable, children: Disposable[], label?: string): EffectNode {
+    this._disposables.add(dispose)
+    const node = { label, dispose, children }
     this._effects.set(dispose, node)
     return node
   }
 
-  private _collect(disposables: DisposableList<Disposable>, dispose: Disposable) {
-    const node = this._effects.get(dispose)
-    if (node) {
-      if (node.settled) return
-      node.remove()
-      node.remove = disposables.push(dispose)
-    } else {
-      disposables.push(dispose)
-    }
+  private _collect(disposables: Disposable[], dispose: Disposable) {
+    this.leak(dispose)
+    disposables.push(dispose)
   }
 
   /**
