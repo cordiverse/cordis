@@ -169,7 +169,7 @@ describe('Component', () => {
     expect(root.fiber.id).to.equal(0)
     expect(id).to.not.equal(root.fiber.id)
     expect(dispose.mock.calls).to.have.length(0)
-    expect(root.fiber['_disposables'].length).to.equal(1)
+    expect(root.fiber.getEffects().length).to.equal(1)
     for (let i = 0; i < 2; i++) {
       await root.fiber.dispose()
       expect(root.fiber.id).to.equal(0)
@@ -177,7 +177,7 @@ describe('Component', () => {
       expect(fiber.id).to.equal(id)
       expect(fiber.state).to.equal(FiberState.DISPOSED)
       expect(dispose.mock.calls).to.have.length(1)
-      expect(root.fiber['_disposables'].length).to.equal(0)
+      expect(root.fiber.getEffects().length).to.equal(0)
     }
     expect(root.use(() => {}).id).to.not.equal(id)
   })

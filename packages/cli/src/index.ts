@@ -1,4 +1,4 @@
-import { Context, DisposableList, Service } from 'cordis'
+import { Context, Service } from 'cordis'
 import { Dict, hyphenate, Time } from 'cosmokit'
 import { CliSyntaxError, Command, CommandConfig, ParseArgument } from './command.ts'
 import { Input } from './parser.ts'
@@ -97,7 +97,7 @@ export namespace Cli {
 /** Service for registering, parsing and executing command-line commands. */
 export class Cli extends Service {
   private _builtin: Dict<Type | undefined> = {}
-  private _commands = new DisposableList<Command>()
+  private _commands = new Set<Command>()
   private _aliases: Dict<Command | undefined> = Object.create(null)
 
   constructor(
