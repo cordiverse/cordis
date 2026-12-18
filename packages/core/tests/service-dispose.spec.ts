@@ -1,6 +1,6 @@
 import { setImmediate } from 'node:timers/promises'
 import { describe, expect, it, vi } from 'vitest'
-import { ComponentRegistry, Context, Fiber, Service } from '../src/index.ts'
+import { ComponentRegistry, Context, Fiber, FiberState, Service } from '../src/index.ts'
 
 function fixture() {
   const root = new Context()
@@ -442,6 +442,32 @@ describe('Service disposal', () => {
     expect(withdrawnAfterSetup).toBe(true)
     expect(currentVersion).toBe(2)
     expect(versions).toEqual([1, -1, 2, -2])
+    await root.fiber.dispose()
+  })
+
+  it('admits a replacement provider while the previous instance is still unloading', async () => {
+    const root = new Context()
+    let generation = 0
+
+    const Provider = {
+      name: 'provider',
+      apply(ctx: Context) {
+        ctx.provide('svc', { generation: ++generation })
+      },
+    }
+
+    const previous = root.use(Provider)
+    await setImmediate()
+    expect(root.get('svc')).to.have.property('generation', 1)
+
+    // Replug in the same turn, before the previous instance has finished unloading.
+    previous.dispose()
+    const replacement = root.use(Provider)
+    for (let i = 0; i < 10; i++) await setImmediate()
+
+    expect(replacement.state).to.equal(FiberState.ACTIVE)
+    expect(root.get('svc')).to.have.property('generation', 2)
+
     await root.fiber.dispose()
   })
 })
