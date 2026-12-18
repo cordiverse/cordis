@@ -7,9 +7,11 @@ import { harness, component, dump } from './utils.ts'
 // records the watches that it serves
 class WatchedFs extends MemoryFs {
   static paths: string[] = []
+  static watchers: Watcher[] = []
 
   watch(watcher: Watcher) {
     WatchedFs.paths.push(fileURLToPath(watcher.url))
+    WatchedFs.watchers.push(watcher)
     return super.watch(watcher)
   }
 }
@@ -19,6 +21,7 @@ describe('Include watch', () => {
 
   afterEach(() => {
     WatchedFs.paths = []
+    WatchedFs.watchers = []
   })
 
   it('does not watch the config file by default', async () => {
@@ -56,10 +59,28 @@ describe('Include watch', () => {
     await app.include().settle()
     expect(app.config('a')?.value).toBe(3)
 
+    // let the confirm timer of the external edit fire before taking the baseline
+    await new Promise(resolve => setTimeout(resolve, 100))
     // and the writes of the include itself do not start a feedback loop
     const calls = refresh.mock.calls.length
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(refresh.mock.calls.length).toBe(calls)
     expect(await app.text()).toBe(external)
+  }, 10000)
+
+  it('reads again after the confirm window when one change covers a second write', async () => {
+    const app = await setup('watch.yml', [component('a', 0)], { watch: true })
+    const watcher = WatchedFs.watchers[WatchedFs.watchers.length - 1]
+    const refresh = vi.spyOn(app.include(), 'refresh')
+
+    // one `change` event covers two writes whose second event chokidar's throttle dropped
+    watcher.emit('change', app.url)
+    expect(refresh).toHaveBeenCalledTimes(1)
+
+    // the second read comes after CONFIRM, not from a second event
+    for (let i = 0; i < 40 && refresh.mock.calls.length < 2; i++) {
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    expect(refresh.mock.calls.length).toBeGreaterThanOrEqual(2)
   }, 10000)
 })
