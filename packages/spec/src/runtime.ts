@@ -140,7 +140,7 @@ export class SpecRuntime {
     return fiber.options.commit?.call(fiber, next)
   }
 
-  private _pending() {
+  _pending() {
     return this._importTask?.promise ?? this._getFiber()?.inertia
   }
 

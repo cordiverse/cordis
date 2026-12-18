@@ -264,7 +264,8 @@ export class Response {
     }
   }
 
-  private _end() {
+  /** @internal */
+  _end() {
     if (this._res.headersSent) return
     this._res.writeHead(this._res.statusCode, this._res.statusMessage, Object.fromEntries(this.headers))
     if (isNullable(this._bodyInit)) {

@@ -521,7 +521,7 @@ export class Spec {
       ?? this._outerFiber?.inertia
       // a detached inner fiber stays in place for a few microtasks after it settles
       ?? (inner && !inner.runtime!.fibers.has(inner) && inner.state !== FiberState.DISPOSED ? inner.then(noop, noop) : undefined)
-      ?? this._runtime?.['_pending']()
+      ?? this._runtime?._pending()
   }
 
   private async _settle(): Promise<Fiber.Snapshot | undefined> {

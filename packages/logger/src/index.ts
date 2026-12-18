@@ -246,8 +246,8 @@ export class Logger {
   // and is reported after the message has been delivered to all exporters. A failed report is dropped.
   private _dispatch(type: LoggerType, level: number, args: any[], report: boolean) {
     const service = this.service
-    const states = service['_states']
-    const sn = ++service['_snMessage']
+    const states = service._states
+    const sn = ++service._snMessage
     const ts = Date.now()
     const getState = (exporter: Exporter) => {
       let state = states.get(exporter)
@@ -336,10 +336,12 @@ export class LoggerService extends Service<LoggerService.Intercept> {
   private bufferSize = 1000
   private buffer: Message[] = []
 
-  private _snMessage = 0
+  /** @internal */
+  _snMessage = 0
   private _snExporter = 0
   // for each exporter, the serial numbers of the latest ordinary message it delivered and of the latest failure reported
-  private _states = new WeakMap<Exporter, { success: number; reported?: number }>()
+  /** @internal */
+  _states = new WeakMap<Exporter, { success: number; reported?: number }>()
   private exporters = new Map<number, Exporter>()
 
   /** Component constructor of the `std:logger` service. */

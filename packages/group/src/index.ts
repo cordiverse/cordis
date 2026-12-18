@@ -3,10 +3,12 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { deepEqual } from 'cosmokit'
 import { isRawValue, Spec, SpecConfig, validateSpecConfig } from '@cordisjs/spec'
 
+const kGroup = Symbol.for('cordis.group')
+
 declare module 'cordis' {
   interface Context {
     /** @internal */
-    [Group.key]?: Group
+    [kGroup]?: Group
   }
 }
 
@@ -36,9 +38,6 @@ function validateGroupConfig(value: unknown): StandardSchemaV1.Issue[] {
  * under the spec host provided by the context.
  */
 export class Group {
-  /** @internal */
-  static readonly key: unique symbol = Symbol.for('cordis.group')
-
   /** {@link https://standardschema.dev/ | Standard Schema} validator for a group's `SpecConfig[]` declarations. */
   static Config: StandardSchemaV1<SpecConfig[]> = {
     '~standard': {
@@ -65,11 +64,11 @@ export class Group {
     protected config: SpecConfig[],
   ) {
     if (!ctx[Spec.hostKey]) throw new TypeError('spec host is not available on the context')
-    // on the context of the group fiber, so that `fiber.ctx[Group.key]` reads it
-    ctx[Group.key] = this
+    // on the context of the group fiber, so that `fiber.ctx[kGroup]` reads it
+    ctx[kGroup] = this
     // the fiber of a removed child no longer belongs to the group fiber, which waits for it here
     ctx.effect(() => async () => {
-      if (ctx[Group.key] === this) delete ctx[Group.key]
+      if (ctx[kGroup] === this) delete ctx[kGroup]
       await Promise.allSettled(this._dying)
     }, 'group')
     this.config = []

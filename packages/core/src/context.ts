@@ -88,7 +88,7 @@ export class Context {
   constructor() {
     this[symbols.isolate] = Object.create(null)
     this[symbols.intercept] = Object.create(null)
-    const self = new Proxy<this>(this, ServiceRegistry['handler'])
+    const self = new Proxy<this>(this, ServiceRegistry._handler)
     this[symbols.root] = self
     this.fiber = new Fiber(self, {}, Object.create(null), null)
     this[symbols.services] = new ServiceRegistry(self)
