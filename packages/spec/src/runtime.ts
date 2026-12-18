@@ -99,13 +99,13 @@ export class SpecRuntime {
       spec['_runtime'] = undefined
     }
     const fiber = spec['_innerFiber']
-    if (!fiber || fiber.uid !== null || fiber.parent.fiber !== this.ctx.fiber) return
+    if (!fiber || fiber.runtime!.fibers.has(fiber) || fiber.parent.fiber !== this.ctx.fiber) return
     return fiber.then(noop, noop)
   }
 
   private _getFiber() {
     const fiber = this.spec['_innerFiber']
-    if (fiber?.uid !== null) return fiber
+    if (fiber && fiber.runtime!.fibers.has(fiber)) return fiber
   }
 
   private _traceValidation(error: ValidationError) {
@@ -236,7 +236,7 @@ export class SpecRuntime {
       commit(config) {
         // the declared config, applied by `update()`
         if (Object.is(config, self.config.config)) return
-        if (spec['_innerFiber'] !== this || this.uid === null || !this.parent.fiber.isRunning) return
+        if (spec['_innerFiber'] !== this || !this.runtime!.fibers.has(this) || !this.parent.fiber.isRunning) return
         const schema = this.runtime?.Config
         const simplified = typeof schema?.['simplify'] === 'function' ? schema['simplify'](config) : config
         return self._commit({ config: simplified })

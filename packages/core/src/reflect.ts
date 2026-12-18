@@ -94,7 +94,6 @@ export namespace Property {
  * @experimental
  */
 export interface Impl {
-  uid: number
   name: string
   ctx: Context
   // Fibers whose current execution holds this implementation.
@@ -250,7 +249,6 @@ export class ServiceRegistry {
    */
   store: Dict<Impl, symbol> = Object.create(null)
   private props: Dict<Property> = Object.create(null)
-  private _implCounter = 0
   /** Registered fibers indexed by their declared service names. */
   private _dependents: Dict<Set<Fiber>> = Object.create(null)
   private _events: EventEmitter<ServiceRegistry.Events>
@@ -350,7 +348,7 @@ export class ServiceRegistry {
 
       this.ctx[symbols.root][symbols.isolate][name] ??= Symbol(name)
       const key = this.ctx[symbols.isolate][name]
-      const impl: Impl = { uid: ++this._implCounter, name, value, ctx: this.ctx, check, isolate: key, dependents: new Set() }
+      const impl: Impl = { name, value, ctx: this.ctx, check, isolate: key, dependents: new Set() }
       if (this.store[key]) {
         throw new Error(`service "${name}" has been registered at <${this.store[key].ctx.fiber.name}>`)
       }

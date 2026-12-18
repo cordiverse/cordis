@@ -774,7 +774,7 @@ describe('Spec', () => {
       const unloading = disposeDep()
       await new Promise(resolve => setTimeout(resolve, 0))
       expect(cleanedUp).toBe(false)
-      expect(fiber.uid).toBe(null)
+      expect(fiber.runtime!.fibers.has(fiber)).toBe(false)
       expect(fiber.state).toBe(FiberState.UNLOADING)
 
       release.resolve()
@@ -894,10 +894,10 @@ describe('Spec', () => {
         await spec
         const inner = innerOf(spec)!
 
-        // put outer fiber into UPDATING, then permanently dispose it (uid becomes null while state is UPDATING)
+        // start disposal while the outer fiber is still UPDATING
         void spec.update(next)
         const disposing = fiber.dispose()
-        expect(fiber.uid).toBe(null)
+        expect(fiber.runtime!.fibers.has(fiber)).toBe(false)
         expect(fiber.state).toBe(FiberState.UPDATING)
 
         if (action === 'update') {

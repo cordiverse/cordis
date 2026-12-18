@@ -1,4 +1,4 @@
-import { Context } from 'cordis'
+import { Context, type Fiber } from 'cordis'
 
 declare module 'cordis' {
   interface Events {
@@ -13,7 +13,7 @@ export let value = 'initial'
 type Gate = {
   acquired: number
   applies: number
-  fibers: { uid: number | null }[]
+  fibers: Fiber[]
   hold?: Promise<void>
   entered?: () => void
 }

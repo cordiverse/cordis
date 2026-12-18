@@ -1,4 +1,4 @@
-import { Component, Context, Service } from '../src/index.ts'
+import { Component, Context, FiberState, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { inspect } from 'util'
@@ -161,26 +161,27 @@ describe('Component', () => {
     expect(after).to.deep.equal(getHookSnapshot(root))
   })
 
-  it('root dispose', async () => {
+  it('keeps fiber identities when disposing the root and its children', async () => {
     const root = new Context()
     const dispose = mock.fn()
     const fiber = root.use(() => dispose)
-    expect(root.fiber.uid).to.equal(0)
-    expect(fiber.uid).to.equal(1)
+    const { id } = fiber
+    expect(root.fiber.id).to.equal(0)
+    expect(id).to.not.equal(root.fiber.id)
     expect(dispose.mock.calls).to.have.length(0)
     expect(root.fiber['_disposables'].length).to.equal(1)
-    await root.fiber.dispose()
-    expect(root.fiber.uid).to.equal(0)
-    expect(fiber.uid).to.equal(null)
-    expect(dispose.mock.calls).to.have.length(1)
-    expect(root.fiber['_disposables'].length).to.equal(0)
-    await root.fiber.dispose()
-    expect(root.fiber.uid).to.equal(0)
-    expect(fiber.uid).to.equal(null)
-    expect(dispose.mock.calls).to.have.length(1)
-    expect(root.fiber['_disposables'].length).to.equal(0)
+    for (let i = 0; i < 2; i++) {
+      await root.fiber.dispose()
+      expect(root.fiber.id).to.equal(0)
+      expect(root.fiber.state).to.equal(FiberState.ACTIVE)
+      expect(fiber.id).to.equal(id)
+      expect(fiber.state).to.equal(FiberState.DISPOSED)
+      expect(dispose.mock.calls).to.have.length(1)
+      expect(root.fiber['_disposables'].length).to.equal(0)
+    }
+    expect(root.use(() => {}).id).to.not.equal(id)
   })
-  
+
   it('Service.init', async () => {
     const start = mock.fn()
     const stop = mock.fn()

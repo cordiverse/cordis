@@ -108,7 +108,6 @@ describe('fiber.dispose()', () => {
 
       await fiber.dispose()
 
-      expect(fiber.uid).to.equal(null)
       expect(fiber.inertia).to.equal(undefined)
       expect(fiber.state).to.equal(FiberState.DISPOSED)
       expect(transitions).to.deep.equal([
@@ -139,7 +138,6 @@ describe('fiber.dispose()', () => {
     try {
       await fiber.dispose()
 
-      expect(fiber.uid).to.equal(null)
       expect(fiber.inertia).to.equal(undefined)
       expect(fiber.state).to.equal(FiberState.DISPOSED)
       expect(transitions).to.deep.equal([
@@ -185,7 +183,6 @@ describe('fiber.dispose()', () => {
     try {
       await fiber.dispose()
 
-      expect(fiber.uid).to.equal(null)
       expect(fiber.inertia).to.equal(undefined)
       expect(fiber.state).to.equal(FiberState.DISPOSED)
       expect(transitions).to.deep.equal([
@@ -354,7 +351,7 @@ describe('Fiber: lifecycle states', () => {
 
     // Disposal prevents new effects, but UPDATING still provides services.
     const disposing = fiber.dispose()
-    expect(fiber.uid).to.equal(null)
+    expect(fiber.runtime!.fibers.has(fiber)).to.equal(false)
     expect(fiber.state).to.equal(FiberState.UPDATING)
     expect(fiber.isRunning).to.equal(false)
     expect(fiber.isReady).to.equal(true)
@@ -412,24 +409,28 @@ describe('Fiber: lifecycle states', () => {
     expect(failed.state).to.equal(FiberState.FAILED)
     expectNotRunning(failed.ctx)
 
-    // UNLOADING during reload (uid !== null)
+    // UNLOADING during restart
     const unloadGate = Promise.withResolvers<void>()
     const reloading = root.use(() => () => unloadGate.promise)
     await reloading
+    const { id } = reloading
     reloading.restart()
-    expect(reloading.uid).to.not.equal(null)
+    expect(reloading.runtime!.fibers.has(reloading)).to.equal(true)
     expect(reloading.state).to.equal(FiberState.UNLOADING)
     expectNotRunning(reloading.ctx)
     unloadGate.resolve()
     await reloading
     expect(reloading.state).to.equal(FiberState.ACTIVE)
+    expect(reloading.id).to.equal(id)
 
-    // disposed while LOADING (uid === null, state === LOADING)
+    // disposal starts while the fiber is still LOADING
     const loadGate = Promise.withResolvers<void>()
     const loading = root.use(async () => { await loadGate.promise })
     expect(loading.state).to.equal(FiberState.LOADING)
+    const loadingId = loading.id
     const disposing = loading.dispose()
-    expect(loading.uid).to.equal(null)
+    expect(loading.runtime!.fibers.has(loading)).to.equal(false)
+    expect(loading.id).to.equal(loadingId)
     expect(loading.state).to.equal(FiberState.LOADING)
     expectNotRunning(loading.ctx)
     loadGate.resolve()
@@ -445,7 +446,7 @@ describe('Fiber: registration', () => {
   it('emits registry fiber events after registry membership changes and before status transitions', async () => {
     const root = new Context()
     const events: (
-      | ['fiber', 'add' | 'remove', boolean, boolean, FiberState]
+      | ['fiber', boolean, boolean, FiberState]
       | ['status', FiberState, FiberState]
     )[] = []
     const component = () => {}
@@ -453,8 +454,8 @@ describe('Fiber: registration', () => {
     root[Context.components].on('fiber', (fiber) => {
       if (fiber.runtime?.callback !== component) return
       const inRegistry = root[Context.components].has(component)
-      const inFibers = [...fiber.runtime.fibers].includes(fiber)
-      events.push(['fiber', fiber.uid !== null ? 'add' : 'remove', inRegistry, inFibers, fiber.state])
+      const inFibers = fiber.runtime.fibers.has(fiber)
+      events.push(['fiber', inRegistry, inFibers, fiber.state])
     })
     root[Context.components].on('status', (fiber, oldState) => {
       if (fiber.runtime?.callback !== component) return
@@ -466,10 +467,10 @@ describe('Fiber: registration', () => {
     await fiber.dispose()
 
     expect(events).to.deep.equal([
-      ['fiber', 'add', true, true, FiberState.PENDING],
+      ['fiber', true, true, FiberState.PENDING],
       ['status', FiberState.PENDING, FiberState.LOADING],
       ['status', FiberState.LOADING, FiberState.ACTIVE],
-      ['fiber', 'remove', false, false, FiberState.ACTIVE],
+      ['fiber', false, false, FiberState.ACTIVE],
       ['status', FiberState.ACTIVE, FiberState.UNLOADING],
       ['status', FiberState.UNLOADING, FiberState.DISPOSED],
     ])
@@ -483,7 +484,7 @@ describe('Fiber: registration', () => {
 
     root[Context.components].on('fiber', (fiber) => {
       if (fiber.runtime?.callback !== component) return
-      throw new Error(fiber.uid !== null ? 'add boom' : 'remove boom')
+      throw new Error(fiber.runtime.fibers.has(fiber) ? 'add boom' : 'remove boom')
     })
 
     const fiber = root.use(component)
