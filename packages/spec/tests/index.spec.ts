@@ -1,7 +1,7 @@
 import { mock } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Context, Fiber, FiberError, FiberState, Service, ValidationError } from 'cordis'
+import { Context, Fiber, FiberError, FiberState, Service, UpdateSupersededError, ValidationError } from 'cordis'
 import Logger, { LoggerLevel, Message } from '@cordisjs/logger'
 import Fs from '@cordisjs/fs'
 import { Spec, SpecHost, SpecConfig, validateSpecConfig } from '../src/index.ts'
@@ -454,7 +454,7 @@ describe('Spec', () => {
       const p = spec.update({ name: 'a', config: 1 })
       const q = spec.update({ name: 'a', config: 0 })
       await q
-      await expect(p).rejects.toMatchObject({ code: 'SUPERSEDED' })
+      await expect(p).rejects.toBeInstanceOf(UpdateSupersededError)
       await spec
       expect(spec.config.config).toBe(0)
       expect(innerOf(spec)?.config).toBe(0)
@@ -846,14 +846,12 @@ describe('Spec', () => {
 
       release.resolve()
       await unloading
-      await fiber
+      await fiber.settle()
       expect(cleanedUp).toBe(true)
       expect(fiber.state).toBe(FiberState.DISPOSED)
 
       // stale Spec instance cannot be updated after parent unload
-      await expect(spec.update({ name: 'worker', disabled: false })).rejects.toMatchObject({
-        code: 'DISPOSED',
-      })
+      await expect(spec.update({ name: 'worker', disabled: false })).rejects.toMatchObject({ code: 'DISPOSED' })
     })
 
     it('relocates import and expression errors with locate and falls back to spec getStack without it', async () => {
@@ -1859,11 +1857,11 @@ describe('Spec', () => {
       root.provide('dep', {})
       const { spec } = await mount(root, { name: 'missing' })
       await expect(spec).rejects.toThrow(/Cannot find module/)
-      expect(spec.snapshot).toMatchObject({ state: FiberState.FAILED, error: { message: expect.stringMatching(/Cannot find module/) } })
+      expect(spec.snapshot).toMatchObject({ state: FiberState.FAILED, reason: { message: expect.stringMatching(/Cannot find module/) } })
 
       await spec.update({ name: 'worker', inject: { dep: { __jsExpr: 'missingVar' } } })
       await expect(spec).rejects.toThrow(/missingVar/)
-      expect(spec.snapshot).toMatchObject({ state: FiberState.FAILED, error: { message: expect.stringMatching(/missingVar/) } })
+      expect(spec.snapshot).toMatchObject({ state: FiberState.FAILED, reason: { message: expect.stringMatching(/missingVar/) } })
     })
 
     it('reports a disposed spec fiber', async () => {
@@ -1880,7 +1878,7 @@ describe('Spec', () => {
       modules.worker = () => {}
       const { spec } = await mount(root, { name: 'worker', inject: ['dep'] })
       await spec
-      expect(() => spec.evaluate('dep.value')).toThrow(expect.objectContaining({ code: 'NOT_RUNNING' }))
+      expect(() => spec.evaluate('dep.value')).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
 
       // provided by another component, which the spec fiber does not contain
       await root.plugin((ctx: Context) => {
@@ -1902,7 +1900,7 @@ describe('Spec', () => {
       const { fiber, spec } = await mount(root, { name: 'worker' })
       await spec
       await fiber.dispose()
-      expect(() => spec.evaluate('1')).toThrow(FiberError)
+      expect(() => spec.evaluate('1')).to.throw(FiberError).with.property('code', 'DISPOSED')
     })
   })
 

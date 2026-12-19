@@ -64,11 +64,11 @@ describe('Isolation', () => {
       },
     }
 
-    await root.use(component)
+    await root.use(component).settle()
     const ctx1 = root.isolate('foo')
-    await ctx1.use(component)
+    await ctx1.use(component).settle()
     const ctx2 = root.isolate('foo')
-    await ctx2.use(component)
+    await ctx2.use(component).settle()
 
     const dispose0 = root.provide('foo', { bar: 100 })
     expect(root.foo).to.have.property('bar', 100)
@@ -116,11 +116,11 @@ describe('Isolation', () => {
     }
 
     const label = Symbol('test')
-    await root.use(component)
+    await root.use(component).settle()
     const ctx1 = root.isolate('foo', label)
-    await ctx1.use(component)
+    await ctx1.use(component).settle()
     const ctx2 = root.isolate('foo', label)
-    await ctx2.use(component)
+    await ctx2.use(component).settle()
     await sleep()
     expect(callback.mock.calls).to.have.length(0)
 

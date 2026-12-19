@@ -53,7 +53,7 @@ describe('registry.replace()', () => {
     const old = { inject: ['missing'], apply: () => {} }
     const next = { inject: ['available', 'other'], apply: () => {} }
     const fiber = root.use(old)
-    await fiber
+    await fiber.settle()
     expect(fiber.state).to.equal(FiberState.PENDING)
 
     const snapshots: unknown[] = []
@@ -137,7 +137,7 @@ describe('registry.replace()', () => {
     await fiber
 
     root[Context.components].replace(old, next)
-    await fiber
+    await fiber.settle()
     expect(Object.keys(fiber.inject)).to.deep.equal(['dep'])
     expect(fiber.state).to.equal(FiberState.PENDING)
     expect(apply.mock.calls).to.have.length(0)
@@ -153,7 +153,7 @@ describe('registry.replace()', () => {
     const old = { inject: ['missing'], apply() {} }
     const next = mock.fn()
     const fiber = root.use(old)
-    await fiber
+    await fiber.settle()
     expect(fiber.state).to.equal(FiberState.PENDING)
 
     root[Context.components].replace(old, next)
@@ -168,7 +168,7 @@ describe('registry.replace()', () => {
     const old = { inject: ['missing'], apply() {} }
     const apply = mock.fn()
     const fiber = root.use(old)
-    await fiber
+    await fiber.settle()
     expect(fiber.state).to.equal(FiberState.PENDING)
 
     root[Context.components].replace(old, { inject: ['available'], apply })
@@ -243,7 +243,7 @@ describe('registry.replace()', () => {
     const old = () => { throw new Error('failed') }
     const next = mock.fn()
     const fiber = root.use(old)
-    await fiber.then(undefined, () => {})
+    await fiber.settle()
     expect(fiber.state).to.equal(FiberState.FAILED)
 
     root[Context.components].replace(old, next)
@@ -257,7 +257,7 @@ describe('registry.replace()', () => {
     const old = () => { throw new Error('failed') }
     const apply = mock.fn()
     const fiber = root.use(old)
-    await fiber.then(undefined, () => {})
+    await fiber.settle()
     expect(fiber.state).to.equal(FiberState.FAILED)
 
     root[Context.components].replace(old, { inject: ['dep'], apply })

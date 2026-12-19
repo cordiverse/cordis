@@ -63,7 +63,9 @@ The diagram below illustrates the transitions between these states. `DISPOSED` i
 
 ### Settled and Inertial States
 
-The states divide into **settled** states (solid borders in the diagram above) and **inertial** states (dashed borders). Once a fiber enters an inertial state (`LOADING`, `UPDATING` or `UNLOADING`), the current phase runs to completion before the fiber responds to new changes. Awaiting a fiber waits until all inertial phases finish and the fiber reaches a settled state:
+The states divide into **settled** states (solid borders in the diagram above) and **inertial** states (dashed borders). Once a fiber enters an inertial state (`LOADING`, `UPDATING` or `UNLOADING`), the current phase runs to completion before the fiber responds to new changes.
+
+Use `await fiber` to wait for all inertial phases to finish when you need the component to be active:
 
 ```ts twoslash
 import { Context, Service } from 'cordis'
@@ -78,15 +80,20 @@ const fiber = ctx.use(MyService, { port: 8080 })
 const instance = await fiber
 ```
 
-Once settled, the promise resolves or rejects according to the fiber's state:
+Use `await fiber.settle()` instead to wait for the fiber to settle and inspect the returned snapshot, which includes the data associated with that state. The table below compares the two operations across the settled states:
 
-- `ACTIVE` (class component): resolves to the created class instance.
-- `FAILED`: rejects with the error that caused the failure.
-- Otherwise (`ACTIVE` non-class, `PENDING`, `DISPOSED`): resolves to `undefined`.
+| State | `await fiber` | `await fiber.settle()` |
+| --- | --- | --- |
+| `ACTIVE` | Resolves to the class instance or `undefined` for a non-class component | `{ state, value }` |
+| `PENDING` | Rejects with a `FiberError` with code `PENDING` and the missing services in `missing` | `{ state, missing }` |
+| `FAILED` | Rejects with the original failure reason | `{ state, reason }` |
+| `DISPOSED` | Rejects with a `FiberError` with code `DISPOSED` | `{ state }` |
+
+If the class instance is thenable, `await fiber` unwraps it, while the snapshot retains the instance itself in `value`.
 
 ### Running States
 
-A fiber is **running** (`fiber.isRunning`) while in `LOADING`, `ACTIVE` or `UPDATING` and `fiber.dispose()` has not been called. Registering new effects or starting new tasks requires the fiber to be running and throws a `FiberError` otherwise.
+A fiber is **running** (`fiber.isRunning`) while in `LOADING`, `ACTIVE` or `UPDATING` and `fiber.dispose()` has not been called. Registering new effects or starting new tasks requires the fiber to be running and throws a `FiberError` with code `NOT_RUNNING` otherwise.
 
 ### Ready States
 
@@ -107,9 +114,9 @@ declare const fiber: Fiber
 await fiber.update({ port: 9090 })
 ```
 
-A component's `Config` may validate the input synchronously or asynchronously, and the fiber starts validating each request upon submission. A rejected request leaves the current configuration intact. Among pending requests, the latest valid one wins: a newer valid request can be accepted without waiting for an earlier validation to finish, whereas an earlier valid request waits for newer pending requests to settle and remains eligible if they fail. Superseded requests reject with a `FiberError` whose code is `SUPERSEDED`.
+A component's `Config` may validate the input synchronously or asynchronously, and the fiber starts validating each request upon submission. A rejected request leaves the current configuration intact. Among pending requests, the latest valid one wins: a newer valid request can be accepted without waiting for an earlier validation to finish, whereas an earlier valid request waits for newer pending requests to settle and remains eligible if they fail. Superseded requests, as well as pending requests interrupted by disposal, reject with an `UpdateSupersededError`.
 
-`await fiber.update(config)` waits only for the request to be accepted or rejected. By contrast, `await fiber` waits for the fiber's lifecycle to settle and may settle immediately with the current state while a proposed update is still being validated. To wait for an update or reload triggered by a request to finish, await the request first, then the fiber.
+`await fiber.update(config)` waits only for the request to be accepted or rejected. By contrast, `await fiber` and `await fiber.settle()` wait for the fiber's lifecycle to settle and may settle immediately with the current state while a proposed update is still being validated. To wait for an update or reload triggered by a request to finish, await the request first, then await the fiber or call `fiber.settle()`.
 
 How a fiber handles an update depends on the fiber's state:
 
@@ -118,7 +125,7 @@ How a fiber handles an update depends on the fiber's state:
 - `ACTIVE`: accepting an update moves the fiber to `UPDATING` and restarts the fiber by default.
 - `PENDING`: the fiber stores the accepted configuration until its required services are ready.
 - `FAILED`: accepting an update clears the failure and moves the fiber to `LOADING` or `PENDING`, depending on service availability.
-- `DISPOSED`: the fiber rejects new requests with a `FiberError`.
+- `DISPOSED`: the fiber rejects new requests with a `FiberError` with code `DISPOSED`.
 
 ### Reconciling an Update
 
@@ -181,7 +188,7 @@ ctx.on('archive/sync', async (url) => {
 
 Caveats:
 
-- Check `ctx.fiber.isRunning` before calling `fiber.task()` from asynchronous entry points; calling `fiber.task()` when the fiber is not running throws a `FiberError`.
+- Check `ctx.fiber.isRunning` before calling `fiber.task()` from asynchronous entry points; calling `fiber.task()` when the fiber is not running throws a `FiberError` with code `NOT_RUNNING`.
 - A task must not wait for its own fiber to unload or for any cleanup run during unloading; otherwise unloading deadlocks.
 
 ### Abort Signal

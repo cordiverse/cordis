@@ -142,7 +142,8 @@ describe('Association', () => {
 
     class Bar {
       constructor(ctx: Context) {
-        ctx[Context.services].mixin(this, {
+        ctx.provide('bar', this)
+        ctx[Context.services].mixin('bar', {
           bar: 'session:bar',
         })
       }

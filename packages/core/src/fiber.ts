@@ -85,27 +85,35 @@ function createUpdate(raw: any): Update {
   return update
 }
 
+function defineError<T extends Error>(prototype: T, name: string) {
+  const key = Symbol.for(name)
+  Object.defineProperties(prototype, {
+    name: { value: name, writable: true, configurable: true },
+    [key]: { value: true },
+  })
+  return (error: unknown): error is T => !!error?.[key]
+}
+
 /**
- * Error thrown when an operation is invalid for the fiber's current lifecycle state.
+ * An operation cannot complete in the fiber's current lifecycle state.
  * @instance error
  * @experimental
  */
 export class FiberError extends Error {
+  /** Test whether `error` is a `FiberError`, including across separate copies of Cordis. */
+  static readonly is = defineError(this.prototype, 'FiberError')
+
   /** @hidden */
   constructor(
-    /** Machine-readable error code. */
+    /** Lifecycle condition that prevented the operation. */
     public code: FiberError.Code,
-    message?: string,
+    message = FiberError.messages[code],
+    /** Required services unavailable when the awaited fiber settled in {@link FiberState.PENDING}. */
+    readonly missing?: readonly string[],
   ) {
-    super(message ?? FiberError.messages[code])
+    super(missing ? `${message}: missing ${missing.join(', ')}` : message)
   }
 }
-
-Object.defineProperty(FiberError.prototype, 'name', {
-  value: 'FiberError',
-  writable: true,
-  configurable: true,
-})
 
 /** @experimental */
 export namespace FiberError {
@@ -118,7 +126,22 @@ export namespace FiberError {
   export const messages = {
     NOT_RUNNING: 'fiber is not running',
     DISPOSED: 'fiber has been disposed',
-    SUPERSEDED: 'update superseded before it was applied',
+    PENDING: 'fiber is pending',
+  }
+}
+
+/**
+ * A configuration update was superseded by a newer valid update or by fiber disposal before it was accepted.
+ * @instance error
+ * @experimental
+ */
+export class UpdateSupersededError extends Error {
+  /** Test whether `error` is an `UpdateSupersededError`, including across separate copies of Cordis. */
+  static readonly is = defineError(this.prototype, 'UpdateSupersededError')
+
+  /** @hidden */
+  constructor() {
+    super('update superseded before it was accepted')
   }
 }
 
@@ -147,18 +170,27 @@ export namespace Fiber {
     dispose?: (this: Fiber) => void
   }
 
+  /** Snapshot of a fiber with no lifecycle phase in flight. */
+  export type Settled<T = unknown> =
+    | { state: FiberState.PENDING; missing: string[] }
+    | { state: FiberState.ACTIVE; value: T }
+    | { state: FiberState.FAILED; reason: unknown }
+    | { state: FiberState.DISPOSED }
+
+  /**
+   * Snapshot of a fiber with a lifecycle phase in flight.
+   * @experimental
+   */
+  export type Inertial<T = unknown> =
+    | { state: FiberState.LOADING; inertia: Promise<void> }
+    | { state: FiberState.UPDATING; value: T; inertia: Promise<void> }
+    | { state: FiberState.UNLOADING; inertia: Promise<void> }
+
   /**
    * Lifecycle state of a fiber together with the data associated with that state.
    * @experimental
    */
-  export type Snapshot<T = unknown> =
-    | { state: FiberState.PENDING; missing: string[] }
-    | { state: FiberState.LOADING; inertia: Promise<void> }
-    | { state: FiberState.ACTIVE; value: T | undefined }
-    | { state: FiberState.UPDATING; value: T | undefined; inertia: Promise<void> }
-    | { state: FiberState.FAILED; error: unknown }
-    | { state: FiberState.UNLOADING; inertia: Promise<void> }
-    | { state: FiberState.DISPOSED }
+  export type Snapshot<T = unknown> = Settled<T> | Inertial<T>
 }
 
 function drain(disposables: Disposable[]): void | Promise<void> {
@@ -213,7 +245,7 @@ export interface Fiber<T = unknown> extends Pick<EventEmitter<Fiber.Events>, 'on
  * configuration updates and active tasks.
  * @see https://cordis.dev/guide/cordis/advanced/fiber
  */
-export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
+export class Fiber<T = unknown> implements PromiseLike<T> {
   static {
     EventEmitter.mixin(this.prototype, '_events', ['on'])
   }
@@ -234,7 +266,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   private _disposed = false
   private _state = FiberState.PENDING
   private _inertia: Promise<void> | undefined
-  private _failure: { error: unknown } | undefined
+  private _failure: { reason: unknown } | undefined
   private _runner: EffectRunner<number>
   private _instance: T | undefined
 
@@ -337,7 +369,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
           this._disposed = true
           // a later update is rejected by `update()`, so the stack stays empty
           for (const update of this._pendingUpdates.splice(0)) {
-            update.reject(new FiberError('SUPERSEDED'))
+            update.reject(new UpdateSupersededError())
           }
           const runtime = this.runtime!
           runtime.fibers.delete(this)
@@ -414,10 +446,12 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    * - {@link FiberState.LOADING} and {@link FiberState.UNLOADING}: `inertia` is the promise for the in-flight phase ({@link Fiber.inertia});
    * - {@link FiberState.ACTIVE}: `value` is the instance of the current execution, if the component is a class;
    * - {@link FiberState.UPDATING}: both `value` and `inertia`, as defined above;
-   * - {@link FiberState.FAILED}: `error` is the failure;
+   * - {@link FiberState.FAILED}: `reason` is the failure;
    * - {@link FiberState.DISPOSED}: no further information.
    * @experimental
    * @expandType Snapshot
+   * @expandType Settled
+   * @expandType Inertial
    * @see https://cordis.dev/guide/cordis/advanced/fiber#settled-and-inertial-states
    */
   get snapshot(): Fiber.Snapshot<T> {
@@ -425,9 +459,9 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     switch (state) {
       case FiberState.PENDING: return { state, missing: Object.keys(this._inject).filter(name => !this._staged[name]) }
       case FiberState.LOADING: return { state, inertia: this._inertia! }
-      case FiberState.ACTIVE: return { state, value: this._instance }
-      case FiberState.UPDATING: return { state, value: this._instance, inertia: this._inertia! }
-      case FiberState.FAILED: return { state, error: this._failure!.error }
+      case FiberState.ACTIVE: return { state, value: this._instance as T }
+      case FiberState.UPDATING: return { state, value: this._instance as T, inertia: this._inertia! }
+      case FiberState.FAILED: return { state, reason: this._failure!.reason }
       case FiberState.UNLOADING: return { state, inertia: this._inertia! }
       case FiberState.DISPOSED: return { state }
     }
@@ -467,7 +501,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   /**
-   * Throw a {@link FiberError} if this fiber is not running.
+   * Throw a {@link FiberError} with code `NOT_RUNNING` if this fiber is not running.
    * @experimental
    */
   assertRunning() {
@@ -476,51 +510,51 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   /**
-   * Wait until the fiber reaches a settled state ({@link FiberState.ACTIVE}, {@link FiberState.PENDING},
-   * {@link FiberState.FAILED} or {@link FiberState.DISPOSED}), then call:
-   * - `onRejected` with the failure, if {@link FiberState.FAILED};
-   * - `onFulfilled` with the instance of the current execution, if {@link FiberState.ACTIVE} and its component is a class;
-   * - `onFulfilled` with `undefined` otherwise.
+   * Wait for all in-flight lifecycle phases to finish and return the settled snapshot.
+   * A pending fiber settles without waiting for missing services. Unlike {@link Fiber.then},
+   * the returned promise resolves to the snapshot in every settled state without rejecting.
+   * @experimental
+   * @see https://cordis.dev/guide/cordis/advanced/fiber#settled-and-inertial-states
+   */
+  async settle(): Promise<Fiber.Settled<T>> {
+    while (this._inertia) {
+      await this._inertia
+    }
+    return this.snapshot as Fiber.Settled<T>
+  }
+
+  /**
+   * Wait until the fiber settles, then call:
+   * - `onFulfilled` with the class instance or `undefined` for a non-class component if {@link FiberState.ACTIVE};
+   * - `onRejected` with the original reason if {@link FiberState.FAILED};
+   * - `onRejected` with a {@link FiberError} with code `PENDING` if {@link FiberState.PENDING};
+   * - `onRejected` with a {@link FiberError} with code `DISPOSED` if {@link FiberState.DISPOSED}.
    *
    * Unlike a `Promise`, `onFulfilled` receives a thenable instance as is without unwrapping it;
    * `await fiber` and {@link Fiber.then} without `onFulfilled` still unwrap it through `Promise` resolution.
    * @see https://cordis.dev/guide/cordis/advanced/fiber#settled-and-inertial-states
    */
-  then<R1 = T | undefined, R2 = never>(
-    onFulfilled?: ((value: T | undefined) => R1) | null,
+  then<R1 = T, R2 = never>(
+    onFulfilled?: ((value: T) => R1) | null,
     onRejected?: ((reason: unknown) => R2) | null,
   ): Promise<Awaited<R1 | R2>> {
-    return this._settle().then((settled) => {
-      if (settled.state === FiberState.FAILED) {
-        if (!onRejected) throw settled.error
-        return onRejected(settled.error)
+    return this.settle().then((settled) => {
+      if (settled.state === FiberState.ACTIVE) {
+        return onFulfilled ? onFulfilled(settled.value) : settled.value
       }
-      const value = settled.state === FiberState.ACTIVE ? settled.value : undefined
-      return onFulfilled ? onFulfilled(value) : value
+      const reason = settled.state === FiberState.FAILED
+        ? settled.reason
+        : settled.state === FiberState.PENDING
+          ? new FiberError('PENDING', undefined, settled.missing)
+          : new FiberError('DISPOSED')
+      if (!onRejected) throw reason
+      return onRejected(reason)
     }) as Promise<Awaited<R1 | R2>>
   }
 
   /**
-   * @deprecated Use `await fiber` or {@link Fiber.then} instead.
-   * @hidden
-   */
-  async await(): Promise<T | undefined> {
-    const settled = await this._settle()
-    if (settled.state === FiberState.FAILED) throw settled.error
-    if (settled.state === FiberState.ACTIVE) return settled.value
-  }
-
-  private async _settle(): Promise<Fiber.Snapshot<T>> {
-    while (this._inertia) {
-      await this._inertia
-    }
-    // a fiber without a phase in flight is in a settled state
-    return this.snapshot
-  }
-
-  /**
    * Schedule a reload of this fiber with its current configuration.
-   * Throws a {@link FiberError} if disposed.
+   * Throws a {@link FiberError} with code `DISPOSED` if disposed.
    * @experimental
    */
   restart() {
@@ -536,9 +570,9 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    * Queue a configuration update for this fiber and return a promise that
    * settles when the update is accepted or rejected.
    *
-   * - Requests are validated concurrently. The latest valid update supersedes earlier pending updates, which reject with a {@link FiberError}.
-   * - Await this promise before awaiting the fiber to wait for the resulting update or reload to settle.
-   * - Rejects with a {@link FiberError} if the fiber is disposed, or with any configuration validation error.
+   * - Requests are validated concurrently. The latest valid update supersedes earlier pending updates, and disposal cancels pending updates; both reject with an {@link UpdateSupersededError}.
+   * - Await this promise before awaiting the fiber or calling {@link Fiber.settle} to wait for the resulting update or reload.
+   * - Rejects with a {@link FiberError} with code `DISPOSED` if the fiber is disposed, or with any configuration validation error.
    * - Accepting an update dispatches the `update` event on an active fiber or reloads a failed fiber.
    * @experimental
    * @see https://cordis.dev/guide/cordis/advanced/fiber#triggering-an-update
@@ -561,7 +595,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    *   the execution is kept and releases the removed services once its current load or update ends.
    * - Otherwise, the execution unloads, and the fiber loads again once all required services are available.
    *
-   * A failed fiber remains failed. Throws a {@link FiberError} if disposed.
+   * A failed fiber remains failed. Throws a {@link FiberError} with code `DISPOSED` if disposed.
    * @experimental
    * @hidden
    */
@@ -688,7 +722,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       this._reportError(formatError(reason, this._runner.getStack))
       // A superseded load still needs cleanup, but cannot fail the new target.
       if (this._runner.epoch === oldEpoch) {
-        this._failure = { error: reason }
+        this._failure = { reason }
       }
     }
     this._advanceActive(oldEpoch)
@@ -760,7 +794,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       this._reportError(formatError(reason, this._runner.getStack))
       // a failure after the execution is superseded cannot fail the new target
       if (this._runner.epoch === epoch) {
-        this._failure = { error: reason }
+        this._failure = { reason }
       }
       this._advanceActive(epoch)
     }).catch((error) => {
@@ -782,7 +816,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     if (update?.validation.status !== 'fulfilled') return false
     queue.pop()
     for (const earlier of queue.splice(0)) {
-      earlier.reject(new FiberError('SUPERSEDED'))
+      earlier.reject(new UpdateSupersededError())
     }
     this._validation = update.validation
     this._callback(this.options.commit, this.config)
@@ -930,7 +964,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   }
 
   /**
-   * Register a revertible effect on this fiber. Throws a {@link FiberError} if the fiber is not running.
+   * Register a revertible effect on this fiber. Throws a {@link FiberError} with code `NOT_RUNNING` if the fiber is not running.
    *
    * @param label - diagnostic label identifying the effect.
    * @returns a function that reverts the effect; for an asynchronous setup, it can also be awaited until setup settles.
@@ -1133,7 +1167,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
 
   /**
    * Run `callback` as an active task on this fiber, delaying effect disposal during unloading until the task settles.
-   * Throws a {@link FiberError} if the fiber is not running.
+   * Throws a {@link FiberError} with code `NOT_RUNNING` if the fiber is not running.
    * @experimental
    * @see https://cordis.dev/guide/cordis/advanced/fiber#tasks
    */

@@ -1,4 +1,4 @@
-import { Component, composeError, Context, Fiber, FiberError, ValidationError } from 'cordis'
+import { Component, composeError, Context, Fiber, UpdateSupersededError, ValidationError } from 'cordis'
 import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
 import { formatIssues, formatLocation, interpolate, relocate, swap } from './expression.ts'
 import { importModule, ModuleNotFoundError, unwrapExports } from './import.ts'
@@ -100,7 +100,7 @@ export class SpecRuntime {
     this._pendingConfigs.add(config)
     fiber!.update(config).catch((error) => {
       this._pendingConfigs.delete(config)
-      if (!(error instanceof FiberError && error.code === 'SUPERSEDED')) {
+      if (!UpdateSupersededError.is(error)) {
         this.spec.host.ctx.get('std:logger')?.error(error)
       }
     })
@@ -114,7 +114,7 @@ export class SpecRuntime {
     }
     const fiber = spec['_innerFiber']
     if (!fiber || fiber.runtime!.fibers.has(fiber) || fiber.parent.fiber !== this.ctx.fiber) return
-    return fiber.then(noop, noop)
+    return fiber.settle().then(noop)
   }
 
   private _getFiber() {
@@ -216,7 +216,7 @@ export class SpecRuntime {
         const [exports] = await Promise.all([
           importModule(name, spec['_baseUrl'], spec['_getStack']),
           // the previous inner fiber, if any, is unloading
-          spec['_innerFiber']?.then(noop, noop),
+          spec['_innerFiber']?.settle(),
         ])
         if (cancelled()) return
         this._start(unwrapExports(exports))
@@ -260,7 +260,7 @@ export class SpecRuntime {
         self._report('unload', this)
 
         // the fiber stays in `spec._innerFiber` until it settles
-        this.then(noop, noop).then(() => {
+        this.settle().then(() => {
           if (spec['_innerFiber'] === this) spec['_innerFiber'] = undefined
         })
 
