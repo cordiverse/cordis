@@ -326,7 +326,6 @@ const forwarded: Record<string, [host: 'fiber' | typeof symbols.components | typ
   'internal/fiber': [symbols.components, 'fiber'],
   'internal/replace': [symbols.components, 'replace'],
   'internal/status': [symbols.components, 'status'],
-  'internal/config': [symbols.components, 'config'],
   'internal/get': [symbols.services, 'get'],
   'internal/set': [symbols.services, 'set'],
   'internal/service': [symbols.services, 'service'],
@@ -378,13 +377,6 @@ export interface Events {
    * @hidden
    */
   'internal/update'(this: Fiber, resolvedConfig: any, next: () => Awaitable<void>): Awaitable<void>
-  /**
-   * @experimental
-   * @deprecated Use `ctx[Context.components].on('config')` instead.
-   * @dispatch cascade
-   * @hidden
-   */
-  'internal/config'(fiber: Fiber, next: () => any): any
   /**
    * @experimental
    * @deprecated Use `ctx[Context.services].on('get')` instead.

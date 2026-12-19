@@ -394,6 +394,7 @@ describe('HMR', () => {
       await inside
 
       include.update('live', { disabled: true })
+      await waitFor(() => spec.config.disabled === true)
       include.update('live', { disabled: false })
       gate.release?.()
       await reloaded

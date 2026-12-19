@@ -3,7 +3,7 @@ import { StandardSchemaV1 } from '@standard-schema/spec'
 import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
 import { Fiber, FiberState } from './fiber.ts'
-import { buildStack, isObject, resolveConfig, symbols, withProps } from './utils.ts'
+import { buildStack, isObject, symbols, withProps } from './utils.ts'
 
 function isApplicable(object: Component) {
   return object && typeof object === 'object' && typeof object.apply === 'function'
@@ -193,14 +193,6 @@ export namespace ComponentRegistry {
      */
     status(fiber: Fiber, oldValue: FiberState): void
     /**
-     * Resolve a fiber's raw configuration before activation or update.
-     * The built-in listener validates the result of `next()` against the component's `Config` schema.
-     * Listeners must not change the fiber's state.
-     * @experimental
-     * @dispatch cascade
-     */
-    config(fiber: Fiber, next: () => any): any
-    /**
      * An error that cannot be thrown to a caller occurred in `fiber`, such as a failed disposal or a rejected asynchronous listener.
      * Errors thrown and promises rejected by the listeners of this event are dropped.
      * @experimental
@@ -234,9 +226,6 @@ export class ComponentRegistry {
     })
 
     this._events = new EventEmitter(ctx, { label: 'ctx[Context.components]' })
-    this.on('config', (fiber, next) => {
-      return resolveConfig(fiber.runtime!, next())
-    })
   }
 
   // Dispatch the `error` event without the error handling of `emit()`,

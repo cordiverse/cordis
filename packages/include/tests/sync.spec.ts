@@ -1,4 +1,4 @@
-import { expect, describe, it, afterEach } from 'vitest'
+import { expect, describe, it, afterEach, vi } from 'vitest'
 import { AccessMode, FsError, WriteOptions } from '@cordisjs/fs'
 import MemoryFs from '@cordisjs/fs-memory'
 import type { PatchOptions } from '../src/index.ts'
@@ -256,9 +256,7 @@ describe('Include sync', () => {
       await entered
       // meanwhile the outer declaration adds a patch, which is accepted at once
       app.update('inc', { config: { path: `./${inner}`, patches: raw([patch, { id: 'b', disabled: true }]) } })
-      await app.include().resolve('inc')!
-      await app.inc().resolve('b')
-      expect(app.config('b')).toBeUndefined()
+      await vi.waitFor(() => expect(app.config('b')).toBeUndefined())
     } finally {
       open()
     }
@@ -282,7 +280,7 @@ describe('Include sync', () => {
       app.inc().update('a', {}, 'g')
       await entered
       app.update('inc', { config: { path: `./${inner}`, patches: raw([patch, { id: 'b', disabled: true }]) } })
-      await app.include().resolve('inc')!
+      await vi.waitFor(() => expect(app.config('b')).toBeUndefined())
     } finally {
       open()
     }
@@ -308,7 +306,7 @@ describe('Include sync', () => {
       await entered
       // the override goes away while the change to it is written
       app.update('inc', { config: { path: `./${inner}`, patches: raw([]) } })
-      await app.include().resolve('inc')!
+      await vi.waitFor(() => expect(app.inc()['config'].patches).toEqual([]))
     } finally {
       open()
     }

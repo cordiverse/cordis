@@ -153,7 +153,8 @@ export class Spec {
       vendor: 'cordis',
       validate(value) {
         const issues = validateSpecConfig(value)
-        return issues.length ? { issues } : { value: value as SpecConfig }
+        // Write-back changes the resolved declaration without mutating the caller’s input.
+        return issues.length ? { issues } : { value: { ...value as SpecConfig } }
       },
     },
   }

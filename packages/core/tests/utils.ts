@@ -1,6 +1,11 @@
+import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { vi } from 'vitest'
 import { Context, Fiber, Service } from '../src/index.ts'
 import { Awaitable, Dict } from 'cosmokit'
+
+export function schema(validate: StandardSchemaV1['~standard']['validate']): StandardSchemaV1 {
+  return { '~standard': { version: 1, vendor: 'test', validate } }
+}
 
 export function withTimers(fn: (ctx: Context) => Awaitable<void>, config?: { now?: number | Date }) {
   return async () => {

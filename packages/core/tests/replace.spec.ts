@@ -1,7 +1,7 @@
 import { Context, Fiber, FiberState, Component } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
-import { captureErrors, sleep } from './utils.ts'
+import { captureErrors, schema, sleep } from './utils.ts'
 
 describe('registry.replace()', () => {
   it('swaps the implementation behind a fiber in place', async () => {
@@ -85,16 +85,47 @@ describe('registry.replace()', () => {
 
   it('validates the config with the new schema', async () => {
     const root = new Context()
-    const schema = (validate: (value: any) => any): any => ({
-      '~standard': { version: 1, vendor: 'test', validate: (value: any) => ({ value: validate(value) }) },
-    })
     const apply = mock.fn()
-    const old = { Config: schema(value => ({ ...value, version: 1 })), apply() {} }
-    const next = { Config: schema(value => ({ ...value, version: 2 })), apply }
+    const old = {
+      Config: schema((value: any) => ({ value: { ...value, version: 1 } })),
+      apply(_ctx: Context, _config: { foo: number }) {},
+    }
+    const next = { Config: schema((value: any) => ({ value: { ...value, version: 2 } })), apply }
     await root.use(old, { foo: 1 })
 
     await Promise.all(root[Context.components].replace(old, next))
     expect(apply.mock.calls[0].arguments[1]).to.deep.equal({ foo: 1, version: 2 })
+  })
+
+  it('keeps a pending request across replacement without passing old resolver input to the new schema', async () => {
+    const root = new Context()
+    const gate = Promise.withResolvers<void>()
+    const finished = Promise.withResolvers<void>()
+    const old = { Config: schema(async value => ({ value })), apply() {} }
+    const calls: unknown[] = []
+    const applied: number[] = []
+    const fiber = root[Context.components].use(old, 0, {
+      async config(raw, resolve) {
+        if (this.runtime?.callback !== old.apply || raw !== 1) return resolve(raw)
+        await gate.promise
+        const value = await resolve(-1)
+        finished.resolve()
+        return value
+      },
+    })
+    await fiber
+    const pending = fiber.update(1)
+    root[Context.components].replace(old, {
+      Config: schema(async value => { calls.push(value); return { value: Number(value) + 10 } }),
+      apply(_ctx: Context, value: number) { applied.push(value) },
+    })
+    await pending
+    await fiber
+    gate.resolve()
+    await finished.promise
+    expect(calls).toEqual([0, 1])
+    expect(applied).toEqual([11])
+    expect(fiber.config).toBe(1)
   })
 
   it('takes the dependencies of the new component', async () => {

@@ -67,6 +67,7 @@ describe('Spec', () => {
     const recorder: SpecHost = {
       ctx: host?.ctx ?? ctx,
       locate: host?.locate && ((spec, path, offset) => host.locate!(spec, path, offset)),
+      commit: host?.commit && ((spec, patch) => host.commit!(spec, patch)),
       attach: host?.attach && (spec => host.attach!(spec)),
       detach: host?.detach && ((spec, task) => host.detach!(spec, task)),
       report(type, fiber, spec) {
@@ -206,7 +207,7 @@ describe('Spec', () => {
 
       // update while PENDING
       await spec.update({ name: 'needy', config: { value: { __jsExpr: 'settings.value + 1' } }, inject: ['settings'] })
-      expect(innerOf(spec)?.config).toEqual({ value: { __jsExpr: 'settings.value + 1' } })
+      await vi.waitFor(() => expect(innerOf(spec)?.config).toEqual({ value: { __jsExpr: 'settings.value + 1' } }))
 
       // provide dependency -> component runs and fails
       const disposeHttp = root.provide('http', {})
@@ -218,8 +219,7 @@ describe('Spec', () => {
         // recover from FAILED through spec.update()
         fail = false
         await spec.update({ name: 'needy', config: { value: { __jsExpr: 'settings.value + 2' } }, inject: ['settings'] })
-        await spec
-        expect(innerOf(spec)?.state).toBe(FiberState.ACTIVE)
+        await vi.waitFor(() => expect(innerOf(spec)?.state).toBe(FiberState.ACTIVE))
         expect(seen).toEqual([{ value: 2 }, { value: 3 }])
       } finally {
         disposeHttp()
@@ -240,8 +240,7 @@ describe('Spec', () => {
       expect(seen[0]).toBe(listA)
 
       await spec.update({ name: 'group', config: { __rawValue: listB } })
-      await spec
-      expect(seen).toHaveLength(2)
+      await vi.waitFor(() => expect(seen).toHaveLength(2))
       expect(seen[1]).toBe(listB)
     })
   })
@@ -320,7 +319,7 @@ describe('Spec', () => {
         config: { n: 2 },
       })
       expect(innerOf(spec)).toBe(inner)
-      expect(inner.config).toEqual({ n: 2 })
+      await vi.waitFor(() => expect(inner.config).toEqual({ n: 2 }))
       expect(reads).toBe(1)
 
       // disabled expression changes but remains false
@@ -333,6 +332,53 @@ describe('Spec', () => {
       })
       expect(innerOf(spec)).toBe(inner)
       expect(apply.mock.calls).toHaveLength(1)
+    })
+
+    it('waits for initial validation but not a proposal on a settled component', async () => {
+      const initial = Promise.withResolvers<void>()
+      const update = Promise.withResolvers<void>()
+      const validating = Promise.withResolvers<void>()
+      const applied = Promise.withResolvers<void>()
+      modules.worker = class {
+        static Config = {
+          '~standard': {
+            version: 1 as const,
+            vendor: 'test',
+            async validate(value: unknown) {
+              if (value === 1) {
+                validating.resolve()
+                await initial.promise
+              } else {
+                await update.promise
+              }
+              return { value }
+            },
+          },
+        }
+
+        constructor(ctx: Context, public value: number) {
+          ctx.fiber.on('update', (value) => {
+            this.value = value
+            applied.resolve()
+          })
+        }
+      }
+      const { fiber, spec } = await mount(root, { name: 'worker', config: 1 })
+      await validating.promise
+      expect(spec.state).toBe(FiberState.LOADING)
+      initial.resolve()
+      const instance = await spec
+      const inner = innerOf(spec)!
+      await spec.update({ name: 'worker', config: 2 })
+      await fiber.then(() => {})
+      expect(spec.inertia).toBeUndefined()
+      expect(inner.inertia).toBeUndefined()
+      expect(await spec).toBe(instance)
+      expect(await inner).toBe(instance)
+      expect(instance).toMatchObject({ value: 1 })
+      update.resolve()
+      await applied.promise
+      expect(instance).toMatchObject({ value: 2 })
     })
 
     it('does not wait for innerFiber, locates invalid inner config via locate, and cancels slow loads without deadlock', async () => {
@@ -367,9 +413,8 @@ describe('Spec', () => {
       located.length = 0
       errors.length = 0
       await spec.update({ name: 'worker', config: { value: 'bad' } })
-      await spec
+      await vi.waitFor(() => expect(errors).toHaveLength(1))
       expect(located).toContainEqual([['config', 'value'], undefined])
-      expect(errors).toHaveLength(1)
       expect(errors[0].args[0]).toBeInstanceOf(ValidationError)
       expect(errors[0].args[0].message).toContain('/app/cordis.yml:5:3')
       expect(errors[0].args[0].stack).toContain('    at worker (/app/cordis.yml:5:3)\n    at parent (/app/main.yml:1:3)')
@@ -379,8 +424,8 @@ describe('Spec', () => {
 
       // valid update resolves before slow reload settles
       await spec.update({ name: 'worker', config: { value: 2 } })
-      expect(inner.config).toEqual({ value: 2 })
       await entered.promise
+      expect(inner.config).toEqual({ value: 2 })
 
       // can disable while inner fiber is still loading without deadlock
       await spec.update({ name: 'worker', disabled: true, config: { value: 2 } })
@@ -404,7 +449,8 @@ describe('Spec', () => {
 
       const p = spec.update({ name: 'a', config: 1 })
       const q = spec.update({ name: 'a', config: 0 })
-      await Promise.all([p, q])
+      await q
+      await expect(p).rejects.toMatchObject({ code: 'SUPERSEDED' })
       await spec
       expect(spec.config.config).toBe(0)
       expect(innerOf(spec)?.config).toBe(0)
@@ -433,12 +479,11 @@ describe('Spec', () => {
       expect(apply.mock.calls).toHaveLength(1)
 
       await spec.update({ name: 'worker', config: { value: 'bad' } })
-      await spec
+      await vi.waitFor(() => expect(errors).toHaveLength(1))
       expect(fiber.config.config).toEqual({ value: 'bad' })
       expect(spec.config.config).toEqual({ value: 'bad' })
       expect(innerOf(spec)?.config).toEqual({ value: 1 })
       expect(apply.mock.calls).toHaveLength(1)
-      expect(errors).toHaveLength(1)
 
       // updating an unrelated option with the same invalid config does not re-run inner validation
       errors.length = 0
@@ -449,41 +494,58 @@ describe('Spec', () => {
       // updating to a valid config applies normally
       committed.length = 0
       await spec.update({ name: 'worker', config: { value: 2 }, intercept: { http: { tag: 'x' } } })
-      await spec
+      await vi.waitFor(() => expect(apply.mock.calls).toHaveLength(2))
       expect(fiber.config.config).toEqual({ value: 2 })
       expect(innerOf(spec)?.config).toEqual({ value: 2 })
       expect(committed).toEqual([{ value: 2 }])
-      expect(apply.mock.calls).toHaveLength(2)
     })
 
-    it('allows a commit observer to await spec for the triggered load', async () => {
+    it.each([
+      { label: 'object', value: { n: 1 } },
+      { label: 'array', value: [1] },
+      { label: 'primitive', value: 1 },
+    ])('does not write back a delayed $label declaration after a later one fails', async ({ value }) => {
       const gate = Promise.withResolvers<void>()
-      const apply = mock.fn()
-      modules.worker = apply
-      setImporter(async (specifier) => {
-        if (specifier === 'worker') await gate.promise
-        return { default: modules[specifier] }
-      })
-
-      let settled = false
-      let waiter: Promise<void> | undefined
-      const { spec } = await mount(root, { name: 'worker', disabled: true }, {
-        commit() {
-          waiter = spec.then(() => { settled = true })
+      const started = Promise.withResolvers<void>()
+      const applied = Promise.withResolvers<unknown>()
+      const commits: Partial<SpecConfig>[] = []
+      modules.worker = {
+        Config: {
+          '~standard': {
+            version: 1,
+            vendor: 'test',
+            async validate(input: unknown) {
+              if (input === 'bad') return { issues: [{ message: 'invalid' }] }
+              if (input !== 0) {
+                started.resolve()
+                await gate.promise
+              }
+              return { value: input }
+            },
+          },
         },
-      })
+        apply(ctx: Context) {
+          ctx.fiber.on('update', config => { applied.resolve(config) })
+        },
+      }
+      const hosted = withHost(root, { commit(_spec, patch) { commits.push(patch) } })
+      const { spec } = await mount(hosted, { name: 'worker', config: 0 })
       await spec
-
-      await spec.update({ name: 'worker', disabled: false })
-      await Promise.resolve()
-      expect(waiter).toBeDefined()
-      expect(settled).toBe(false)
-      expect(apply.mock.calls).toHaveLength(0)
-
+      const inner = innerOf(spec)!
+      await spec.update({ name: 'worker', config: value })
+      await started.promise
+      await spec.update({ name: 'worker', config: 'bad' })
+      await vi.waitFor(() => expect(errors).toHaveLength(1))
       gate.resolve()
-      await waiter
-      expect(settled).toBe(true)
-      expect(apply.mock.calls).toHaveLength(1)
+      expect(await applied.promise).toEqual(value)
+      expect(spec.config.config).toBe('bad')
+      expect(commits).toEqual([])
+
+      // The same raw input now belongs to an update submitted by the component.
+      const raw = inner.config
+      expect(raw).not.toBe(value)
+      await inner.update(raw)
+      expect(commits).toEqual([{ config: raw }])
     })
 
     it('strictly orders old innerFiber disposal before starting a replacement on disable->enable or rename', async () => {
@@ -895,7 +957,9 @@ describe('Spec', () => {
         const inner = innerOf(spec)!
 
         // start disposal while the outer fiber is still UPDATING
-        void spec.update(next)
+        const gate = Promise.withResolvers<void>()
+        fiber.on('update', () => gate.promise, { prepend: true })
+        await spec.update(next)
         const disposing = fiber.dispose()
         expect(fiber.runtime!.fibers.has(fiber)).toBe(false)
         expect(fiber.state).toBe(FiberState.UPDATING)
@@ -905,6 +969,7 @@ describe('Spec', () => {
         } else {
           await inner.dispose()
         }
+        gate.resolve()
         await disposing
         expect(committed).toEqual([])
       }
@@ -925,7 +990,9 @@ describe('Spec', () => {
         await spec
         const inner = innerOf(spec)!
 
-        // the outer fiber starts unloading while the spec fiber stays ACTIVE
+        // Hold the outer teardown until the child has had a chance to commit.
+        const gate = Promise.withResolvers<void>()
+        const task = inner.parent.fiber.task(() => gate.promise)
         const loss = disposeDep()
         expect(fiber.state).toBe(FiberState.ACTIVE)
         if (action === 'update') {
@@ -933,6 +1000,8 @@ describe('Spec', () => {
         } else {
           await inner.dispose()
         }
+        gate.resolve()
+        await task
         await loss
         await spec
         expect(committed).toEqual([])
@@ -983,6 +1052,24 @@ describe('Spec', () => {
       await disposing
       expect(childDone).toBe(true)
       expect(parentDone).toBe(true)
+    })
+
+    it('retains child write-backs across spec restarts without modifying the original declaration', async () => {
+      modules.leaf = () => {}
+      const declaration = { name: 'leaf', config: 1 }
+      const { fiber, spec } = await mount(root, declaration)
+      await spec
+      await innerOf(spec)!.update(2)
+      fiber.restart()
+      await fiber
+      const restarted = fiber.ctx[Spec.key]!
+      expect(innerOf(restarted)!.config).toBe(2)
+
+      await innerOf(restarted)!.dispose()
+      fiber.restart()
+      await fiber
+      expect(fiber.ctx[Spec.key]!.config.disabled).toBe(true)
+      expect(declaration).toEqual({ name: 'leaf', config: 1 })
     })
 
     it('propagates child self-update and self-disposal through nested Specs while preserving unrelated expressions', async () => {
@@ -1477,6 +1564,7 @@ describe('Spec', () => {
       }
       const { spec } = await mount(root, { id: 'a', name: 'outer' })
       await spec
+      await nested
       const inner = nested.ctx[Spec.key]!
       await inner
 
@@ -1703,9 +1791,11 @@ describe('Spec', () => {
       const { spec } = await mount(root, { name: 'worker' })
       await spec
       // the inner fiber stays active
-      const task = spec.update({ name: 'worker', disabled: false })
+      const gate = Promise.withResolvers<void>()
+      spec.ctx.fiber.on('update', () => gate.promise, { prepend: true })
+      await spec.update({ name: 'worker', disabled: false })
       expectTransition(spec)
-      await task
+      gate.resolve()
       await spec
       expect(spec.state).toBe(FiberState.ACTIVE)
     })
@@ -1788,7 +1878,7 @@ describe('Spec', () => {
       expect(() => spec.evaluate('dep.value')).toThrow(expect.objectContaining({ code: 'NOT_RUNNING' }))
 
       // provided by another component, which the spec fiber does not contain
-      root.plugin((ctx: Context) => {
+      await root.plugin((ctx: Context) => {
         ctx.provide('dep', { value: 1 })
       })
       await spec

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ValidationError } from 'cordis'
 import { Spec } from '@cordisjs/spec'
 import Include from '../src/index.ts'
@@ -67,9 +67,8 @@ describe('Include', () => {
         // the write of `a` is held at the rename
         await entered
         app.update('b', { config: { tag: 'b', value: 2 } })
-        await app.include().resolve('b')!
+        await vi.waitFor(() => expect(app.config('b').value).toBe(2))
         expect(app.config('a').value).toBe(2)
-        expect(app.config('b').value).toBe(2)
       } finally {
         open()
       }
