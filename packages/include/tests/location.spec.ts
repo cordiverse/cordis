@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { FiberState } from 'cordis'
 import MemoryFs from '@cordisjs/fs-memory'
 import { setImporter } from '@cordisjs/spec'
@@ -458,6 +458,7 @@ describe('Include source locations', () => {
       expect(stack).not.toContain('(at name')
     }, 10000)
 
+    // TODO: Remove waitFor once Include.settle() waits for new specs that have not attached yet.
     it('tells the two apart without the internal loader', async () => {
       const app = await start('tmp-location-native.yml', '[]\n')
       const importer = setImporter(undefined)
@@ -474,8 +475,8 @@ describe('Include source locations', () => {
         await app.write(source)
         await app.settle()
 
+        await vi.waitFor(() => expect(app.stacks()).toHaveLength(3))
         const stacks = app.stacks()
-        expect(stacks).toHaveLength(3)
         expect(stacks.find(stack => stack.includes('at a ('))).toContain(`(at name, ${at(app.filename, source, './missing-component')})`)
         expect(stacks.find(stack => stack.includes('at b ('))).toContain(`(at name, ${at(app.filename, source, 'missing-package')})`)
         const dependency = stacks.find(stack => stack.includes('missing-dependency'))

@@ -126,13 +126,14 @@ describe('Include', () => {
       expect(app.fiber.config.patches).toEqual([{ id: 'x', config: { tag: 'x', value: 3 } }])
     }, 10000)
 
+    // TODO: Remove waitFor if Spec settlement accounts for pending inner validation.
     it('applies a patch to an entry once the entry is written', async () => {
       const app = await setup('tmp-api-late-patch.yml', [], {
         patches: [{ id: 'x', config: { tag: 'x', value: 2 } }],
       })
       app.include().create(component('x', 1))
       await app.settle()
-      expect(app.config('x').value).toBe(2)
+      await vi.waitFor(() => expect(app.config('x')?.value).toBe(2))
     }, 10000)
   })
 

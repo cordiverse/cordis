@@ -107,7 +107,7 @@ declare const fiber: Fiber
 await fiber.update({ port: 9090 })
 ```
 
-A component's `Config` may validate the input synchronously or asynchronously, and the fiber starts resolving each request upon submission. A rejected request leaves the current configuration intact. Among pending requests, the latest valid one wins: a newer valid request can be accepted without waiting for an earlier validation to finish, whereas an earlier valid request waits for newer pending requests to settle and remains eligible if they fail. Superseded requests reject with a `FiberError` whose code is `SUPERSEDED`.
+A component's `Config` may validate the input synchronously or asynchronously, and the fiber starts validating each request upon submission. A rejected request leaves the current configuration intact. Among pending requests, the latest valid one wins: a newer valid request can be accepted without waiting for an earlier validation to finish, whereas an earlier valid request waits for newer pending requests to settle and remains eligible if they fail. Superseded requests reject with a `FiberError` whose code is `SUPERSEDED`.
 
 `await fiber.update(config)` waits only for the request to be accepted or rejected. By contrast, `await fiber` waits for the fiber's lifecycle to settle and may settle immediately with the current state while a proposed update is still being validated. To wait for an update or reload triggered by a request to finish, await the request first, then the fiber.
 

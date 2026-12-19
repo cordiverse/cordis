@@ -68,16 +68,16 @@ export const enum FiberState {
   UPDATING,
 }
 
-type Resolution = { raw: any } & ({ status: 'pending' } | PromiseSettledResult<any>)
+type Validation = { raw: any } & ({ status: 'pending' } | PromiseSettledResult<any>)
 
 interface Update extends PromiseWithResolvers<void> {
-  resolution: Exclude<Resolution, PromiseRejectedResult>
+  validation: Exclude<Validation, PromiseRejectedResult>
 }
 
 function createUpdate(raw: any): Update {
   const update: Update = {
     ...Promise.withResolvers<void>(),
-    resolution: { status: 'pending', raw },
+    validation: { status: 'pending', raw },
   }
   // a caller that drops the result cannot turn it into an unhandled rejection,
   // while `await update()` still observes it
@@ -125,23 +125,23 @@ export namespace FiberError {
 export namespace Fiber {
   export interface Events {
     /**
-     * Apply a resolved configuration update to this active fiber.
+     * Apply a validated configuration update to this active fiber.
      *
      * - Calling `next()` marks the execution for restart; omitting `next()` applies the update in place.
      * - Listeners are removed when the current execution of this fiber unloads.
      * @experimental
      * @dispatch cascade
      */
-    update(this: Fiber, resolvedConfig: any, next: () => Awaitable<void>): Awaitable<void>
+    update(this: Fiber, config: any, next: () => Awaitable<void>): Awaitable<void>
   }
 
   /** @experimental */
   export interface Options {
     /** Return outer call-site stack frames spliced into errors from this fiber. */
     getStack?: (this: void) => string[]
-    /** Custom configuration resolver wrapping the default resolution step. Must not change the fiber's state. */
-    config?: (this: Fiber, config: any, resolve: (config: any) => Promise<any>) => Awaitable<any>
-    /** Callback invoked synchronously when a resolved update is applied. Must not change the fiber's state. */
+    /** Custom configuration validator wrapping the default validation step. Must not change the fiber's state. */
+    config?: (this: Fiber, config: any, validate: (config: any) => Promise<any>) => Awaitable<any>
+    /** Callback invoked synchronously when a validated update is accepted. Must not change the fiber's state. */
     commit?: (this: Fiber, config: any) => void
     /** Callback invoked synchronously during fiber disposal. Must not change the fiber's state. */
     dispose?: (this: Fiber) => void
@@ -235,11 +235,13 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   private _state = FiberState.PENDING
   private _inertia: Promise<void> | undefined
   private _failure: { error: unknown } | undefined
-  private _resolution: Resolution
-  private _pendingUpdates: Update[] = []
-  private _configWaker?: PromiseWithResolvers<void>
   private _runner: EffectRunner<number>
   private _instance: T | undefined
+
+  // Configuration
+  private _validation: Validation
+  private _pendingUpdates: Update[] = []
+  private _configWaker?: PromiseWithResolvers<void>
 
   // Injected services
   private _inject: Dict<any> = Object.create(null)
@@ -259,17 +261,17 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   private _tasks: Set<Promise<unknown>> | undefined
 
   /**
-   * Raw configuration retained for the fiber. Assigning it does not resolve or apply an update.
-   * A component writing back a change must also update its resolved configuration in place.
+   * Raw configuration retained for the fiber. Assigning it does not validate or apply an update.
+   * A component writing back a change must also update its validated configuration in place.
    * @experimental
    * @hidden
    */
   get config() {
-    return this._resolution.raw
+    return this._validation.raw
   }
 
   set config(value: any) {
-    this._resolution.raw = value
+    this._validation.raw = value
   }
 
   /**
@@ -301,7 +303,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     const getStack = options.getStack ?? (() => [])
 
     if (runtime) {
-      this._resolution = { status: 'pending', raw: config }
+      this._validation = { status: 'pending', raw: config }
       this.id = parent[symbols.components]._allocateId()
       this.ctx = parent.extend({ fiber: this })
       this._events = new EventEmitter(this.ctx, { label: 'ctx.fiber' })
@@ -329,7 +331,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
         runtime.fibers.add(this)
         this._setInject(inject)
         this._callback(() => this.ctx[symbols.components]['_events'].emit('fiber', this))
-        this._resolveSource()
+        this._validateConfig()
         this._advanceInactive()
         return async () => {
           this._disposed = true
@@ -357,7 +359,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
         }
       }, 'ctx.use()')
     } else {
-      this._resolution = { status: 'fulfilled', raw: config, value: config }
+      this._validation = { status: 'fulfilled', raw: config, value: config }
       this.id = 0
       this.ctx = parent
       this._events = new EventEmitter(this.ctx, { label: 'ctx.fiber' })
@@ -534,9 +536,9 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
    * Queue a configuration update for this fiber and return a promise that
    * settles when the update is accepted or rejected.
    *
-   * - Requests resolve concurrently. The latest valid update supersedes earlier pending updates, which reject with a {@link FiberError}.
+   * - Requests are validated concurrently. The latest valid update supersedes earlier pending updates, which reject with a {@link FiberError}.
    * - Await this promise before awaiting the fiber to wait for the resulting update or reload to settle.
-   * - Rejects with a {@link FiberError} if the fiber is disposed, or with any configuration resolution error.
+   * - Rejects with a {@link FiberError} if the fiber is disposed, or with any configuration validation error.
    * - Accepting an update dispatches the `update` event on an active fiber or reloads a failed fiber.
    * @experimental
    * @see https://cordis.dev/guide/cordis/advanced/fiber#triggering-an-update
@@ -549,7 +551,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       return update.promise
     }
     fiber._pendingUpdates.push(update)
-    fiber._resolveUpdate(update)
+    fiber._validateUpdate(update)
     return update.promise
   }
 
@@ -578,11 +580,11 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
     }
     this._setInject(inject)
     this._callback(() => this.ctx[symbols.components]['_events'].emit('replace', this))
-    this._resolution = { status: 'pending', raw: this.config }
-    this._resolveSource()
+    this._validation = { status: 'pending', raw: this.config }
+    this._validateConfig()
     for (const update of this._pendingUpdates) {
-      update.resolution = { status: 'pending', raw: update.resolution.raw }
-      this._resolveUpdate(update)
+      update.validation = { status: 'pending', raw: update.validation.raw }
+      this._validateUpdate(update)
     }
     this._failure = undefined
     this._bump()
@@ -663,7 +665,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
         this._acceptUpdate()
         if (!this._pendingUpdates.length) {
           if (!this.runtime) break
-          const result = this._resolution
+          const result = this._validation
           if (result.status === 'rejected') throw result.reason
           if (result.status === 'fulfilled') {
             let node: EffectNode | undefined
@@ -736,7 +738,7 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
 
   /** Dispatch an accepted update to the current execution. */
   private _updateActive() {
-    const result = this._resolution as PromiseFulfilledResult<any>
+    const result = this._validation as PromiseFulfilledResult<any>
     const epoch = this._runner.epoch
     const phase = Promise.withResolvers<void>()
     this._updateState(() => {
@@ -777,72 +779,68 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
   private _acceptUpdate(): boolean {
     const queue = this._pendingUpdates
     const update = queue.at(-1)
-    if (update?.resolution.status !== 'fulfilled') return false
+    if (update?.validation.status !== 'fulfilled') return false
     queue.pop()
     for (const earlier of queue.splice(0)) {
       earlier.reject(new FiberError('SUPERSEDED'))
     }
-    this._resolution = update.resolution
+    this._validation = update.validation
     this._callback(this.options.commit, this.config)
     update.resolve()
     return true
   }
 
-  private _resolveSource() {
-    const resolution = this._resolution
-    this._startResolution(resolution.raw, (result) => {
-      if (this._disposed || this._resolution !== resolution) return
-      this._resolution = result
-      if (!this._pendingUpdates.length) this._configWaker?.resolve()
-    })
+  private async _validateConfig() {
+    const validation = this._validation
+    const result = await this._validate(validation.raw)
+    if (this._disposed || this._validation !== validation) return
+    this._validation = result
+    if (!this._pendingUpdates.length) this._configWaker?.resolve()
   }
 
-  private _resolveUpdate(update: Update) {
-    const resolution = update.resolution
-    this._startResolution(resolution.raw, (result) => {
-      if (this._disposed || update.resolution !== resolution) return
-      const queue = this._pendingUpdates
-      const index = queue.indexOf(update)
-      if (index < 0) return
-      if (result.status === 'rejected') {
-        queue.splice(index, 1)
-        update.reject(result.reason)
-      } else {
-        update.resolution = result
-      }
-
-      const last = queue.at(-1)
-      if (last) {
-        if (last.resolution.status === 'pending') return
-        if (this._configWaker) {
-          this._configWaker.resolve()
-        } else {
-          this._advance()
-        }
-      } else if (this._resolution.status !== 'pending') {
-        this._configWaker?.resolve()
-      }
-    })
-  }
-
-  private _startResolution(raw: any, finish: (result: { raw: any } & PromiseSettledResult<any>) => void) {
-    composeError(() => this._resolve(raw), this._runner.getStack).then(
-      value => finish({ status: 'fulfilled', raw, value }),
-      reason => finish({ status: 'rejected', raw, reason }),
-    ).catch(error => this._reportError(error))
-  }
-
-  private async _resolve(raw: any) {
-    if (!this.runtime) return raw
-    // A custom resolver may call resolve() after the component has been replaced.
-    const schema = this.runtime.Config
-    const resolve = async (config: any) => {
-      if (!schema) return config
-      const result = await schema['~standard'].validate(config)
-      if (result.issues) throw new ValidationError(result.issues)
-      return result.value
+  private async _validateUpdate(update: Update) {
+    const validation = update.validation
+    const result = await this._validate(validation.raw)
+    if (this._disposed || update.validation !== validation) return
+    const queue = this._pendingUpdates
+    const index = queue.indexOf(update)
+    if (index < 0) return
+    if (result.status === 'rejected') {
+      queue.splice(index, 1)
+      update.reject(result.reason)
+    } else {
+      update.validation = result
     }
-    return this.options.config ? this.options.config.call(this, raw, resolve) : resolve(raw)
+
+    const last = queue.at(-1)
+    if (last) {
+      if (last.validation.status === 'pending') return
+      if (this._configWaker) {
+        this._configWaker.resolve()
+      } else {
+        this._advance()
+      }
+    } else if (this._validation.status !== 'pending') {
+      this._configWaker?.resolve()
+    }
+  }
+
+  private async _validate(raw: any): Promise<Exclude<Validation, { status: 'pending' }>> {
+    try {
+      if (!this.runtime) return { status: 'fulfilled', raw, value: raw }
+      // A custom validator may call validate() after the component has been replaced.
+      const schema = this.runtime.Config
+      const validate = async (config: any) => {
+        if (!schema) return config
+        const result = await schema['~standard'].validate(config)
+        if (result.issues) throw new ValidationError(result.issues)
+        return result.value
+      }
+      const value = await (this.options.config ? this.options.config.call(this, raw, validate) : validate(raw))
+      return { status: 'fulfilled', raw, value }
+    } catch (reason) {
+      return { status: 'rejected', raw, reason }
+    }
   }
 
   private _setInject(inject: Dict<any>) {

@@ -376,7 +376,7 @@ export interface Events {
    * @dispatch cascade
    * @hidden
    */
-  'internal/update'(this: Fiber, resolvedConfig: any, next: () => Awaitable<void>): Awaitable<void>
+  'internal/update'(this: Fiber, config: any, next: () => Awaitable<void>): Awaitable<void>
   /**
    * @experimental
    * @deprecated Use `ctx[Context.services].on('get')` instead.

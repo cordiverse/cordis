@@ -97,7 +97,7 @@ describe('registry.replace()', () => {
     expect(apply.mock.calls[0].arguments[1]).to.deep.equal({ foo: 1, version: 2 })
   })
 
-  it('keeps a pending request across replacement without passing old resolver input to the new schema', async () => {
+  it('keeps a pending request across replacement without passing old validator input to the new schema', async () => {
     const root = new Context()
     const gate = Promise.withResolvers<void>()
     const finished = Promise.withResolvers<void>()
@@ -105,10 +105,10 @@ describe('registry.replace()', () => {
     const calls: unknown[] = []
     const applied: number[] = []
     const fiber = root[Context.components].use(old, 0, {
-      async config(raw, resolve) {
-        if (this.runtime?.callback !== old.apply || raw !== 1) return resolve(raw)
+      async config(raw, validate) {
+        if (this.runtime?.callback !== old.apply || raw !== 1) return validate(raw)
         await gate.promise
-        const value = await resolve(-1)
+        const value = await validate(-1)
         finished.resolve()
         return value
       },

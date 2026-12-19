@@ -188,6 +188,7 @@ describe('Spec', () => {
       expect(own.mock.calls).toHaveLength(0)
     })
 
+    // TODO: Revisit waitFor if Spec settlement accounts for pending inner validation.
     it('accepts config updates referencing the declared inject while inner fiber is PENDING or FAILED', async () => {
       root.provide('settings', { value: 1 })
       let fail = true
@@ -226,6 +227,7 @@ describe('Spec', () => {
       }
     })
 
+    // TODO: Revisit waitFor if Spec settlement accounts for pending inner validation.
     it('unwraps !!raw values in config without evaluating nested expressions', async () => {
       const seen: any[] = []
       modules.group = (_ctx: Context, config: any) => {
@@ -272,6 +274,7 @@ describe('Spec', () => {
   })
 
   describe('innerFiber reuse, updates, and concurrency', () => {
+    // TODO: Revisit waitFor if Spec settlement accounts for pending inner validation.
     it('reuses innerFiber on config, valid intercept, and non-disabling disabled updates', async () => {
       let seenIntercept: any
       let reads = 0
@@ -381,6 +384,7 @@ describe('Spec', () => {
       expect(instance).toMatchObject({ value: 2 })
     })
 
+    // TODO: Revisit waitFor if Spec settlement accounts for pending inner validation.
     it('does not wait for innerFiber, locates invalid inner config via locate, and cancels slow loads without deadlock', async () => {
       const gate = Promise.withResolvers<void>()
       const entered = Promise.withResolvers<void>()
@@ -465,6 +469,7 @@ describe('Spec', () => {
       expect(seen.at(-1)).toBe(300)
     })
 
+    // TODO: Revisit waitFor if Spec settlement accounts for pending inner validation.
     it('recovers when a later update replaces an invalid inner config without leaving stale state', async () => {
       const committed: any[] = []
       const apply = mock.fn()

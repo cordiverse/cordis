@@ -12,7 +12,7 @@ describe('Fiber: config validation', () => {
       version: 1,
       vendor: 'test',
       validate: (value: any) => value?.ok
-        ? { value: { ...value, resolved: true } }
+        ? { value: { ...value, validated: true } }
         : { issues: [{ message: 'not ok' }] },
     },
   }
@@ -28,7 +28,7 @@ describe('Fiber: config validation', () => {
     expect(fiber.state).to.equal(FiberState.FAILED)
   })
 
-  it('awaits the resolver and schema before executing a generator, retaining the raw input', async () => {
+  it('awaits the custom validator and schema before executing a generator, retaining the raw input', async () => {
     const root = new Context()
     const events: number[] = []
     const fiber = root[Context.components].use({
@@ -38,7 +38,7 @@ describe('Fiber: config validation', () => {
         yield () => { events.push(-value) }
       },
     }, 1, {
-      async config(raw, resolve) { return (await resolve(raw + 1)) + 1 },
+      async config(raw, validate) { return (await validate(raw + 1)) + 1 },
     })
     await fiber
     expect(fiber.config).toBe(1)
@@ -75,7 +75,7 @@ describe('Fiber: config validation', () => {
   })
 
   // listeners see what the component would see, while the fiber keeps the source
-  it('passes the resolved config to listeners', async () => {
+  it('passes the validated config to listeners', async () => {
     const root = new Context()
     const received: any[] = []
     const applied: any[] = []
@@ -89,11 +89,11 @@ describe('Fiber: config validation', () => {
 
     const fiber = root.use({ apply, Config }, { ok: true })
     await fiber
-    expect(applied).to.deep.equal([{ ok: true, resolved: true }])
+    expect(applied).to.deep.equal([{ ok: true, validated: true }])
 
     await fiber.update({ ok: true, extra: 1 })
 
-    expect(received).to.deep.equal([{ ok: true, extra: 1, resolved: true }])
+    expect(received).to.deep.equal([{ ok: true, extra: 1, validated: true }])
     expect(fiber.config).to.deep.equal({ ok: true, extra: 1 })
   })
 
@@ -114,15 +114,15 @@ describe('Fiber: config validation', () => {
 
     const source = { ok: true, extra: 1 }
     await fiber.update(source)
-    expect(received).to.deep.equal([{ ok: true, extra: 1, resolved: true }])
+    expect(received).to.deep.equal([{ ok: true, extra: 1, validated: true }])
     expect(applied).to.have.length(1)
     expect(fiber.config).to.equal(source)
 
     fiber.restart()
     await fiber
     expect(applied).to.deep.equal([
-      { ok: true, resolved: true },
-      { ok: true, extra: 1, resolved: true },
+      { ok: true, validated: true },
+      { ok: true, extra: 1, validated: true },
     ])
   })
 })
@@ -513,7 +513,7 @@ describe('Fiber: concurrent updates', () => {
 
     const updating = fiber.update({ ok: true })
     await started.promise
-    // the invalid config is kept pending, and rejected when it is resolved
+    // the invalid config is rejected when validated without disturbing the running update
     const invalid = fiber.update({ ok: false })
     release.resolve()
     await updating
@@ -804,7 +804,7 @@ describe('Fiber: updates and disposal', () => {
   })
 })
 
-describe('Fiber: update resolution and commit', () => {
+describe('Fiber: update validation and commit', () => {
   // a config is invalid when its value is negative
   const Config: any = {
     '~standard': {
@@ -816,7 +816,7 @@ describe('Fiber: update resolution and commit', () => {
 
   const committed = (commit: ReturnType<typeof mock.fn>) => commit.mock.calls.map(call => call.arguments[0])
 
-  it('loads the applied config when an update pending during unloading fails to resolve', async () => {
+  it('loads the applied config when an update pending during unloading fails validation', async () => {
     const root = new Context()
     const unloading = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
@@ -849,7 +849,7 @@ describe('Fiber: update resolution and commit', () => {
     await root.fiber.dispose()
   })
 
-  it('reloads a failed fiber only with an update that resolves', async () => {
+  it('reloads a failed fiber only with an update that passes validation', async () => {
     const root = new Context()
     const applied: number[] = []
     const commit = mock.fn()
@@ -875,7 +875,7 @@ describe('Fiber: update resolution and commit', () => {
     await root.fiber.dispose()
   })
 
-  it('rejects an update that fails to resolve on an active fiber', async () => {
+  it('rejects an update that fails validation on an active fiber', async () => {
     const root = new Context()
     const received: number[] = []
     const commit = mock.fn()
@@ -905,7 +905,7 @@ describe('Fiber: update resolution and commit', () => {
     await root.fiber.dispose()
   })
 
-  it('falls back to an earlier update when the later ones fail to resolve', async () => {
+  it('falls back to an earlier update when the later ones fail validation', async () => {
     const root = new Context()
     const started = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
