@@ -153,7 +153,7 @@ describe('Service disposal', () => {
       }))
     })
     await owner
-    await Promise.all(fibers)
+    for (const fiber of fibers) await fiber
     const task = owner.dispose()
     await setImmediate()
     const closedDuringDrain = isClosed()

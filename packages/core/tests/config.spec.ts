@@ -1,10 +1,8 @@
-import { Context, FiberState, ValidationError } from '../src/index.ts'
+import { Context, FiberState, UpdateSupersededError, ValidationError } from '../src/index.ts'
 import { describe, expect, it } from 'vitest'
 import { mock } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { captureErrors, schema } from './utils.ts'
-
-const superseded = { code: 'SUPERSEDED' }
 
 describe('Fiber: config validation', () => {
   const Config: any = {
@@ -206,7 +204,7 @@ describe('Fiber: concurrent updates', () => {
 
     release.resolve()
     // the second update is superseded by the third, which resolves
-    await expect(second).rejects.toMatchObject(superseded)
+    await expect(second).rejects.toBeInstanceOf(UpdateSupersededError)
     await Promise.all([first, third])
     await fiber
 
@@ -252,7 +250,7 @@ describe('Fiber: concurrent updates', () => {
     expect(fiber.state).to.equal(FiberState.LOADING)
     expect(fiber.config).to.deep.equal({ value: 1 })
     release.resolve()
-    await expect(first).rejects.toMatchObject(superseded)
+    await expect(first).rejects.toBeInstanceOf(UpdateSupersededError)
     await Promise.all([second, fiber])
 
     // the load runs to the end with its own config, and the update chain that
@@ -290,8 +288,8 @@ describe('Fiber: concurrent updates', () => {
     expect(committed).toEqual([])
     last.resolve()
     await c
-    await expect(a).rejects.toMatchObject(superseded)
-    await expect(b).rejects.toMatchObject(superseded)
+    await expect(a).rejects.toBeInstanceOf(UpdateSupersededError)
+    await expect(b).rejects.toBeInstanceOf(UpdateSupersededError)
     first.resolve()
     await fiber
     expect(committed).toEqual([3])
@@ -400,7 +398,7 @@ describe('Fiber: concurrent updates', () => {
     if (mode === 'restart') {
       fiber.restart()
     } else {
-      queued = [expect(fiber.update({ value: 2 })).rejects.toMatchObject(superseded), fiber.update(original)]
+      queued = [expect(fiber.update({ value: 2 })).rejects.toBeInstanceOf(UpdateSupersededError), fiber.update(original)]
     }
     release.resolve()
     await Promise.all(queued)
@@ -457,7 +455,7 @@ describe('Fiber: concurrent updates', () => {
 
     const first = fiber.update({ value: 1 })
     await fiber.update({ value: 2 })
-    await expect(first).rejects.toMatchObject(superseded)
+    await expect(first).rejects.toBeInstanceOf(UpdateSupersededError)
     expect(fiber.state).to.equal(FiberState.PENDING)
     expect(applied).to.deep.equal([])
     root.provide('foo', 'available')
@@ -607,7 +605,7 @@ describe('Fiber: update failures and recovery', () => {
       entered.resolve()
       await release.promise
     })
-    await fiber.then(undefined, () => {})
+    await fiber.settle()
     expect(fiber.state).to.equal(FiberState.FAILED)
 
     await fiber.update(undefined)
@@ -771,7 +769,7 @@ describe('Fiber: updates and disposal', () => {
     await started.promise
     const updating = fiber.update({ value: 2 })
     const disposing = fiber.dispose()
-    await expect(updating).rejects.toMatchObject(superseded)
+    await expect(updating).rejects.toBeInstanceOf(UpdateSupersededError)
     release.resolve()
     await disposing
 
@@ -791,7 +789,7 @@ describe('Fiber: updates and disposal', () => {
     if (!loading) await fiber
     const update = fiber.update(1)
     await fiber.dispose()
-    await expect(update).rejects.toMatchObject(superseded)
+    await expect(update).rejects.toBeInstanceOf(UpdateSupersededError)
     expect(fiber.state).toBe(FiberState.DISPOSED)
     expect(fiber.config).toBe(0)
   })
@@ -947,7 +945,7 @@ describe('Fiber: update validation and commit', () => {
     await first
 
     // as if each update were applied in the order of submission
-    await expect(updates[0]).rejects.toMatchObject(superseded)
+    await expect(updates[0]).rejects.toBeInstanceOf(UpdateSupersededError)
     await updates[1]
     await expect(updates[2]).rejects.toThrow('negative value')
     await expect(updates[3]).rejects.toThrow('negative value')

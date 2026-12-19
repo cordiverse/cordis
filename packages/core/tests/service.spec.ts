@@ -168,10 +168,11 @@ describe('Service', () => {
     }
 
     const root = new Context()
-    await root.use(Foo)
-    await root.use(Bar)
+    const first = root.use(Foo)
+    const second = root.use(Bar)
     await root.use(Qux)
-    await sleep()
+    await first
+    await second
     expect(foo.mock.calls).to.have.length(1)
     expect(bar.mock.calls).to.have.length(1)
     expect(qux.mock.calls).to.have.length(1)

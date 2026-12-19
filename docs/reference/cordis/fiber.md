@@ -22,3 +22,6 @@ Represents an instantiation of a component, managing its lifecycle, effects, con
 
 ::: api cordis:FiberError
 :::
+
+::: api cordis:UpdateSupersededError
+:::

@@ -223,7 +223,7 @@ export class Spec {
         if (ctx[Spec.key] === self) delete ctx[Spec.key]
         self._failure = undefined
         self._stop()
-        const task = self._innerFiber?.then(noop, noop) ?? Promise.resolve()
+        const task = self._innerFiber?.settle().then(noop) ?? Promise.resolve()
         callHost(host, host.detach, self, task)
         return task
       }
@@ -304,7 +304,7 @@ export class Spec {
 
     // The failure of `inject`, settled, hence after a detached inner fiber.
     // It removes the outer fiber and the runtime, so it excludes the stages below.
-    if (this._failure) return { state: FiberState.FAILED, error: this._failure.error }
+    if (this._failure) return { state: FiberState.FAILED, reason: this._failure.error }
 
     // the outer fiber, which creates the runtime
     const outer = this._outerFiber
@@ -315,7 +315,7 @@ export class Spec {
     // - a failure stops the import and the inner fiber;
     // - an import starts without a live inner fiber, and ends as it creates one.
     const runtime = this._runtime
-    if (runtime?.['_failure']) return { state: FiberState.FAILED, error: runtime['_failure'].error }
+    if (runtime?.['_failure']) return { state: FiberState.FAILED, reason: runtime['_failure'].error }
     if (runtime?.['_importTask']) return { state: FiberState.LOADING, inertia: runtime['_importTask'].promise }
     if (inner && inner.runtime!.fibers.has(inner)) return inner.snapshot
   }
@@ -521,7 +521,7 @@ export class Spec {
     return this.ctx.fiber.inertia
       ?? this._outerFiber?.inertia
       // a detached inner fiber stays in place for a few microtasks after it settles
-      ?? (inner && !inner.runtime!.fibers.has(inner) && inner.state !== FiberState.DISPOSED ? inner.then(noop, noop) : undefined)
+      ?? (inner && !inner.runtime!.fibers.has(inner) && inner.state !== FiberState.DISPOSED ? inner.settle() : undefined)
       ?? this._runtime?._pending()
   }
 
@@ -550,8 +550,8 @@ export class Spec {
     // returning a thenable from a callback resolves the returned promise, hence `Awaited`
     return this._settle().then((snapshot) => {
       if (snapshot?.state === FiberState.FAILED) {
-        if (!onRejected) throw snapshot.error
-        return onRejected(snapshot.error)
+        if (!onRejected) throw snapshot.reason
+        return onRejected(snapshot.reason)
       }
       const value = snapshot?.state === FiberState.ACTIVE ? snapshot.value : undefined
       return onFulfilled ? onFulfilled(value) : value as R1

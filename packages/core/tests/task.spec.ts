@@ -75,7 +75,7 @@ describe('Fiber tasks', () => {
     expect(signal.aborted).toBe(true)
     expect(timeline).toEqual(['aborted', 'disposed'])
     expect(running).toBe(false)
-    expect(error).toBeInstanceOf(FiberError)
+    expect(error).to.be.instanceOf(FiberError).with.property('code', 'NOT_RUNNING')
     expect(called).toBe(false)
     const next = fiber.signal
     expect(next).not.toBe(signal)
@@ -103,7 +103,7 @@ describe('Fiber tasks', () => {
     fiber.signal.addEventListener('abort', () => fiber.dispose())
     fiber.restart()
     await sleep()
-    await fiber
+    await fiber.settle()
     expect(fiber.state).toBe(FiberState.DISPOSED)
   })
 
@@ -139,12 +139,12 @@ describe('Fiber tasks', () => {
     // the listener is still registered while unloading waits for the task
     root.emit(event)
     expect(errors).toHaveLength(1)
-    expect((errors[0] as FiberError).code).toBe('NOT_RUNNING')
+    expect(errors[0]).to.be.instanceOf(FiberError).with.property('code', 'NOT_RUNNING')
     expect(called).toBe(false)
     expect(fiber.signal.aborted).toBe(true)
     gate.resolve()
     await disposing
-    expect(() => fiber.task(() => {})).toThrow(FiberError)
+    expect(() => fiber.task(() => {})).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
     expect(fiber.signal.aborted).toBe(true)
   })
 
