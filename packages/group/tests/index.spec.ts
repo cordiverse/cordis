@@ -227,10 +227,35 @@ describe('Group', () => {
       expect(applied('b')).toEqual([{ v: 2 }, { v: 2 }])
     })
 
-    it('restarts a group whose raw config is an array with the written-back children', async () => {
-      const fiber = hosted.use(Group, [{ id: 'a', name: 'a', config: { v: 1 } }])
+    it('re-evaluates sibling expressions only on replacement after a write-back', async () => {
+      const foo = { value: 1 }
+      root.provide('foo', foo)
+      hosted.use(Spec, {
+        id: 'g', name: 'group', config: [
+          { id: 'a', name: 'a', config: { v: 1 } },
+          { id: 'b', name: 'b', config: { v: { __jsExpr: 'foo.value' } } },
+        ],
+      })
       await tick()
       await inner.get('a')!.update({ v: 2 })
+      await tick()
+      foo.value = 3
+      inner.get('g')!.restart()
+      await tick()
+      expect(applied('b')).toEqual([{ v: 1 }, { v: 1 }])
+
+      root[Context.components].replace(Group, class extends Group {})
+      await tick()
+      expect(applied('a').at(-1)).toEqual({ v: 2 })
+      expect(applied('b').at(-1)).toEqual({ v: 3 })
+    })
+
+    it('restarts a group whose raw config is an array with the written-back children', async () => {
+      const members = [{ id: 'a', name: 'a', config: { v: 1 } }]
+      const fiber = hosted.use(Group, members)
+      await tick()
+      await inner.get('a')!.update({ v: 2 })
+      expect(members[0].config).toEqual({ v: 1 })
       await tick()
       const count = applied('a').length
       fiber.restart()

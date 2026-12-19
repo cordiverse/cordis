@@ -1,7 +1,6 @@
 import { defineProperty } from 'cosmokit'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { Context } from './context.ts'
-import type { Component } from './component.ts'
 import type { Service } from './service.ts'
 
 const kValidationError = Symbol.for('ValidationError')
@@ -52,28 +51,6 @@ Object.defineProperties(ValidationError.prototype, {
   name: { value: 'ValidationError', writable: true, configurable: true },
   [kValidationError]: { value: true },
 })
-
-/**
- * Validate and normalize `config` synchronously against `runtime.Config`.
- *
- * - Returns `config` unchanged when `runtime.Config` is absent.
- * - Throws `ValidationError` when validation reports issues.
- * - Throws `TypeError` if the schema returns a promise.
- * @internal
- */
-export function resolveConfig(runtime: Component.Runtime, config: any) {
-  if (!runtime.Config) return config
-  // TODO: async validation
-  const result = runtime.Config['~standard'].validate(config)
-  if ('then' in result) {
-    throw new TypeError('Async config validation is not supported')
-  }
-  if (result.issues) {
-    throw new ValidationError(result.issues)
-  } else {
-    return result.value
-  }
-}
 
 export interface Tracker {
   associate?: string

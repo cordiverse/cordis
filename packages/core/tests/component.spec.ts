@@ -2,7 +2,7 @@ import { Component, Context, FiberState, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { inspect } from 'util'
-import { event, getHookSnapshot, sleep } from './utils.ts'
+import { event, getHookSnapshot } from './utils.ts'
 
 describe('Component', () => {
   it('apply functional component', async () => {
@@ -165,6 +165,7 @@ describe('Component', () => {
     const root = new Context()
     const dispose = mock.fn()
     const fiber = root.use(() => dispose)
+    await fiber
     const { id } = fiber
     expect(root.fiber.id).to.equal(0)
     expect(id).to.not.equal(root.fiber.id)

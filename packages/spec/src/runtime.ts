@@ -8,6 +8,13 @@ export function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
+// Give each submission its own identity without copying nested raw values.
+function cloneConfig(value: unknown): object {
+  if (Array.isArray(value)) return value.slice()
+  if (isObject(value)) return { ...value }
+  return { __rawValue: value }
+}
+
 function isThenable(value: unknown): value is PromiseLike<unknown> {
   return !!value && (typeof value === 'object' || typeof value === 'function') && typeof (value as PromiseLike<unknown>).then === 'function'
 }
@@ -43,6 +50,10 @@ export class SpecRuntime {
   private _intercept?: Dict
   private _importTask?: PromiseWithResolvers<void>
   private _failure?: { error: unknown }
+  // Only the latest configuration uses the current declaration's source location.
+  private _latestConfig: unknown
+  // An earlier declaration may still win if a later update fails validation.
+  private _pendingConfigs = new Set<object>()
 
   constructor(public ctx: Context) {
     this.spec = ctx[Spec.key]!
@@ -85,7 +96,10 @@ export class SpecRuntime {
     // step 3: update live inner fiber
     if (deepEqual(next.config, prev.config)) return
     this._report('reload', fiber!)
-    fiber!.update(next.config).catch((error) => {
+    const config = this._latestConfig = cloneConfig(next.config)
+    this._pendingConfigs.add(config)
+    fiber!.update(config).catch((error) => {
+      this._pendingConfigs.delete(config)
       if (!(error instanceof FiberError && error.code === 'SUPERSEDED')) {
         this.spec.host.ctx.get('std:logger')?.error(error)
       }
@@ -129,12 +143,13 @@ export class SpecRuntime {
 
   private _commit(patch: Partial<SpecConfig>) {
     this.config = { ...this.config, ...patch }
+    this._latestConfig = this.config.config
     const spec = this.spec
     const fiber = spec.ctx.fiber
     if (!fiber.isRunning) return
-    spec.config = { ...spec.config, ...patch }
+    Object.assign(spec.config, patch)
     const raw = fiber.config
-    const next = isObject(raw) ? { ...raw, ...patch } : spec.config
+    const next = isObject(raw) ? { ...raw, ...patch } : { ...spec.config }
     fiber.config = next
     callHost(spec.host, spec.host.commit, spec, patch)
     return fiber.options.commit?.call(fiber, next)
@@ -221,21 +236,21 @@ export class SpecRuntime {
     const spec = this.spec
     const evalCtx = this.ctx
     const innerCtx = evalCtx.extend({ [Context.intercept]: this._intercept })
-    const fiber = spec['_innerFiber'] = innerCtx[Context.components].use(component, this.config.config, {
+    this._latestConfig = this.config.config
+    const fiber = spec['_innerFiber'] = innerCtx[Context.components].use(component, this._latestConfig, {
       getStack: spec['_getStack'],
-      config(config, resolve) {
-        const isDeclared = Object.is(config, self.config.config)
+      async config(config, validate) {
+        const isDeclared = Object.is(config, self._latestConfig)
         const locate = isDeclared ? spec['_locate'] : undefined
         try {
-          return resolve(interpolate(evalCtx, config, ['config'], locate, spec['_getStack']))
+          return await validate(interpolate(evalCtx, config, ['config'], locate, spec['_getStack']))
         } catch (error) {
-          if (isDeclared && ValidationError.is(error)) self._traceValidation(error)
+          if (isDeclared && Object.is(config, self._latestConfig) && ValidationError.is(error)) self._traceValidation(error)
           throw error
         }
       },
       commit(config) {
-        // the declared config, applied by `update()`
-        if (Object.is(config, self.config.config)) return
+        if (self._pendingConfigs.delete(config)) return
         if (spec['_innerFiber'] !== this || !this.runtime!.fibers.has(this) || !this.parent.fiber.isRunning) return
         const schema = this.runtime?.Config
         const simplified = typeof schema?.['simplify'] === 'function' ? schema['simplify'](config) : config

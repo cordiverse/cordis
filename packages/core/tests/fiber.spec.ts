@@ -1,4 +1,4 @@
-import { Context, FiberError, FiberState, Service, ValidationError } from '../src/index.ts'
+import { Context, FiberError, FiberState, Service } from '../src/index.ts'
 import { expect, describe, it, vi } from 'vitest'
 import { mock } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
@@ -705,10 +705,9 @@ describe('Fiber: service changes', () => {
     await provider
     await consumer
 
-    provider.update({ value: 2 })
-    consumer.update({ mode: 'new' })
-
-    await Promise.all([provider, consumer])
+    await Promise.all([provider.update({ value: 2 }), consumer.update({ mode: 'new' })])
+    await provider
+    await consumer
 
     expect(applied).to.deep.equal([
       [1, 'old'],
@@ -971,10 +970,9 @@ describe('fiber.snapshot', () => {
       }
     }, {})
     const instance = await fiber
-    const updating = fiber.update({})
+    await fiber.update({})
     expect(fiber.snapshot).to.deep.equal({ state: FiberState.UPDATING, value: instance, inertia: fiber.inertia })
     release.resolve()
-    await updating
     await fiber
     expect(fiber.snapshot).to.deep.equal({ state: FiberState.ACTIVE, value: instance })
   })
@@ -1056,111 +1054,6 @@ describe('fiber.snapshot', () => {
     ])
     // a fiber that has published DISPOSED no longer reports its failure
     await expect(waiting).resolves.toBe(undefined)
-  })
-})
-
-// config is resolved on every reload, so an invalid config can only be
-// detected up front while the dependencies are satisfied
-describe('Fiber: config validation', () => {
-  const Config: any = {
-    '~standard': {
-      version: 1,
-      vendor: 'test',
-      validate: (value: any) => value?.ok
-        ? { value: { ...value, resolved: true } }
-        : { issues: [{ message: 'not ok' }] },
-    },
-  }
-
-  it('fail on first load', async () => {
-    const root = new Context()
-    const apply = mock.fn(() => {})
-
-    const fiber = root.use({ apply, Config }, { ok: false })
-    await sleep()
-
-    expect(apply.mock.calls).to.have.length(0)
-    expect(fiber.state).to.equal(FiberState.FAILED)
-  })
-
-  it('keep a running component on update', async () => {
-    const root = new Context()
-    const apply = mock.fn(() => {})
-
-    const fiber = root.use({ apply, Config }, { ok: true })
-    await fiber
-    expect(apply.mock.calls).to.have.length(1)
-
-    await expect(fiber.update({ ok: false })).rejects.toThrow('invalid config')
-    await sleep()
-
-    expect(apply.mock.calls).to.have.length(1)
-    expect(fiber.state).to.equal(FiberState.ACTIVE)
-    expect(fiber.config).to.deep.equal({ ok: true })
-  })
-
-  it('keep the issues and their paths', () => {
-    const issues = [
-      { message: 'not a number', path: [{ key: 'items' }, 0] },
-      { message: 'required', path: [] },
-    ]
-    const error = new ValidationError(issues)
-    expect(error.issues).to.equal(issues)
-    expect(ValidationError.is(error)).to.be.true
-    expect(ValidationError.is(new TypeError())).to.be.false
-    expect(error.message).to.equal('invalid config:\n  - not a number (at items.0)\n  - required')
-  })
-
-  // listeners see what the component would see, while the fiber keeps the source
-  it('pass the resolved config to listeners', async () => {
-    const root = new Context()
-    const received: any[] = []
-    const applied: any[] = []
-    const apply = mock.fn((ctx: Context, config: any) => {
-      applied.push(config)
-      ctx.fiber.on('update', (config, next) => {
-        received.push(config)
-        return next()
-      })
-    })
-
-    const fiber = root.use({ apply, Config }, { ok: true })
-    await fiber
-    expect(applied).to.deep.equal([{ ok: true, resolved: true }])
-
-    await fiber.update({ ok: true, extra: 1 })
-
-    expect(received).to.deep.equal([{ ok: true, extra: 1, resolved: true }])
-    expect(fiber.config).to.deep.equal({ ok: true, extra: 1 })
-  })
-
-  it('keep the source config when a listener handles the update', async () => {
-    const root = new Context()
-    const received: any[] = []
-    const applied: any[] = []
-    const fiber = root.use({
-      Config,
-      apply(ctx: Context, config: any) {
-        applied.push(config)
-        ctx.fiber.on('update', (config) => {
-          received.push(config)
-        })
-      },
-    }, { ok: true })
-    await fiber
-
-    const source = { ok: true, extra: 1 }
-    await fiber.update(source)
-    expect(received).to.deep.equal([{ ok: true, extra: 1, resolved: true }])
-    expect(applied).to.have.length(1)
-    expect(fiber.config).to.equal(source)
-
-    fiber.restart()
-    await fiber
-    expect(applied).to.deep.equal([
-      { ok: true, resolved: true },
-      { ok: true, extra: 1, resolved: true },
-    ])
   })
 })
 

@@ -45,7 +45,8 @@ export class Group {
       vendor: 'cordis',
       validate(value) {
         const issues = validateGroupConfig(value)
-        return issues.length ? { issues } : { value: value as SpecConfig[] }
+        // Write-back replaces members in place, but never in the input array.
+        return issues.length ? { issues } : { value: (value as SpecConfig[]).slice() }
       },
     },
   }
@@ -113,13 +114,16 @@ export class Group {
         // a child that has been removed or replaced is not written back
         if (group._children.get(id) !== this) return
         // the declaration, applied by `_update()`
-        if (group.config.find(item => item.id === id) === next) return
-        group.config = group.config.map(item => item.id === id ? next : item)
+        const index = group.config.findIndex(item => item.id === id)
+        if (index < 0 || group.config[index] === next) return
+        group.config[index] = next
         group._revision++
-        // the raw config of the group fiber, read again when it restarts,
-        // keeps the form in which it was declared (see `SpecRuntime`)
         const fiber = group.ctx.fiber
-        fiber.config = isRawValue(fiber.config) ? { __rawValue: group.config } : group.config
+        const raw = fiber.config
+        // Interpolation preserves array positions. Keep other members' unevaluated expressions.
+        if (Array.isArray(raw)) fiber.config = raw.with(index, next)
+        else if (isRawValue(raw)) fiber.config = { __rawValue: group.config.slice() }
+        else fiber.config = group.config.slice()
       },
     })
   }

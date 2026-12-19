@@ -107,13 +107,18 @@ declare const fiber: Fiber
 await fiber.update({ port: 9090 })
 ```
 
-How `fiber.update()` applies the new configuration depends on the fiber's current state:
+A component's `Config` may validate the input synchronously or asynchronously, and the fiber starts validating each request upon submission. A rejected request leaves the current configuration intact. Among pending requests, the latest valid one wins: a newer valid request can be accepted without waiting for an earlier validation to finish, whereas an earlier valid request waits for newer pending requests to settle and remains eligible if they fail. Superseded requests reject with a `FiberError` whose code is `SUPERSEDED`.
 
-- Inertial (`LOADING`, `UPDATING` or `UNLOADING`): queues the update until the current phase ends. When the phase finishes, queued updates are resolved from latest to earliest: the latest valid update is applied, invalid updates reject with their validation error, and earlier superseded updates reject with a `FiberError`.
-- `ACTIVE`: resolves and applies the new configuration, entering `UPDATING` and restarting the fiber by default.
-- `PENDING`: resolves and stores the new configuration while remaining in `PENDING`.
-- `FAILED`: resolves and stores the new configuration, clears the failure, and restarts the fiber (`LOADING` if its required services are ready, or `PENDING` otherwise).
-- `DISPOSED`: rejects with a `FiberError`.
+`await fiber.update(config)` waits only for the request to be accepted or rejected. By contrast, `await fiber` waits for the fiber's lifecycle to settle and may settle immediately with the current state while a proposed update is still being validated. To wait for an update or reload triggered by a request to finish, await the request first, then the fiber.
+
+How a fiber handles an update depends on the fiber's state:
+
+- `LOADING`: before the component starts executing, a valid update is accepted for the current load. Once the component starts executing, updates wait for the phase to end.
+- `UPDATING` or `UNLOADING`: updates wait for the phase to end.
+- `ACTIVE`: accepting an update moves the fiber to `UPDATING` and restarts the fiber by default.
+- `PENDING`: the fiber stores the accepted configuration until its required services are ready.
+- `FAILED`: accepting an update clears the failure and moves the fiber to `LOADING` or `PENDING`, depending on service availability.
+- `DISPOSED`: the fiber rejects new requests with a `FiberError`.
 
 ### Reconciling an Update
 

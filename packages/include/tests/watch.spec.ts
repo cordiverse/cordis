@@ -38,6 +38,7 @@ describe('Include watch', () => {
     expect(WatchedFs.paths).to.deep.equal([app.filename])
   })
 
+  // TODO: Remove waitFor if Spec settlement accounts for pending inner validation.
   it('keeps watching the file across its own rename-based writes', async () => {
     const app = await setup('watch-fs.yml', [component('a', 0)], { watch: true })
     const refresh = vi.spyOn(app.include(), 'refresh')
@@ -54,7 +55,7 @@ describe('Include watch', () => {
     await app.write(external)
     await app.include()['flush']()
     await app.include().settle()
-    expect(app.config('a')?.value).toBe(3)
+    await vi.waitFor(() => expect(app.config('a')?.value).toBe(3))
 
     // and the writes of the include itself do not start a feedback loop
     const calls = refresh.mock.calls.length

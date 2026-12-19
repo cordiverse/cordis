@@ -777,7 +777,6 @@ describe('EventEmitter', () => {
       ['internal/fiber', 'components', 'fiber'],
       ['internal/replace', 'components', 'replace'],
       ['internal/status', 'components', 'status'],
-      ['internal/config', 'components', 'config'],
       ['internal/get', 'services', 'get'],
       ['internal/set', 'services', 'set'],
       ['internal/service', 'services', 'service'],
