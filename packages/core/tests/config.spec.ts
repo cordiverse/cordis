@@ -17,6 +17,15 @@ describe('Fiber: config validation', () => {
     },
   }
 
+  it.each([{}, { '~standard': {} }])('rejects an invalid component Config %j before apply', async (config) => {
+    const root = new Context()
+    const apply = mock.fn(() => {})
+    const fiber = root.use({ apply, Config: config as any }, {})
+    await expect(fiber).rejects.toBeInstanceOf(TypeError)
+    await expect(fiber).rejects.toThrow('component Config must implement Standard Schema V1')
+    expect(apply.mock.calls).toHaveLength(0)
+  })
+
   it('fails on first load', async () => {
     const root = new Context()
     const apply = mock.fn(() => {})

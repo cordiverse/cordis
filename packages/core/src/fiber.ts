@@ -832,7 +832,11 @@ export class Fiber<T = unknown> implements PromiseLike<T | undefined> {
       const schema = this.runtime.Config
       const validate = async (config: any) => {
         if (!schema) return config
-        const result = await schema['~standard'].validate(config)
+        const standard = schema['~standard']
+        if (typeof standard?.validate !== 'function') {
+          throw new TypeError('component Config must implement Standard Schema V1')
+        }
+        const result = await standard.validate(config)
         if (result.issues) throw new ValidationError(result.issues)
         return result.value
       }
