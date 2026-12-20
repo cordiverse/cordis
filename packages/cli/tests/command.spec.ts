@@ -450,6 +450,24 @@ describe('Command Aliases', () => {
     cmd.dispose()
   })
 
+  it('should apply the preset args of an alias when executing it', async () => {
+    const cmd = ctx.std.cli.command('alias-test-5')
+    cmd.option('-s, --save', 'save it')
+    cmd.action(({ options }: any) => String(options.save))
+    cmd.alias('at5', { args: ['--save'] })
+    expect(await ctx.std.cli.execute(new Input.Argv(['at5']))).to.equal('true')
+    cmd.dispose()
+  })
+
+  it('should apply the preset options of an alias when executing it', async () => {
+    const cmd = ctx.std.cli.command('alias-test-6')
+    cmd.option('-n, --name <name>')
+    cmd.action(({ options }: any) => String(options.name))
+    cmd.alias('at6', { options: { name: 'preset' } })
+    expect(await ctx.std.cli.execute(new Input.Argv(['at6']))).to.equal('preset')
+    cmd.dispose()
+  })
+
   it('dot-prefixed aliases should not register globally', () => {
     const cmd = ctx.std.cli.command('alias-test-3')
     cmd.alias('.hidden', {})
