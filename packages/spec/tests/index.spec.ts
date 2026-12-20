@@ -431,12 +431,15 @@ describe('Spec', () => {
       await entered.promise
       expect(inner.config).toEqual({ value: 2 })
 
-      // can disable while inner fiber is still loading without deadlock
-      await spec.update({ name: 'worker', disabled: true, config: { value: 2 } })
+      // can disable while inner fiber is still loading with a pending update without deadlock or logging disposal error
+      errors.length = 0
+      await spec.update({ name: 'worker', config: { value: 3 } })
+      await spec.update({ name: 'worker', disabled: true, config: { value: 3 } })
       gate.resolve()
       await spec
       expect(innerOf(spec)).toBeUndefined()
       expect(seen).toEqual([1, 2])
+      expect(errors).toHaveLength(0)
     })
 
     it('converges on same-stack ABA updates (0 -> 1 -> 0) and rename after config update', async () => {
