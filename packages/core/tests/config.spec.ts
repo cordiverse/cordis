@@ -1,4 +1,4 @@
-import { Context, FiberState, UpdateSupersededError, ValidationError } from '../src/index.ts'
+import { Context, FiberError, FiberState, UpdateSupersededError, ValidationError } from '../src/index.ts'
 import { describe, expect, it } from 'vitest'
 import { mock } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
@@ -769,7 +769,8 @@ describe('Fiber: updates and disposal', () => {
     await started.promise
     const updating = fiber.update({ value: 2 })
     const disposing = fiber.dispose()
-    await expect(updating).rejects.toBeInstanceOf(UpdateSupersededError)
+    await expect(updating).rejects.toBeInstanceOf(FiberError)
+    await expect(updating).rejects.toMatchObject({ code: 'DISPOSED' })
     release.resolve()
     await disposing
 
@@ -789,7 +790,8 @@ describe('Fiber: updates and disposal', () => {
     if (!loading) await fiber
     const update = fiber.update(1)
     await fiber.dispose()
-    await expect(update).rejects.toBeInstanceOf(UpdateSupersededError)
+    await expect(update).rejects.toBeInstanceOf(FiberError)
+    await expect(update).rejects.toMatchObject({ code: 'DISPOSED' })
     expect(fiber.state).toBe(FiberState.DISPOSED)
     expect(fiber.config).toBe(0)
   })
@@ -803,7 +805,9 @@ describe('Fiber: updates and disposal', () => {
     await fiber
     await fiber.dispose()
 
-    await expect(fiber.update({ value: 1 })).rejects.toMatchObject({ code: 'DISPOSED' })
+    const update = fiber.update({ value: 1 })
+    await expect(update).rejects.toBeInstanceOf(FiberError)
+    await expect(update).rejects.toMatchObject({ code: 'DISPOSED' })
     expect(fiber.config).to.deep.equal({ value: 0 })
     expect(applied).to.deep.equal([0])
     expect(fiber.state).to.equal(FiberState.DISPOSED)

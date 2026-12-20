@@ -131,7 +131,7 @@ export namespace FiberError {
 }
 
 /**
- * A configuration update was superseded by a newer valid update or by fiber disposal before it was accepted.
+ * A configuration update was superseded by a newer valid update before it was accepted.
  * @instance error
  * @experimental
  */
@@ -369,7 +369,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
           this._disposed = true
           // a later update is rejected by `update()`, so the stack stays empty
           for (const update of this._pendingUpdates.splice(0)) {
-            update.reject(new UpdateSupersededError())
+            update.reject(new FiberError('DISPOSED'))
           }
           const runtime = this.runtime!
           runtime.fibers.delete(this)
@@ -570,10 +570,10 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
    * Queue a configuration update for this fiber and return a promise that
    * settles when the update is accepted or rejected.
    *
-   * - Requests are validated concurrently. The latest valid update supersedes earlier pending updates, and disposal cancels pending updates; both reject with an {@link UpdateSupersededError}.
-   * - Await this promise before awaiting the fiber or calling {@link Fiber.settle} to wait for the resulting update or reload.
-   * - Rejects with a {@link FiberError} with code `DISPOSED` if the fiber is disposed, or with any configuration validation error.
+   * - Requests are validated concurrently. The latest valid update supersedes earlier pending updates, which reject with an {@link UpdateSupersededError}.
+   * - Rejects with a {@link FiberError} with code `DISPOSED` if the fiber is disposed before acceptance, or with any configuration validation error.
    * - Accepting an update dispatches the `update` event on an active fiber or reloads a failed fiber.
+   * - Await this promise before awaiting the fiber or calling {@link Fiber.settle} to wait for the resulting update or reload.
    * @experimental
    * @see https://cordis.dev/guide/cordis/advanced/fiber#triggering-an-update
    */

@@ -1,4 +1,4 @@
-import { Component, composeError, Context, Fiber, UpdateSupersededError, ValidationError } from 'cordis'
+import { Component, composeError, Context, Fiber, FiberError, UpdateSupersededError, ValidationError } from 'cordis'
 import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
 import { formatIssues, formatLocation, interpolate, relocate, swap } from './expression.ts'
 import { importModule, ModuleNotFoundError, unwrapExports } from './import.ts'
@@ -100,7 +100,7 @@ export class SpecRuntime {
     this._pendingConfigs.add(config)
     fiber!.update(config).catch((error) => {
       this._pendingConfigs.delete(config)
-      if (!UpdateSupersededError.is(error)) {
+      if (!UpdateSupersededError.is(error) && !FiberError.is(error)) {
         this.spec.host.ctx.get('std:logger')?.error(error)
       }
     })
