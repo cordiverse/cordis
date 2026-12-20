@@ -1,7 +1,7 @@
 {
   "name": "@cordisjs/cli",
   "description": "CLI service for Cordis",
-  "version": "5.0.0-rc.1",
+  "version": "5.0.0-rc.2",
   "sideEffects": false,
   "type": "module",
   "main": "lib/index.js",
@@ -29,10 +29,10 @@
     "framework"
   ],
   "peerDependencies": {
-    "cordis": "^4.0.0-rc.15"
+    "cordis": "^4.0.0-rc.16"
   },
   "devDependencies": {
-    "cordis": "^4.0.0-rc.15"
+    "cordis": "^4.0.0-rc.16"
   },
   "dependencies": {
     "cosmokit": "^1.8.1",
