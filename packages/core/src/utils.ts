@@ -108,6 +108,29 @@ export function isConstructor(func: any): func is new (...args: any) => any {
   return true
 }
 
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return isObject(value) && typeof (value as PromiseLike<unknown>).then === 'function'
+}
+
+/** @internal */
+export function tryAwaitable<T, U>(
+  callback: () => T | PromiseLike<T>,
+  resolve: (value: T) => U,
+  reject?: (reason: unknown) => U,
+): U | Promise<U> {
+  let value: T | PromiseLike<T>
+  try {
+    value = callback()
+    if (isThenable(value)) {
+      return Promise.resolve(value).then(resolve, reject)
+    }
+  } catch (error) {
+    if (!reject) throw error
+    return reject(error)
+  }
+  return resolve(value)
+}
+
 /** @internal */
 export function joinPrototype(proto1: {}, proto2: {}) {
   if (proto1 === Object.prototype) return proto2

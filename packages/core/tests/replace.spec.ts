@@ -128,6 +128,24 @@ describe('registry.replace()', () => {
     expect(fiber.config).toBe(1)
   })
 
+  it('revalidates later requests after a synchronous rejection during replacement', async () => {
+    const root = new Context()
+    const old = { Config: schema(async value => ({ value })), apply(_ctx: Context, _value: number) {} }
+    const fiber = root.use(old, 0)
+    await fiber
+    const first = fiber.update(1)
+    const second = fiber.update(2)
+    const applied: number[] = []
+    root[Context.components].replace(old, {
+      Config: schema(value => value === 1 ? { issues: [{ message: 'invalid' }] } : { value: Number(value) + 10 }),
+      apply(_ctx: Context, value: number) { applied.push(value) },
+    })
+    await expect(first).rejects.toThrow('invalid')
+    await second
+    await fiber
+    expect(applied).toEqual([12])
+  })
+
   it('takes the dependencies of the new component', async () => {
     const root = new Context()
     const old = { apply() {} }

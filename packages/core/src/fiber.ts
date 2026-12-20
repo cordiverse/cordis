@@ -2,7 +2,7 @@ import { Awaitable, Dict, isNullable } from 'cosmokit'
 import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
 import { Component, Inject } from './component.ts'
-import { buildStack, composeError, formatError, getTraceable, isConstructor, isObject, SuppressedError, symbols, ValidationError } from './utils.ts'
+import { buildStack, composeError, formatError, getTraceable, isConstructor, isObject, SuppressedError, symbols, tryAwaitable, ValidationError } from './utils.ts'
 import { Impl } from './reflect.ts'
 
 declare module './context.ts' {
@@ -54,7 +54,7 @@ interface EffectRunner<T> {
 export const enum FiberState {
   /** Waiting for required services in `inject` to become ready. */
   PENDING = 'PENDING',
-  /** Waiting for configuration validation before loading. */
+  /** Waiting for asynchronous configuration validation before loading. */
   VALIDATING = 'VALIDATING',
   /** Executing the component and its initialization effect. */
   LOADING = 'LOADING',
@@ -70,7 +70,8 @@ export const enum FiberState {
   DISPOSED = 'DISPOSED',
 }
 
-type Validation = { raw: any } & ({ status: 'pending' } | PromiseSettledResult<any>)
+type ValidationResult = { raw: any } & PromiseSettledResult<any>
+type Validation = { raw: any; status: 'pending' } | ValidationResult
 
 interface Update extends PromiseWithResolvers<void> {
   validation: Exclude<Validation, PromiseRejectedResult>
@@ -165,7 +166,7 @@ export namespace Fiber {
     /** Return outer call-site stack frames spliced into errors from this fiber. */
     getStack?: (this: void) => string[]
     /** Custom configuration validator wrapping the default validation step. Must not change the fiber's state. */
-    config?: (this: Fiber, config: any, validate: (config: any) => Promise<any>) => Awaitable<any>
+    config?: (this: Fiber, config: any, validate: (config: any) => Awaitable<any>) => Awaitable<any>
     /** Callback invoked synchronously when a validated update is accepted. Must not change the fiber's state. */
     commit?: (this: Fiber, config: any) => void
     /** Callback invoked synchronously during fiber disposal. Must not change the fiber's state. */
@@ -575,7 +576,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   }
 
   /**
-   * Queue a configuration update for this fiber and return a promise that
+   * Submit a configuration update for this fiber and return a promise that
    * settles when the update is accepted or rejected.
    *
    * - Requests are validated concurrently. The latest valid update supersedes earlier pending updates, which reject with an {@link UpdateSupersededError}.
@@ -624,7 +625,8 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     this._callback(() => this.ctx[symbols.components]['_events'].emit('replace', this))
     this._validation = { status: 'pending', raw: this.config }
     this._validateConfig()
-    for (const update of this._pendingUpdates) {
+    // A synchronous rejection removes the update from the queue.
+    for (const update of this._pendingUpdates.slice()) {
       update.validation = { status: 'pending', raw: update.validation.raw }
       this._validateUpdate(update)
     }
@@ -850,53 +852,63 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     return true
   }
 
-  private async _validateConfig() {
+  private _validateConfig() {
     const validation = this._validation
-    const result = await this._validateRaw(validation.raw)
-    if (this._disposed || this._validation !== validation) return
-    this._validation = result
-    if (result.status === 'rejected') {
-      this._reportError(formatError(result.reason, this._runner.getStack))
-    }
-    this._advance()
-  }
-
-  private async _validateUpdate(update: Update) {
-    const validation = update.validation
-    const result = await this._validateRaw(validation.raw)
-    if (this._disposed || update.validation !== validation) return
-    const queue = this._pendingUpdates
-    const index = queue.indexOf(update)
-    if (index < 0) return
-    if (result.status === 'rejected') {
-      queue.splice(index, 1)
-      update.reject(result.reason)
-    } else {
-      update.validation = result
-    }
-    this._advance()
-  }
-
-  private async _validateRaw(raw: any): Promise<Exclude<Validation, { status: 'pending' }>> {
-    try {
-      if (!this.runtime) return { status: 'fulfilled', raw, value: raw }
-      // A custom validator may call validate() after the component has been replaced.
-      const schema = this.runtime.Config
-      const validate = async (config: any) => {
-        if (!schema) return config
-        const standard = schema['~standard']
-        if (typeof standard?.validate !== 'function') {
-          throw new TypeError('component Config must implement Standard Schema V1')
-        }
-        const result = await standard.validate(config)
-        if (result.issues) throw new ValidationError(result.issues)
-        return result.value
+    this._validate(validation, (result) => {
+      if (this._validation !== validation) return false
+      this._validation = result
+      if (result.status === 'rejected') {
+        this._reportError(formatError(result.reason, this._runner.getStack))
       }
-      const value = await (this.options.config ? this.options.config.call(this, raw, validate) : validate(raw))
-      return { status: 'fulfilled', raw, value }
-    } catch (reason) {
-      return { status: 'rejected', raw, reason }
-    }
+      return true
+    })
+  }
+
+  private _validateUpdate(update: Update) {
+    const validation = update.validation
+    this._validate(validation, (result) => {
+      if (update.validation !== validation) return false
+      const queue = this._pendingUpdates
+      const index = queue.indexOf(update)
+      if (index < 0) return false
+      if (result.status === 'rejected') {
+        queue.splice(index, 1)
+        update.reject(result.reason)
+      } else {
+        update.validation = result
+      }
+      return true
+    })
+  }
+
+  private async _validate(validation: Validation, callback: (result: ValidationResult) => boolean) {
+    const { raw } = validation
+    const task = tryAwaitable<any, ValidationResult>(
+      () => {
+        if (!this.runtime) return raw
+        // A custom validator may call validate() after the component has been replaced.
+        const schema = this.runtime.Config
+        const validate = (config: any) => {
+          if (!schema) return config
+          const standard = schema['~standard']
+          if (typeof standard?.validate !== 'function') {
+            throw new TypeError('component Config must implement Standard Schema V1')
+          }
+          return tryAwaitable(() => standard.validate(config), (result) => {
+            if (result.issues) throw new ValidationError(result.issues)
+            return result.value
+          })
+        }
+        return this.options.config ? this.options.config.call(this, raw, validate) : validate(raw)
+      },
+      value => ({ status: 'fulfilled', raw, value }),
+      reason => ({ status: 'rejected', raw, reason }),
+    )
+    const result = task instanceof Promise ? await task : task
+    if (this._disposed || !callback(result)) return
+    // The caller advances the lifecycle after starting all validations.
+    // Only an asynchronous result needs another advance.
+    if (task instanceof Promise) this._advance()
   }
 
   private _setInject(inject: Dict<any>) {

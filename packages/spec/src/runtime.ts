@@ -244,14 +244,18 @@ export class SpecRuntime {
     this._latestConfig = this.config.config
     const fiber = spec['_innerFiber'] = innerCtx[Context.components].use(component, this._latestConfig, {
       getStack: spec['_getStack'],
-      async config(config, validate) {
+      config(config, validate) {
         const isDeclared = Object.is(config, self._latestConfig)
         const locate = isDeclared ? spec['_locate'] : undefined
-        try {
-          return await validate(interpolate(evalCtx, config, ['config'], locate, spec['_getStack']))
-        } catch (error) {
+        const onError = (error: unknown) => {
           if (isDeclared && Object.is(config, self._latestConfig) && ValidationError.is(error)) self._traceValidation(error)
           throw error
+        }
+        try {
+          const value = validate(interpolate(evalCtx, config, ['config'], locate, spec['_getStack']))
+          return isThenable(value) ? Promise.resolve(value).catch(onError) : value
+        } catch (error) {
+          onError(error)
         }
       },
       commit(config) {
