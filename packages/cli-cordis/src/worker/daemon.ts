@@ -14,15 +14,21 @@ declare module 'cordis' {
 export interface DaemonConfig {
   /** Enable daemon supervision and IPC heartbeats. */
   enabled?: boolean
-  /** Automatically restart the worker process on non-zero exit. */
+  /** Restart the worker process after it exits with a non-zero code or stops sending heartbeats. */
   autoRestart?: boolean
-  /** Interval in milliseconds between heartbeat IPC messages. */
+  /** Interval in milliseconds between heartbeat IPC messages. Required when `heartbeatTimeout` is set, and must be less than `heartbeatTimeout`. */
   heartbeatInterval?: number
   /** Timeout in milliseconds before an unresponsive worker is killed. */
   heartbeatTimeout?: number
   /** Maximum time in milliseconds to wait for `exit` listeners before forcing exit. */
   exitTimeout?: number
 }
+
+/**
+ * Default of `DaemonConfig.exitTimeout`.
+ * @internal
+ */
+export const DEFAULT_EXIT_TIMEOUT = 10000
 
 // errors raised by writing to an IPC channel whose peer has gone
 const closedErrors = ['EPIPE', 'ECONNRESET', 'ERR_IPC_CHANNEL_CLOSED']
@@ -45,13 +51,16 @@ export default Component.define({
     function exit(signal: NodeJS.Signals, reason: string) {
       if (exiting) return
       exiting = true
-      // an `exit` listener that never settles must not keep the worker alive
-      setTimeout(() => process.exit(1), config.exitTimeout ?? 10000).unref()
+      // An `exit` listener that never settles must not keep the worker alive. The timer
+      // is not unref'd, so that the worker does not exit normally before the listeners settle.
+      setTimeout(() => process.exit(1), config.exitTimeout ?? DEFAULT_EXIT_TIMEOUT)
       ctx.get('std:logger')?.info(reason)
       ctx.emitAsync('exit', signal).finally(() => process.exit())
     }
 
     function handleSignal(signal: NodeJS.Signals) {
+      // the parent process receives the exit request only once
+      if (exiting) return
       process.stderr.write('\x1b[2K\r')
       // the parent process must not restart a worker that is exiting on request,
       // regardless of the exit code produced by the cleanup
