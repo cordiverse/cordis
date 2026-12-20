@@ -5,6 +5,32 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { afterAll, beforeAll } from 'vitest'
+import { Context, EventEmitter, Service } from 'cordis'
+
+// the events of the test service `ctx.events`, unrelated to the deprecated global `Events`
+export type Events = Record<string, (...args: any[]) => any>
+
+declare module 'cordis' {
+  interface Context {
+    events: EventService
+  }
+}
+
+export interface EventService extends Pick<EventEmitter<Events>, EventEmitter.Method> {}
+
+/** Test service through which components expose their state to the tests. */
+export class EventService extends Service {
+  private _events: EventEmitter<Events>
+
+  static {
+    EventEmitter.mixin(this.prototype, '_events', ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade'])
+  }
+
+  constructor(ctx: Context) {
+    super(ctx, 'events')
+    this._events = new EventEmitter(ctx)
+  }
+}
 
 /** Node 22.23.3+, 24.16+ and 26.1+ pass the ESM realpath cache to `fs.realpathSync`. */
 export const realpathESM = (() => {

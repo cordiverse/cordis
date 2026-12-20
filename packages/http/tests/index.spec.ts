@@ -168,7 +168,7 @@ describe('method', () => {
     expect(methods).to.deep.equal(['GET', 'DELETE', 'PATCH', 'POST', 'PUT'])
   })
 
-  it('normalizes a standard method before the http/fetch listeners', async () => {
+  it('normalizes a standard method before the fetch listeners', async () => {
     expect(await ctx.std.http.get('data:text/plain,hello')).to.equal('hello')
     const response = await ctx.std.http('data:text/plain,hello', { method: 'get' })
     expect(response.status).to.equal(200)
@@ -176,7 +176,7 @@ describe('method', () => {
 
   it('rejects ws() on a non-running fiber before opening a connection', async () => {
     let created = 0
-    ctx.on('http/websocket', () => {
+    ctx.std.http.on('websocket', () => {
       created++
       return { close() {}, addEventListener() {} } as any
     })

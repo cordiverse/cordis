@@ -167,16 +167,17 @@ When a fiber unloads, asynchronous callbacks registered through effects (such as
 `fiber.task(callback)` runs `callback` as a task on a running fiber and returns its result. During unloading, Cordis waits for every active task to settle before reverting the fiber's effects:
 
 ```ts twoslash
-import { Context } from 'cordis'
+import { Context, EventEmitter } from 'cordis'
 declare const ctx: Context
 declare function save(data: unknown): Promise<void>
+interface Archive extends Pick<EventEmitter<{ sync(url: string): void }>, 'on'> {}
 declare module 'cordis' {
-  interface Events {
-    'archive/sync'(url: string): void
+  interface Context {
+    archive: Archive
   }
 }
 // ---cut---
-ctx.on('archive/sync', async (url) => {
+ctx.archive.on('sync', async (url) => {
   if (!ctx.fiber.isRunning) return
   await ctx.fiber.task(async () => {
     const response = await fetch(url)
@@ -197,16 +198,17 @@ Caveats:
 A task that ignores `fiber.signal` runs to completion before the fiber's effects are reverted. To stop work earlier during unloading, pass `ctx.fiber.signal` to cancellable operations or check `signal.aborted` at checkpoints:
 
 ```ts twoslash
-import { Context } from 'cordis'
+import { Context, EventEmitter } from 'cordis'
 declare const ctx: Context
 declare function save(data: unknown): Promise<void>
+interface Archive extends Pick<EventEmitter<{ sync(url: string): void }>, 'on'> {}
 declare module 'cordis' {
-  interface Events {
-    'archive/sync'(url: string): void
+  interface Context {
+    archive: Archive
   }
 }
 // ---cut---
-ctx.on('archive/sync', async (url) => {
+ctx.archive.on('sync', async (url) => {
   if (!ctx.fiber.isRunning) return
   await ctx.fiber.task(async () => {
     const { signal } = ctx.fiber

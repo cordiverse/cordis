@@ -2,12 +2,6 @@ import { Context } from 'cordis'
 import Group from '@cordisjs/group'
 import { version } from './tree-dep.ts'
 
-declare module 'cordis' {
-  interface Events {
-    'hmr-test/get-tree'(): string
-  }
-}
-
 export const name = 'component-tree'
 
 /**
@@ -22,7 +16,7 @@ export const name = 'component-tree'
  * walk from a parent-only check.
  */
 export async function apply(ctx: Context) {
-  ctx.on('hmr-test/get-tree', () => version)
+  ctx.get('events')!.on('hmr-test/get-tree', () => version)
   await ctx.use(async (ctx: Context) => {
     const group = await ctx.use(Group, [{
       id: 'nested',

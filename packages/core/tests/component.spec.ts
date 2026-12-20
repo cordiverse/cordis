@@ -2,7 +2,6 @@ import { Component, Context, FiberState, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { inspect } from 'util'
-import { event, getHookSnapshot } from './utils.ts'
 
 describe('Component', () => {
   it('apply functional component', async () => {
@@ -58,7 +57,6 @@ describe('Component', () => {
       return () => {
         expect(() => ctx.use(callback)).to.throw('not running')
         expect(() => ctx.effect(() => () => {})).to.throw('not running')
-        expect(() => ctx.on('custom-event', () => {})).to.throw('not running')
       }
     })
     await fiber.dispose()
@@ -103,62 +101,32 @@ describe('Component', () => {
 
   it('nested components', async () => {
     const component = async (ctx: Context) => {
-      ctx.on(event, callback)
+      ctx.effect(() => dispose)
       await ctx.use(async (ctx) => {
-        ctx.on(event, callback)
+        ctx.effect(() => dispose)
         await ctx.use((ctx) => {
-          ctx.on(event, callback)
+          ctx.effect(() => dispose)
         })
       })
     }
 
     const root = new Context()
-    const callback = mock.fn()
-    root.on(event, callback)
+    const dispose = mock.fn()
+    root.effect(() => dispose)
     const fiber = root.use(component)
     await fiber
-
-    // 4 handlers by now
-    expect(callback.mock.calls).to.have.length(0)
+    expect(dispose.mock.calls).to.have.length(0)
     expect([...root[Context.components].keys()]).to.have.length(3)
-    root.emit(event)
-    expect(callback.mock.calls).to.have.length(4)
 
-    // only 1 handler left
-    callback.mock.resetCalls()
+    // the effects of the component and its descendants are reverted
     await fiber.dispose()
     expect([...root[Context.components].keys()]).to.have.length(0)
-    root.emit(event)
-    expect(callback.mock.calls).to.have.length(1)
+    expect(dispose.mock.calls).to.have.length(3)
 
     // subsequent calls should be noop
-    callback.mock.resetCalls()
     await fiber.dispose()
     expect([...root[Context.components].keys()]).to.have.length(0)
-    root.emit(event)
-    expect(callback.mock.calls).to.have.length(1)
-  })
-
-  it('compare snapshot', async () => {
-    async function component(ctx: Context) {
-      ctx.on(event, () => {})
-      await ctx.use(async (ctx) => {
-        ctx.on(event, () => {})
-        await ctx.use((ctx) => {
-          ctx.on(event, () => {})
-        })
-      })
-    }
-
-    const root = new Context()
-    const before = getHookSnapshot(root)
-    const fiber = root.use(component)
-    await fiber
-    const after = getHookSnapshot(root)
-    await fiber.dispose()
-    expect(before).to.deep.equal(getHookSnapshot(root))
-    await root.use(component)
-    expect(after).to.deep.equal(getHookSnapshot(root))
+    expect(dispose.mock.calls).to.have.length(3)
   })
 
   it('keeps fiber identities when disposing the root and its children', async () => {

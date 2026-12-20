@@ -208,19 +208,23 @@ describe('Service disposal', () => {
     report.mockRestore()
   })
 
-  it('keeps provider listeners alive through the final consumer event', async () => {
+  it('keeps provider effects alive through the final consumer cleanup', async () => {
     const root = new Context()
-    const received = vi.fn()
+    let active = false
+    const observe = vi.fn(() => active)
     await root.use((ctx) => {
       ctx.provide('foo', {})
-      ctx.on('custom-event', received)
+      ctx.effect(() => {
+        active = true
+        return () => active = false
+      })
     })
     await root.inject(['foo'], ctx => async () => {
       await setImmediate()
-      ctx.emit('custom-event')
+      observe()
     })
     await root.fiber.dispose()
-    expect(received).toHaveBeenCalledOnce()
+    expect(observe).toHaveReturnedWith(true)
   })
 
   it('allows unrelated providers and sibling effects to clean up concurrently', async () => {

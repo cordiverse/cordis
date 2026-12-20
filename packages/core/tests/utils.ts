@@ -1,7 +1,7 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { vi } from 'vitest'
-import { Context, Fiber, Service } from '../src/index.ts'
-import { Awaitable, Dict } from 'cosmokit'
+import { Context, EventEmitter, Fiber, Service } from '../src/index.ts'
+import { Awaitable } from 'cosmokit'
 
 export function schema(validate: StandardSchemaV1['~standard']['validate']): StandardSchemaV1 {
   return { '~standard': { version: 1, vendor: 'test', validate } }
@@ -52,15 +52,39 @@ export class Filter {
   }
 }
 
+// the events of the test service `ctx.events`, unrelated to the deprecated global `Events`
+export interface Events {
+  [event](): void
+  'test/value'(value: number): number
+  'test/cascade'(value: number, next: () => number): number
+  'test/async-cascade'(value: number, next: () => number): Promise<number>
+  '__proto__'(): void
+  'toString'(): void
+  'constructor'(): void
+}
+
+export interface EventService extends Pick<EventEmitter<Events>, EventEmitter.Method> {}
+
+/** Test service that hosts `Events` through the methods of an `EventEmitter`. */
+export class EventService extends Service {
+  private _events: EventEmitter<Events>
+
+  static {
+    EventEmitter.mixin(this.prototype, '_events', ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade'])
+  }
+
+  constructor(ctx: Context) {
+    super(ctx, 'events')
+    this._events = new EventEmitter(ctx)
+  }
+}
+
+// global events, which only the deprecated event methods of `Context` dispatch
 declare module '../src/events.ts' {
   interface Events {
     [event](): void
     'test/value'(value: number): number
     'test/cascade'(value: number, next: () => number): number
-    'test/async-cascade'(value: number, next: () => number): Promise<number>
-    '__proto__'(): void
-    'toString'(): void
-    'constructor'(): void
   }
 }
 
@@ -89,6 +113,7 @@ declare module '../src/context.ts' {
     baz: any
     qux: any
     counter: Counter
+    events: EventService
     session: any
     filter(session: Session): boolean
   }
@@ -96,14 +121,4 @@ declare module '../src/context.ts' {
   interface Intercept {
     foo: any
   }
-}
-
-export function getHookSnapshot(ctx: Context) {
-  const result: Dict<number> = {}
-  // `Reflect.ownKeys` rather than `Object.entries`, so that symbol-named events are visible to the leak checks
-  for (const name of Reflect.ownKeys(ctx[Context.events]['_hooks'])) {
-    const callbacks = ctx[Context.events]['_hooks'][name]
-    if (callbacks.length) result[name.toString()] = callbacks.length
-  }
-  return result
 }

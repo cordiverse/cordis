@@ -1,7 +1,7 @@
 import { Context, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
-import { captureErrors, event, sleep } from './utils.ts'
+import { captureErrors, event, EventService, sleep } from './utils.ts'
 
 describe('Isolation', () => {
   it('does not expose own provisions across isolation boundaries', async () => {
@@ -151,18 +151,21 @@ describe('Isolation', () => {
 
   it('isolated event', async () => {
     class Foo extends Service {
+      static inject = ['events']
+
       constructor(ctx: Context) {
         super(ctx, 'foo')
-        this.ctx.emit(this, event)
+        this.ctx.events.emit(this, event)
       }
     }
 
     const root = new Context()
+    await root.use(EventService)
     const ctx = root.isolate('foo')
     const outer = mock.fn()
     const inner = mock.fn()
-    root.on(event, outer)
-    ctx.on(event, inner)
+    root.events.on(event, outer)
+    ctx.events.on(event, inner)
     await ctx.use(Foo)
 
     expect(outer.mock.calls).to.have.length(0)

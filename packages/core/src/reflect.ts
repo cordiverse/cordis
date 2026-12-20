@@ -272,7 +272,7 @@ export class ServiceRegistry {
     this.mixin(symbols.services, ['get', 'set', 'provide'])
     this.mixin('fiber', ['runtime', 'effect'])
     this.mixin(symbols.components, ['inject', 'use', 'plugin'])
-    this.mixin(symbols.events, ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade', 'parallel', 'serial', 'waterfall'])
+    this.mixin(symbols.events, ['on', 'once', 'emit', 'parallel', 'bail', 'serial', 'waterfall'])
   }
 
   /**

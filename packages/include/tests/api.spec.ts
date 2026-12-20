@@ -145,7 +145,7 @@ describe('Include', () => {
       ])
 
       app.update('a', { config: { tag: 'a', value: 2 } })
-      app.ctx.emit('test/commit', 'b', 5)
+      app.ctx.events.emit('test/commit', 'b', 5)
       await app.settle()
 
       expect(app.config('a').value).toBe(2)
@@ -158,7 +158,7 @@ describe('Include', () => {
         group('g', [{ id: 'b', name: './commit-component', config: { tag: 'b', value: 1 } }]),
       ])
 
-      app.ctx.emit('test/commit', 'b', 5)
+      app.ctx.events.emit('test/commit', 'b', 5)
       await app.settle()
 
       expect(app.config('b').value).toBe(5)
@@ -332,7 +332,7 @@ describe('Include', () => {
 
     expect(app.include().resolve('p')).toBeUndefined()
     const text = await app.text()
-    app.ctx.emit('test/commit', 'q', 5)
+    app.ctx.events.emit('test/commit', 'q', 5)
     await app.settle()
     expect(app.config('q').value).toBe(5)
     expect(await app.text()).toBe(text)

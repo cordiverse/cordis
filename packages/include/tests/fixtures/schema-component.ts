@@ -21,5 +21,5 @@ export const Config = {
 }
 
 export function apply(ctx: Context, config: any) {
-  ctx.on('test/config', (tag: string) => tag === config.tag ? config : undefined)
+  ctx.get('events')!.on('test/config', (tag: string) => tag === config.tag ? config : undefined)
 }

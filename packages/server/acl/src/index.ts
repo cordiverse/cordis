@@ -60,7 +60,7 @@ const Acl = Component.define({
   inject: ['std:server'],
   Config,
   apply(ctx, config: Acl.Config) {
-    ctx.on('server/route-check', (req, route) => {
+    ctx.std.server.on('route-check', (req, route) => {
       const allowed = route.options.allowedHosts ?? config.allowedHosts
       const host = req.headers.get('host')
       if (!isAllowed(allowed, host)) {

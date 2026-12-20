@@ -1,15 +1,4 @@
-import { Component } from 'cordis'
-
-declare module 'cordis' {
-  interface Events {
-    /**
-     * Dispatched before the daemon worker exits in response to a termination signal or parent IPC disconnect.
-     * @experimental
-     * @dispatch emitAsync
-     */
-    'exit'(signal: NodeJS.Signals): Promise<void>
-  }
-}
+import { Component, Context } from 'cordis'
 
 export interface DaemonConfig {
   /** Enable daemon supervision and IPC heartbeats. */
@@ -20,7 +9,7 @@ export interface DaemonConfig {
   heartbeatInterval?: number
   /** Timeout in milliseconds before an unresponsive worker is killed. */
   heartbeatTimeout?: number
-  /** Maximum time in milliseconds to wait for `exit` listeners before forcing exit. */
+  /** Maximum time in milliseconds to wait for the root context to unload before forcing exit. */
   exitTimeout?: number
 }
 
@@ -48,14 +37,14 @@ export default Component.define({
       })
     }
 
-    function exit(signal: NodeJS.Signals, reason: string) {
+    function exit(reason: string) {
       if (exiting) return
       exiting = true
-      // An `exit` listener that never settles must not keep the worker alive. The timer
-      // is not unref'd, so that the worker does not exit normally before the listeners settle.
+      // An unloading that never settles must not keep the worker alive. The timer
+      // is not unref'd, so that the worker does not exit normally while unloading.
       setTimeout(() => process.exit(1), config.exitTimeout ?? DEFAULT_EXIT_TIMEOUT)
       ctx.get('std:logger')?.info(reason)
-      ctx.emitAsync('exit', signal).finally(() => process.exit())
+      ctx[Context.root].fiber.dispose().finally(() => process.exit())
     }
 
     function handleSignal(signal: NodeJS.Signals) {
@@ -65,12 +54,12 @@ export default Component.define({
       // the parent process must not restart a worker that is exiting on request,
       // regardless of the exit code produced by the cleanup
       send({ type: 'exit' })
-      exit(signal, `terminated by ${signal}`)
+      exit(`terminated by ${signal}`)
     }
 
     // the parent process has exited, so no one supervises or restarts this worker
     function handleDisconnect() {
-      exit('SIGHUP', 'parent process disconnected')
+      exit('parent process disconnected')
     }
 
     process.on('SIGINT', handleSignal)

@@ -1,4 +1,4 @@
-import { Context, Service } from 'cordis'
+import { Context, EventEmitter, Service } from 'cordis'
 import { Dict, hyphenate, Time } from 'cosmokit'
 import { CliSyntaxError, Command, CommandConfig, ParseArgument } from './command.ts'
 import { Input } from './parser.ts'
@@ -15,21 +15,6 @@ declare module 'cordis' {
      * @rename std.cli
      */
     'std:cli': Cli
-  }
-
-  interface Events {
-    /**
-     * Dispatched before resolving a command from `input`; returning a non-`undefined` value intercepts execution.
-     * @experimental
-     * @dispatch bail
-     */
-    'cli/execute'(input: Input): any
-    /**
-     * Dispatched when `executeArgv()` catches a `CliSyntaxError` to format the error output.
-     * @experimental
-     * @dispatch cascade
-     */
-    'cli/error'(command: string, next: (output: string) => string): string
   }
 }
 
@@ -92,10 +77,33 @@ export namespace Cli {
   export interface Config {
     name?: string
   }
+
+  export interface Events {
+    /**
+     * Dispatched before resolving a command from `input`; returning a non-`undefined` value intercepts execution.
+     * @experimental
+     * @dispatch bail
+     */
+    execute(input: Input): any
+    /**
+     * Dispatched when `executeArgv()` catches a `CliSyntaxError` to format the error output.
+     * @experimental
+     * @dispatch cascade
+     */
+    error(command: string, next: (output: string) => string): string
+  }
 }
+
+export interface Cli extends Pick<EventEmitter<Cli.Events>, 'on'> {}
 
 /** Service for registering, parsing and executing command-line commands. */
 export class Cli extends Service {
+  private _events: EventEmitter<Cli.Events>
+
+  static {
+    EventEmitter.mixin(this.prototype, '_events', ['on'])
+  }
+
   private _builtin: Dict<Type | undefined> = {}
   private _commands = new Set<Command>()
   private _aliases: Dict<Command | undefined> = Object.create(null)
@@ -106,6 +114,7 @@ export class Cli extends Service {
     public config: Cli.Config = {},
   ) {
     super(ctx, 'std:cli')
+    this._events = new EventEmitter(ctx, { label: 'ctx.std.cli' })
 
     this.define('string', source => source)
     this.define('text', source => source, { greedy: true })
@@ -230,7 +239,7 @@ export class Cli extends Service {
    */
   async execute(input: Input, args: any[] = [], options: Dict = {}): Promise<string | undefined> {
     // bail: components (like help) can intercept by returning a result
-    const intercepted = this.ctx.bail('cli/execute', input)
+    const intercepted = this._events.bail('execute', input)
     if (intercepted !== undefined) return intercepted
 
     // Start from root command if it exists, otherwise require a command token
@@ -291,7 +300,7 @@ export class Cli extends Service {
       if (output) console.log(output)
     } catch (error: any) {
       if (error instanceof CliSyntaxError) {
-        const output = this.ctx.cascade('cli/error', error.command, () => {
+        const output = this._events.cascade('error', error.command, () => {
           return kleur.bold().red('Error:') + ' ' + error.message
         })
         console.error(output)

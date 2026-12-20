@@ -1,4 +1,4 @@
-import { Context, Fiber } from 'cordis'
+import { Context, EventEmitter, Fiber, Service } from 'cordis'
 import Logger, { Message } from '@cordisjs/logger'
 import Fs from '@cordisjs/fs'
 import MemoryFs from '@cordisjs/fs-memory'
@@ -9,6 +9,31 @@ import { Group } from '@cordisjs/group'
 import Include from '../src/index.ts'
 import { GROUP_NAME } from '../src/journal.ts'
 import { dumpYaml, parseSyntax } from '../src/yaml.ts'
+
+// the events of the test service `ctx.events`, unrelated to the deprecated global `Events`
+export type Events = Record<string, (...args: any[]) => any>
+
+declare module 'cordis' {
+  interface Context {
+    events: EventService
+  }
+}
+
+export interface EventService extends Pick<EventEmitter<Events>, EventEmitter.Method> {}
+
+/** Test service through which components expose their state to the tests. */
+export class EventService extends Service {
+  private _events: EventEmitter<Events>
+
+  static {
+    EventEmitter.mixin(this.prototype, '_events', ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade'])
+  }
+
+  constructor(ctx: Context) {
+    super(ctx, 'events')
+    this._events = new EventEmitter(ctx)
+  }
+}
 
 /**
  * The directory of the config files and of the components they load. The
@@ -120,6 +145,8 @@ export function harness(defaults: Options = {}) {
       return initialImporter!(specifier, parent, attributes)
     })
     const ctx = new Context()
+    // installed before the components, which expose their state through it
+    await ctx.use(EventService)
     const messages: Message[] = []
     await ctx.use(Logger)
     ctx.get('std:logger')!.exporter({ export: message => messages.push(message) })
@@ -158,7 +185,7 @@ export function harness(defaults: Options = {}) {
       text,
       read: async (path?: string) => parse(await text(path)) as any[],
       write: (content: string, path?: string) => file(path).write(content),
-      config: (tag: string) => ctx.bail('test/config', tag),
+      config: (tag: string) => ctx.events.bail('test/config', tag),
       logs: (type: Message['type']) => messages.filter(m => m.type === type).map(m => m.args.join(' ')),
       update: (id: string, patch: any, parent?: string | null) => include().update(id, patch, parent),
     }
