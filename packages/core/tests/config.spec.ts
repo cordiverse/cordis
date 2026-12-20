@@ -29,6 +29,7 @@ describe('Fiber: config validation', () => {
     const apply = mock.fn(() => {})
 
     const fiber = root.use({ apply, Config }, { ok: false })
+    expect(fiber.inertia).toBeUndefined()
     await expect(fiber).rejects.toBeInstanceOf(ValidationError)
 
     expect(apply.mock.calls).to.have.length(0)
@@ -58,6 +59,7 @@ describe('Fiber: config validation', () => {
     const apply = mock.fn(() => {})
 
     const fiber = root.use({ apply, Config }, { ok: true })
+    expect(fiber.state).toBe(FiberState.LOADING)
     await fiber
     expect(apply.mock.calls).to.have.length(1)
 
@@ -170,13 +172,14 @@ describe('fiber.update()', () => {
 })
 
 describe('Fiber: validation and settlement', () => {
-  it('selects a same-turn update before loading without a schema', async () => {
+  it('starts loading before a same-turn update without a schema', async () => {
     const applied: number[] = []
     const fiber = new Context().use((_ctx, value: number) => { applied.push(value) }, 0)
+    expect(fiber.state).toBe(FiberState.LOADING)
     const update = fiber.update(1)
     await fiber
     await update
-    expect(applied).toEqual([1])
+    expect(applied).toEqual([0, 1])
   })
 
   it.each(['initial', 'update'])('preserves %s validation across dependency checks and rejected proposals', async (phase) => {
@@ -577,8 +580,7 @@ describe('Fiber: concurrent updates', () => {
     }, { value: 0 })
 
     const first = fiber.update({ value: 1 })
-    await fiber.update({ value: 2 })
-    await expect(first).rejects.toBeInstanceOf(UpdateSupersededError)
+    await Promise.all([first, fiber.update({ value: 2 })])
     expect(fiber.state).to.equal(FiberState.PENDING)
     expect(applied).to.deep.equal([])
     root.provide('foo', 'available')
@@ -1021,7 +1023,7 @@ describe('Fiber: update validation and commit', () => {
 
     const first = fiber.update({ value: -1 })
     const last = fiber.update({ value: -2 })
-    expect(fiber.state).toBe(FiberState.VALIDATING)
+    expect(fiber.inertia).toBeUndefined()
     const waiter = fiber.settle()
     await expect(first).rejects.toThrow('negative value')
     await expect(last).rejects.toThrow('negative value')
@@ -1055,14 +1057,12 @@ describe('Fiber: update validation and commit', () => {
     })
 
     await expect(fiber.update({ value: -1 })).rejects.toThrow('negative value')
-    expect(states).to.deep.equal([FiberState.UPDATING, FiberState.ACTIVE])
-    states.length = 0
+    expect(states).to.deep.equal([])
     expect(received).to.deep.equal([])
     expect(commit.mock.calls).to.have.length(0)
     expect(fiber.config).to.deep.equal({ value: 0 })
     expect(fiber.state).to.equal(FiberState.ACTIVE)
 
-    // Validation and application share one UPDATING transition.
     await fiber.update({ value: 1 })
     await fiber
     expect(received).toEqual([1])

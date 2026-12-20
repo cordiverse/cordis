@@ -2,7 +2,7 @@ import { Context, FiberError, FiberState, Service, UpdateSupersededError } from 
 import { expect, describe, it, vi } from 'vitest'
 import { mock } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
-import { captureErrors, sleep } from './utils.ts'
+import { captureErrors, schema, sleep } from './utils.ts'
 
 describe('Fiber errors', () => {
   it('distinguishes lifecycle and update errors', () => {
@@ -328,7 +328,7 @@ describe('Fiber: lifecycle states', () => {
     expect(pending.isLive).to.equal(false)
     expect(pending.isReady).to.equal(false)
 
-    const fiber = root.use(async (ctx) => {
+    const fiber = root[Context.components].use(async (ctx) => {
       ctx.provide('svc', { value: 1 })
       ctx.fiber.on('update', async () => {
         updateStarted.resolve()
@@ -336,7 +336,7 @@ describe('Fiber: lifecycle states', () => {
       })
       await loadGate.promise
       return () => unloadGate.promise
-    })
+    }, undefined, { async config() {} })
     expect(fiber.snapshot).toEqual({ state: FiberState.VALIDATING, inertia: fiber.inertia })
     expect(fiber.isLive).toBe(false)
     expect(fiber.isReady).toBe(false)
@@ -444,7 +444,7 @@ describe('Fiber: lifecycle states', () => {
     expect(reloading.id).to.equal(id)
 
     // VALIDATING and DISPOSED
-    const validating = root.use(() => {})
+    const validating = root.use({ Config: schema(async value => ({ value })), apply() {} })
     expectNotLive(validating.ctx)
     await validating.dispose()
     expectNotLive(validating.ctx)
@@ -455,7 +455,6 @@ describe('Fiber: lifecycle states', () => {
     const root = new Context()
     const loadGate = Promise.withResolvers<void>()
     const fiber = root.use(async () => { await loadGate.promise })
-    await fiber.inertia
     const { id, signal } = fiber
     const disposing = fiber.dispose()
     expect(fiber.runtime!.fibers.has(fiber)).toBe(false)
@@ -511,8 +510,7 @@ describe('Fiber: registration', () => {
 
     expect(events).to.deep.equal([
       ['fiber', true, true, FiberState.PENDING],
-      ['status', FiberState.PENDING, FiberState.VALIDATING],
-      ['status', FiberState.VALIDATING, FiberState.LOADING],
+      ['status', FiberState.PENDING, FiberState.LOADING],
       ['status', FiberState.LOADING, FiberState.ACTIVE],
       ['fiber', false, false, FiberState.ACTIVE],
       ['status', FiberState.ACTIVE, FiberState.UNLOADING],

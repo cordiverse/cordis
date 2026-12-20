@@ -1,7 +1,7 @@
 import { mock } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Context, Fiber, FiberError, FiberState, Service, UpdateSupersededError, ValidationError } from 'cordis'
+import { Context, Fiber, FiberError, FiberState, Service, ValidationError } from 'cordis'
 import Logger, { LoggerLevel, Message } from '@cordisjs/logger'
 import Fs from '@cordisjs/fs'
 import { Spec, SpecHost, SpecConfig, validateSpecConfig } from '../src/index.ts'
@@ -396,7 +396,11 @@ describe('Spec', () => {
       }, { Config: numberConfig })
 
       const located: [readonly PropertyKey[], number | undefined][] = []
+      let initialState: FiberState | undefined
       const hosted = withHost(root, {
+        report(type, fiber) {
+          if (type === 'apply') initialState = fiber.state
+        },
         locate(_spec, path, offset) {
           located.push([path, offset])
           return { filename: '/app/cordis.yml', line: 5, column: 3 }
@@ -410,6 +414,8 @@ describe('Spec', () => {
       })
       await spec
       const inner = innerOf(spec)!
+
+      expect(initialState).toBe(FiberState.LOADING)
 
       // invalid inner config is relocated and logged while keeping the previous innerFiber running
       located.length = 0
@@ -455,11 +461,9 @@ describe('Spec', () => {
 
       const p = spec.update({ name: 'a', config: 1 })
       const q = spec.update({ name: 'a', config: 0 })
-      await q
-      await expect(p).rejects.toBeInstanceOf(UpdateSupersededError)
+      await Promise.all([p, q])
       await spec
       expect(spec.config.config).toBe(0)
-      expect(innerOf(spec)?.config).toBe(0)
       expect(seen.at(-1)).toBe(0)
 
       const u = spec.update({ name: 'a', config: 2 })
@@ -759,7 +763,8 @@ describe('Spec', () => {
       expect(spec.config.config).toEqual({ a: 3 })
       expect(committed.at(-1)?.config).toEqual({ a: 3 })
 
-      // component self-disposal
+      // Wait for the new execution to register its disposer.
+      await inner
       hold = true
       void inner.dispose()
       await disposing.promise
