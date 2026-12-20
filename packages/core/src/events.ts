@@ -353,7 +353,7 @@ export class EventEmitter<E = Events> {
    */
   on<K extends keyof E>(name: K, listener: E[K], options?: EventOptions): Disposable<void>
   on(name: keyof any, listener: any, options: EventOptions = {}) {
-    this.ctx.fiber.assertRunning()
+    this.ctx.fiber.assertLive()
     listener = this.ctx[symbols.services]._bind(listener)
     const label = `${this.options.label ?? 'ctx'}.on(${typeof name === 'symbol' ? name.toString() : JSON.stringify(name)})`
     const next = (callback = listener, _options = options) => this._register(label, name, callback, _options)

@@ -182,14 +182,14 @@ describe('Events', () => {
     expect(root.fiber.getEffects()).to.deep.include({ label: 'ctx.on("custom-event")', children: [] })
   })
 
-  it('rejects listeners of a fiber that is not running', async () => {
+  it('rejects listeners of a fiber that is not live', async () => {
     const { root } = await setup()
     // the service as accessed by the component
     let events!: EventService
     const fiber = root.inject(['events'], (ctx) => { events = ctx.events })
     await fiber
     await fiber.dispose()
-    expect(() => events.on(event, () => {})).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
+    expect(() => events.on(event, () => {})).to.throw(FiberError).with.property('code', 'NOT_LIVE')
     expect(getContexts(root.events, event)).to.have.length(0)
   })
 

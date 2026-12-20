@@ -298,9 +298,9 @@ export class Spec {
 
     // A detached inner fiber that has not settled is in flight, while the stages below
     // may already report a settled state, e.g. a failure or the outer fiber in `PENDING`.
-    // It never coexists with a live inner fiber.
+    // It never coexists with a registered inner fiber.
     const inner = this._innerFiber
-    if (inner && !inner.runtime!.fibers.has(inner) && inner.state !== FiberState.DISPOSED) return inner.snapshot
+    if (inner?.isDisposed && inner.state !== FiberState.DISPOSED) return inner.snapshot
 
     // The failure of `inject`, settled, hence after a detached inner fiber.
     // It removes the outer fiber and the runtime, so it excludes the stages below.
@@ -313,25 +313,25 @@ export class Spec {
     // The runtime and the inner fiber that it creates, hence after the outer fiber.
     // They are mutually exclusive:
     // - a failure stops the import and the inner fiber;
-    // - an import starts without a live inner fiber, and ends as it creates one.
+    // - an import starts without a registered inner fiber, and ends as it creates one.
     const runtime = this._runtime
     if (runtime?.['_failure']) return { state: FiberState.FAILED, reason: runtime['_failure'].error }
     if (runtime?.['_importTask']) return { state: FiberState.LOADING, inertia: runtime['_importTask'].promise }
-    if (inner && inner.runtime!.fibers.has(inner)) return inner.snapshot
+    if (inner && !inner.isDisposed) return inner.snapshot
   }
 
   /**
    * Evaluate a JavaScript expression in the context where this spec evaluates `disabled`, `intercept` and `config`.
    * Errors of the expression are thrown as is.
    * - Throws a `FiberError` with code `DISPOSED` if this spec is disposed.
-   * - Throws a `FiberError` with code `NOT_RUNNING` while the services of `inject` are unavailable.
+   * - Throws a `FiberError` with code `NOT_LIVE` while the services of `inject` are unavailable.
    * @experimental
    */
   evaluate(expr: string): unknown {
     if (this.ctx[Spec.key] !== this) throw new FiberError('DISPOSED')
     // The outer fiber declares the services of `inject`, and constructs the runtime on its context when applied.
     const ctx = this._outerFiber ? this._runtime?.ctx : this.ctx
-    if (!ctx) throw new FiberError('NOT_RUNNING', 'the services of inject are unavailable')
+    if (!ctx) throw new FiberError('NOT_LIVE', 'the services of inject are unavailable')
     return evaluate(ctx, expr)
   }
 
@@ -391,7 +391,7 @@ export class Spec {
 
     // step 4: the rest of the declaration; without a `SpecRuntime`,
     // the one that the outer fiber constructs later reads `this.config`
-    if (outer && !outer.isRunning) return
+    if (outer && (outer.isDisposed || !outer.isLive)) return
     this._runtime?.update(next)
   }
 
@@ -521,7 +521,7 @@ export class Spec {
     return this.ctx.fiber.inertia
       ?? this._outerFiber?.inertia
       // a detached inner fiber stays in place for a few microtasks after it settles
-      ?? (inner && !inner.runtime!.fibers.has(inner) && inner.state !== FiberState.DISPOSED ? inner.settle() : undefined)
+      ?? (inner?.isDisposed && inner.state !== FiberState.DISPOSED ? inner.settle() : undefined)
       ?? this._runtime?._pending()
   }
 

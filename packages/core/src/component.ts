@@ -119,14 +119,14 @@ export namespace Component {
   }
 
   /**
-   * Shared runtime record tracking all live fibers for a registered component callback.
+   * Shared runtime record tracking the fibers of a registered component.
    * @experimental
    * @hidden
    */
   export interface Runtime {
     /** Display name copied from the first registered component shape. */
     name?: string
-    /** Live fibers currently associated with this component runtime. */
+    /** Fibers currently registered under this component runtime. */
     fibers: Set<Fiber>
     /** Executable function identifying this runtime in the registry. */
     callback: globalThis.Function
@@ -307,9 +307,9 @@ export class ComponentRegistry {
   /**
    * Replace `oldComponent` with `newComponent`.
    *
-   * - Reassigns and restarts all live fibers of `oldComponent` under `newComponent`.
+   * - Reassigns and restarts all registered fibers of `oldComponent` under `newComponent`.
    * - Redirects subsequent calls using `oldComponent` (such as `ctx.use(oldComponent)`) to `newComponent`.
-   * @returns the live fibers that were reassigned.
+   * @returns the fibers that were reassigned.
    * @experimental
    */
   replace(oldComponent: Component, newComponent: Component): Fiber[] {
@@ -419,7 +419,7 @@ export class ComponentRegistry {
     // check if it's a valid component
     const forwarded = this._forward(component)
     if (!forwarded) throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof component)
-    this.ctx.fiber.assertRunning()
+    this.ctx.fiber.assertLive()
 
     const [callback, target] = forwarded
     const runtime = this._internal.get(callback) ?? this._create(callback, target)

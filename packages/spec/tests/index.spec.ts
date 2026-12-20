@@ -1881,7 +1881,7 @@ describe('Spec', () => {
       modules.worker = () => {}
       const { spec } = await mount(root, { name: 'worker', inject: ['dep'] })
       await spec
-      expect(() => spec.evaluate('dep.value')).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
+      expect(() => spec.evaluate('dep.value')).to.throw(FiberError).with.property('code', 'NOT_LIVE')
 
       // provided by another component, which the spec fiber does not contain
       await root.plugin((ctx: Context) => {
