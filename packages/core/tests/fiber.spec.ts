@@ -316,7 +316,7 @@ describe('fiber.restart()', () => {
 })
 
 describe('Fiber: lifecycle states', () => {
-  it('reports isRunning and isReady across lifecycle states and disposal during UPDATING', async () => {
+  it('reports isLive and isReady across lifecycle states and disposal during UPDATING', async () => {
     const root = new Context()
     const loadGate = Promise.withResolvers<void>()
     const updateStarted = Promise.withResolvers<void>()
@@ -325,7 +325,7 @@ describe('Fiber: lifecycle states', () => {
 
     const pending = root.inject(['never-provided'], () => {})
     expect(pending.state).to.equal(FiberState.PENDING)
-    expect(pending.isRunning).to.equal(false)
+    expect(pending.isLive).to.equal(false)
     expect(pending.isReady).to.equal(false)
 
     const fiber = root.use(async (ctx) => {
@@ -338,17 +338,17 @@ describe('Fiber: lifecycle states', () => {
       return () => unloadGate.promise
     })
     expect(fiber.snapshot).toEqual({ state: FiberState.VALIDATING, inertia: fiber.inertia })
-    expect(fiber.isRunning).toBe(false)
+    expect(fiber.isLive).toBe(false)
     expect(fiber.isReady).toBe(false)
     await fiber.inertia
     expect(fiber.state).to.equal(FiberState.LOADING)
-    expect(fiber.isRunning).to.equal(true)
+    expect(fiber.isLive).to.equal(true)
     expect(fiber.isReady).to.equal(false)
 
     loadGate.resolve()
     await fiber
     expect(fiber.state).to.equal(FiberState.ACTIVE)
-    expect(fiber.isRunning).to.equal(true)
+    expect(fiber.isLive).to.equal(true)
     expect(fiber.isReady).to.equal(true)
 
     const consumerDisposed = mock.fn()
@@ -358,21 +358,22 @@ describe('Fiber: lifecycle states', () => {
     const updating = fiber.update({})
     const validation = fiber.inertia
     expect(fiber.state).toBe(FiberState.UPDATING)
-    expect(fiber.isRunning).toBe(true)
+    expect(fiber.isLive).toBe(true)
     expect(fiber.isReady).toBe(true)
     expect(root.get('svc')).toEqual({ value: 1 })
     await updateStarted.promise
     expect(fiber.inertia).not.toBe(validation)
     expect(fiber.state).to.equal(FiberState.UPDATING)
-    expect(fiber.isRunning).to.equal(true)
+    expect(fiber.isLive).to.equal(true)
     expect(fiber.isReady).to.equal(true)
     expect(root.get('svc')).to.deep.equal({ value: 1 })
 
-    // Disposal prevents new effects, but UPDATING still provides services.
+    expect(fiber.isDisposed).to.equal(false)
     const disposing = fiber.dispose()
     expect(fiber.runtime!.fibers.has(fiber)).to.equal(false)
     expect(fiber.state).to.equal(FiberState.UPDATING)
-    expect(fiber.isRunning).to.equal(false)
+    expect(fiber.isDisposed).to.equal(true)
+    expect(fiber.isLive).to.equal(true)
     expect(fiber.isReady).to.equal(true)
     expect(root.get('svc')).to.deep.equal({ value: 1 })
 
@@ -384,7 +385,7 @@ describe('Fiber: lifecycle states', () => {
     await updating
     await sleep()
     expect(fiber.state).to.equal(FiberState.UNLOADING)
-    expect(fiber.isRunning).to.equal(false)
+    expect(fiber.isLive).to.equal(false)
     expect(fiber.isReady).to.equal(false)
     expect(root.get('svc')).to.equal(undefined)
     expect(root.inject(['svc'], () => {}).state).to.equal(FiberState.PENDING)
@@ -392,23 +393,24 @@ describe('Fiber: lifecycle states', () => {
     unloadGate.resolve()
     await disposing
     expect(fiber.state).to.equal(FiberState.DISPOSED)
-    expect(fiber.isRunning).to.equal(false)
+    expect(fiber.isDisposed).to.equal(true)
+    expect(fiber.isLive).to.equal(false)
     expect(fiber.isReady).to.equal(false)
     expect(consumerDisposed.mock.calls).to.have.length(1)
     expect(consumer.state).to.equal(FiberState.PENDING)
     await root.fiber.dispose()
   })
 
-  it('rejects effect registration outside running states without side effects', async () => {
+  it('rejects effect registration outside live states without side effects', async () => {
     const root = new Context()
-    const expectNotRunning = (ctx: Context) => {
+    const expectNotLive = (ctx: Context) => {
       const child = mock.fn()
       const fiberEvents = mock.fn()
       const off = root[Context.components].on('fiber', fiberEvents)
       try {
-        expect(() => ctx.fiber.assertRunning()).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
-        expect(() => ctx.effect(() => () => {})).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
-        expect(() => ctx.use(child)).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
+        expect(() => ctx.fiber.assertLive()).to.throw(FiberError).with.property('code', 'NOT_LIVE')
+        expect(() => ctx.effect(() => () => {})).to.throw(FiberError).with.property('code', 'NOT_LIVE')
+        expect(() => ctx.use(child)).to.throw(FiberError).with.property('code', 'NOT_LIVE')
         expect(root[Context.components].has(child)).to.equal(false)
         expect(fiberEvents.mock.calls).to.have.length(0)
       } finally {
@@ -419,13 +421,13 @@ describe('Fiber: lifecycle states', () => {
     // PENDING
     const pending = root.inject(['never-provided'], () => {})
     expect(pending.state).to.equal(FiberState.PENDING)
-    expectNotRunning(pending.ctx)
+    expectNotLive(pending.ctx)
 
     // FAILED
     const failed = root.use(() => { throw new Error('boom') })
     await expect(failed).rejects.toThrow('boom')
     expect(failed.state).to.equal(FiberState.FAILED)
-    expectNotRunning(failed.ctx)
+    expectNotLive(failed.ctx)
 
     // UNLOADING during restart
     const unloadGate = Promise.withResolvers<void>()
@@ -435,29 +437,50 @@ describe('Fiber: lifecycle states', () => {
     reloading.restart()
     expect(reloading.runtime!.fibers.has(reloading)).to.equal(true)
     expect(reloading.state).to.equal(FiberState.UNLOADING)
-    expectNotRunning(reloading.ctx)
+    expectNotLive(reloading.ctx)
     unloadGate.resolve()
     await reloading
     expect(reloading.state).to.equal(FiberState.ACTIVE)
     expect(reloading.id).to.equal(id)
 
-    // disposal starts while the fiber is still LOADING
-    const loadGate = Promise.withResolvers<void>()
-    const loading = root.use(async () => { await loadGate.promise })
-    expectNotRunning(loading.ctx)
-    await loading.inertia
-    expect(loading.state).to.equal(FiberState.LOADING)
-    const loadingId = loading.id
-    const disposing = loading.dispose()
-    expect(loading.runtime!.fibers.has(loading)).to.equal(false)
-    expect(loading.id).to.equal(loadingId)
-    expect(loading.state).to.equal(FiberState.LOADING)
-    expectNotRunning(loading.ctx)
-    loadGate.resolve()
-    await disposing
-    expect(loading.state).to.equal(FiberState.DISPOSED)
-    expectNotRunning(loading.ctx)
+    // VALIDATING and DISPOSED
+    const validating = root.use(() => {})
+    expectNotLive(validating.ctx)
+    await validating.dispose()
+    expectNotLive(validating.ctx)
+    await root.fiber.dispose()
+  })
 
+  it('accepts effects and tasks after disposal starts during LOADING', async () => {
+    const root = new Context()
+    const loadGate = Promise.withResolvers<void>()
+    const fiber = root.use(async () => { await loadGate.promise })
+    await fiber.inertia
+    const { id, signal } = fiber
+    const disposing = fiber.dispose()
+    expect(fiber.runtime!.fibers.has(fiber)).toBe(false)
+    expect(fiber.id).toBe(id)
+    expect(fiber.state).toBe(FiberState.LOADING)
+    expect(fiber.isDisposed).toBe(true)
+    expect(fiber.isLive).toBe(true)
+    expect(fiber.signal).toBe(signal)
+    expect(signal.aborted).toBe(false)
+
+    const timeline: string[] = []
+    fiber.effect(() => () => timeline.push('revert'))
+    const taskGate = Promise.withResolvers<void>()
+    fiber.task(async () => {
+      await taskGate.promise
+      timeline.push('task')
+    })
+    loadGate.resolve()
+    await sleep()
+    expect(signal.aborted).toBe(true)
+    expect(timeline).toEqual([])
+    taskGate.resolve()
+    await disposing
+    expect(timeline).toEqual(['task', 'revert'])
+    expect(fiber.state).toBe(FiberState.DISPOSED)
     await root.fiber.dispose()
   })
 })

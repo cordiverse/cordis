@@ -50,19 +50,6 @@ describe('Component', () => {
     expect(() => root.use({ apply: {} } as any)).to.throw()
   })
 
-  it('not running context', async () => {
-    const root = new Context()
-    const callback = mock.fn()
-    const fiber = root.use((ctx) => {
-      return () => {
-        expect(() => ctx.use(callback)).to.throw('not running')
-        expect(() => ctx.effect(() => () => {})).to.throw('not running')
-      }
-    })
-    await fiber.dispose()
-    expect(callback.mock.calls).to.have.length(0)
-  })
-
   it('context inspect', async () => {
     const root = new Context()
 

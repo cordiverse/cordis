@@ -4,26 +4,22 @@ description: Control component instantiations through fiber lifecycle states, dy
 
 # Fiber
 
-Every call to `ctx.use()` returns a `Fiber`, which represents one live instantiation of a component. This page covers fiber lifecycle states, configuration updates and graceful shutdown.
+Every call to `ctx.use()` returns a `Fiber`, which represents one instantiation of a component. This page covers fiber lifecycle states, configuration updates and graceful shutdown.
 
 ## Lifecycle
 
 A fiber operates as a state machine with eight `FiberState` values:
 
-| State | Settled | `isRunning` | `isReady` | Meaning |
+| State | Settled | `isLive` | `isReady` | Meaning |
 | --- | --- | --- | --- | --- |
 | `PENDING` | Yes | No | No | Waiting for required services in `inject` to become ready. |
 | `VALIDATING` | No | No | No | Waiting for configuration validation before loading. |
-| `LOADING` | No | Yes<sup>[[1]](#is-running)</sup> | No | Executing the component and its initialization effect. |
-| `ACTIVE` | Yes | Yes<sup>[[1]](#is-running)</sup> | Yes | Loaded and providing its services. |
-| `UPDATING` | No | Yes<sup>[[1]](#is-running)</sup> | Yes | Validating or applying a configuration update while continuing to provide its services. |
+| `LOADING` | No | Yes | No | Executing the component and its initialization effect. |
+| `ACTIVE` | Yes | Yes | Yes | Loaded and providing its services. |
+| `UPDATING` | No | Yes | Yes | Validating or applying a configuration update while continuing to provide its services. |
 | `UNLOADING` | No | No | No | Waiting for dependent fibers and active tasks, and then reverting registered effects. |
 | `FAILED` | Yes | No | No | Configuration validation, loading or updating failed. |
 | `DISPOSED` | Yes | No | No | Permanently disposed. |
-
-::: footnote
-1. <span id="is-running"/>`isRunning` is `true` in these states only if `fiber.dispose()` has not been called.
-:::
 
 The diagram below illustrates the transitions between these states. Two groups of transitions are omitted:
 
@@ -99,13 +95,12 @@ Use `await fiber.settle()` instead to wait for the fiber to settle and inspect t
 
 If the class instance is thenable, `await fiber` unwraps it, while the snapshot retains the instance itself in `value`.
 
-### Running States
+### Liveness and Readiness
 
-A fiber is **running** (`fiber.isRunning`) while in `LOADING`, `ACTIVE` or `UPDATING` and `fiber.dispose()` has not been called. Registering new effects or starting new tasks requires the fiber to be running and throws a `FiberError` with code `NOT_RUNNING` otherwise.
+Two boolean properties summarize what a fiber can do in its current state:
 
-### Ready States
-
-A fiber is **ready** (`fiber.isReady`) while in `ACTIVE` or `UPDATING`, indicating that services provided by the fiber are available to consumers through `inject` and `ctx.get()`.
+- **Liveness** (`fiber.isLive`): `true` in `LOADING`, `ACTIVE` and `UPDATING`. Registering new effects or starting new tasks requires the fiber to be live and throws a `FiberError` with code `NOT_LIVE` otherwise.
+- **Readiness** (`fiber.isReady`): `true` in `ACTIVE` and `UPDATING`, indicating that services provided by the fiber are available to consumers through `inject` and `ctx.get()`.
 
 ## Configuration Updates <Badge type="warning" text="experimental" />
 
@@ -173,7 +168,7 @@ When a fiber unloads, asynchronous callbacks registered through effects (such as
 
 ### Tasks
 
-`fiber.task(callback)` runs `callback` as a task on a running fiber and returns its result. During unloading, Cordis waits for every active task to settle before reverting the fiber's effects:
+`fiber.task(callback)` runs `callback` as a task on a live fiber and returns its result. During unloading, Cordis waits for every active task to settle before reverting the fiber's effects:
 
 ```ts twoslash
 import { Context, EventEmitter } from 'cordis'
@@ -187,7 +182,7 @@ declare module 'cordis' {
 }
 // ---cut---
 ctx.archive.on('sync', async (url) => {
-  if (!ctx.fiber.isRunning) return
+  if (!ctx.fiber.isLive) return
   await ctx.fiber.task(async () => {
     const response = await fetch(url)
     await save(await response.json())
@@ -197,12 +192,12 @@ ctx.archive.on('sync', async (url) => {
 
 Caveats:
 
-- Check `ctx.fiber.isRunning` before calling `fiber.task()` from asynchronous entry points; calling `fiber.task()` when the fiber is not running throws a `FiberError` with code `NOT_RUNNING`.
+- Check `ctx.fiber.isLive` before calling `fiber.task()` from asynchronous entry points; calling `fiber.task()` when the fiber is not live throws a `FiberError` with code `NOT_LIVE`.
 - A task must not wait for its own fiber to unload or for any cleanup run during unloading; otherwise unloading deadlocks.
 
 ### Abort Signal
 
-`fiber.signal` is an [`AbortSignal`](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal) that aborts as soon as the fiber stops running. A new signal is created each time the fiber enters `LOADING`.
+`fiber.signal` is an [`AbortSignal`](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal) that aborts as soon as the fiber starts unloading. A new signal is created each time the fiber enters `LOADING`.
 
 A task that ignores `fiber.signal` runs to completion before the fiber's effects are reverted. To stop work earlier during unloading, pass `ctx.fiber.signal` to cancellable operations or check `signal.aborted` at checkpoints:
 
@@ -218,7 +213,7 @@ declare module 'cordis' {
 }
 // ---cut---
 ctx.archive.on('sync', async (url) => {
-  if (!ctx.fiber.isRunning) return
+  if (!ctx.fiber.isLive) return
   await ctx.fiber.task(async () => {
     const { signal } = ctx.fiber
     try {

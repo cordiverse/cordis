@@ -126,7 +126,7 @@ export namespace FiberError {
    * @hidden
    */
   export const messages = {
-    NOT_RUNNING: 'fiber is not running',
+    NOT_LIVE: 'fiber is not live',
     DISPOSED: 'fiber has been disposed',
     PENDING: 'fiber is pending',
   }
@@ -484,34 +484,37 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   }
 
   /**
-   * Whether this fiber is in a running lifecycle state ({@link FiberState.LOADING},
-   * {@link FiberState.ACTIVE} or {@link FiberState.UPDATING}) and has not been disposed.
-   * @see https://cordis.dev/guide/cordis/advanced/fiber#running-states
+   * Whether this fiber accepts new effects and tasks ({@link FiberState.LOADING},
+   * {@link FiberState.ACTIVE} or {@link FiberState.UPDATING}).
+   * @see https://cordis.dev/guide/cordis/advanced/fiber#liveness-and-readiness
    */
-  get isRunning() {
-    return !this._disposed && (
-      this._state === FiberState.LOADING ||
-      this._state === FiberState.ACTIVE ||
-      this._state === FiberState.UPDATING
-    )
+  get isLive() {
+    return this._state === FiberState.LOADING || this._state === FiberState.ACTIVE || this._state === FiberState.UPDATING
   }
 
   /**
-   * Whether this fiber is in a lifecycle state that provides services ({@link FiberState.ACTIVE} or
-   * {@link FiberState.UPDATING}).
-   * @see https://cordis.dev/guide/cordis/advanced/fiber#ready-states
+   * Whether this fiber provides its services ({@link FiberState.ACTIVE} or {@link FiberState.UPDATING}).
+   * @see https://cordis.dev/guide/cordis/advanced/fiber#liveness-and-readiness
    */
   get isReady() {
     return this._state === FiberState.ACTIVE || this._state === FiberState.UPDATING
   }
 
   /**
-   * Throw a {@link FiberError} with code `NOT_RUNNING` if this fiber is not running.
+   * Whether this fiber has been disposed. Set immediately when disposal starts,
+   * before {@link Fiber.state} reaches {@link FiberState.DISPOSED}.
+   */
+  get isDisposed() {
+    return this._disposed
+  }
+
+  /**
+   * Throw a {@link FiberError} with code `NOT_LIVE` if this fiber is not live.
    * @experimental
    */
-  assertRunning() {
-    if (this.isRunning) return
-    throw new FiberError('NOT_RUNNING')
+  assertLive() {
+    if (this.isLive) return
+    throw new FiberError('NOT_LIVE')
   }
 
   /**
@@ -776,7 +779,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     }
     this._release = undefined
     // Tasks may still use the effects and required services of this fiber.
-    // No task is registered once the fiber stops running, so the set only shrinks.
+    // No task is registered once the fiber starts unloading, so the set only shrinks.
     if (tasks) await Promise.allSettled(tasks)
     // Disposers are started in the reverse order of registration and run
     // concurrently; the order does not make one teardown wait for another.
@@ -978,7 +981,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   }
 
   /**
-   * Register a revertible effect on this fiber. Throws a {@link FiberError} with code `NOT_RUNNING` if the fiber is not running.
+   * Register a revertible effect on this fiber. Throws a {@link FiberError} with code `NOT_LIVE` if the fiber is not live.
    *
    * @param label - diagnostic label identifying the effect.
    * @returns a function that reverts the effect; for an asynchronous setup, it can also be awaited until setup settles.
@@ -997,7 +1000,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   effect(setup: () => AsyncEffect, label?: string): AsyncDisposable<Promise<void>>
   effect(setup: () => Effect, label?: string): AsyncDisposable<Awaitable<void>>
   effect(setup: () => Effect, label?: string): any {
-    this.assertRunning()
+    this.assertLive()
 
     const disposables: Disposable[] = []
     const dispose = () => drain(disposables)
@@ -1170,23 +1173,23 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   }
 
   /**
-   * Abort signal for the current execution of this fiber, aborted as soon as the fiber stops running.
+   * Abort signal for the current execution of this fiber, aborted as soon as the fiber starts unloading.
    * @experimental
    * @see https://cordis.dev/guide/cordis/advanced/fiber#abort-signal
    */
   get signal(): AbortSignal {
-    if (!this.isRunning) return AbortSignal.abort()
+    if (!this.isLive) return AbortSignal.abort()
     return (this._controller ??= new AbortController()).signal
   }
 
   /**
    * Run `callback` as an active task on this fiber, delaying effect disposal during unloading until the task settles.
-   * Throws a {@link FiberError} with code `NOT_RUNNING` if the fiber is not running.
+   * Throws a {@link FiberError} with code `NOT_LIVE` if the fiber is not live.
    * @experimental
    * @see https://cordis.dev/guide/cordis/advanced/fiber#tasks
    */
   task<T>(callback: () => Awaitable<T>): Promise<T> {
-    this.assertRunning()
+    this.assertLive()
     const tasks = this._tasks ??= new Set()
     const promise = Promise.resolve(callback()).finally(() => tasks.delete(promise))
     tasks.add(promise)

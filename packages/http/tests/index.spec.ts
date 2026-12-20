@@ -174,7 +174,7 @@ describe('method', () => {
     expect(response.status).to.equal(200)
   })
 
-  it('rejects ws() on a non-running fiber before opening a connection', async () => {
+  it('rejects ws() during unloading before opening a connection', async () => {
     let created = 0
     ctx.std.http.on('websocket', () => {
       created++
@@ -192,6 +192,6 @@ describe('method', () => {
     fiber.restart()
     await fiber
     expect(created).to.equal(0)
-    expect(error).to.be.instanceOf(FiberError).with.property('code', 'NOT_RUNNING')
+    expect(error).to.be.instanceOf(FiberError).with.property('code', 'NOT_LIVE')
   })
 })
