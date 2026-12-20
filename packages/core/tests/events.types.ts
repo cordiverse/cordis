@@ -1,18 +1,14 @@
-import { Context } from '../src/index.ts'
+import { EventEmitter } from '../src/index.ts'
 
-declare const ctx: Context
 declare const ready: unique symbol
+declare const emitter: EventEmitter<{
+  [ready](count: number): string
+}>
 
-declare module '../src/events.ts' {
-  interface Events {
-    [ready](count: number): string
-  }
-}
-
-ctx.bail(ready, 1).toUpperCase()
-ctx.on(ready, count => count.toFixed())
+emitter.bail(ready, 1).toUpperCase()
+emitter.on(ready, count => count.toFixed())
 
 // @ts-expect-error registered symbol events retain their declared parameters
-ctx.bail(ready, 'wrong')
+emitter.bail(ready, 'wrong')
 // @ts-expect-error registered symbol listeners retain their declared parameters
-ctx.on(ready, (count: string) => count.length)
+emitter.on(ready, (count: string) => count.length)

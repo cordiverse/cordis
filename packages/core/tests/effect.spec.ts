@@ -46,28 +46,28 @@ describe('Effects', () => {
     const dispose3 = mock.fn(() => seq.push(3))
     const dispose = root.effect(function* () {
       yield dispose1
-      yield root.on('custom-event', () => {})
+      yield root.effect(() => () => {}, 'e1')
       yield dispose2
       yield root.effect(function* () {
-        yield root.on('custom-event', () => {})
+        yield root.effect(() => () => {}, 'e2')
         yield dispose3
       })
     })
-    root.on('custom-event', () => {})
+    root.effect(() => () => {}, 'e3')
     expect(root.fiber.getEffects()).to.deep.equal([
       {
         label: undefined,
         children: [
-          { label: 'ctx.on("custom-event")', children: [] },
+          { label: 'e1', children: [] },
           {
             label: undefined,
             children: [
-              { label: 'ctx.on("custom-event")', children: [] },
+              { label: 'e2', children: [] },
             ],
           },
         ],
       },
-      { label: 'ctx.on("custom-event")', children: [] },
+      { label: 'e3', children: [] },
     ])
     expect(seq).to.deep.equal([])
     dispose()
@@ -619,13 +619,13 @@ describe('Effects', () => {
         await sleep(100)
         seq.push('y2-end')
       }
-      ctx.on('custom-event', () => {})
+      ctx.effect(() => () => {}, 'e1')
     })
     await fiber
     expect(fiber.getEffects()).to.deep.equal([
       { label: 'p1', children: [] },
       { label: 'apply', children: [{ label: 'y1', children: [] }] },
-      { label: 'ctx.on("custom-event")', children: [] },
+      { label: 'e1', children: [] },
     ])
 
     const unloading = fiber.dispose()

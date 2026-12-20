@@ -14,7 +14,68 @@ export type ReturnType<F> = F extends (...args: any) => infer R ? R : never
 export type ThisType<F> = F extends (this: infer T, ...args: any) => any ? T : never
 
 declare module './context.ts' {
-  export interface Context extends Pick<EventEmitter<Events>, EventEmitter.Method | 'parallel' | 'serial' | 'waterfall'> {}
+  export interface Context {
+    /**
+     * Register a listener of a global event, forwarding to `ctx[Context.events].on()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     */
+    on<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): Disposable<void>
+    /**
+     * Register a listener of a global event that unregisters itself upon its first invocation, forwarding to `ctx[Context.events].once()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     */
+    once<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): Disposable<void>
+    /**
+     * Dispatch a global event synchronously, forwarding to `ctx[Context.events].emit()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     */
+    emit<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): void
+    /**
+     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     * @hidden
+     */
+    emit<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): void
+    /**
+     * Dispatch a global event asynchronously to all listeners concurrently, forwarding to `ctx[Context.events].emitAsync()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `emitAsync()`.
+     */
+    parallel<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): Promise<void>
+    /**
+     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `emitAsync()`.
+     * @hidden
+     */
+    parallel<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): Promise<void>
+    /**
+     * Dispatch a global event synchronously until a listener returns a non-nullish value, forwarding to `ctx[Context.events].bail()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     */
+    bail<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
+    /**
+     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     * @hidden
+     */
+    bail<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
+    /**
+     * Dispatch a global event asynchronously in order until a listener returns a non-nullish value, forwarding to `ctx[Context.events].bailAsync()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `bailAsync()`.
+     */
+    serial<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): Promisify<ReturnType<Events[K]>>
+    /**
+     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `bailAsync()`.
+     * @hidden
+     */
+    serial<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): Promisify<ReturnType<Events[K]>>
+    /**
+     * Dispatch a global event whose final argument is a `next` continuation, forwarding to `ctx[Context.events].cascade()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `cascade()`.
+     */
+    waterfall<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
+    /**
+     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `cascade()`.
+     * @hidden
+     */
+    waterfall<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
+  }
 }
 
 /**

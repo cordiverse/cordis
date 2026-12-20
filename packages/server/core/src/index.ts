@@ -1,4 +1,4 @@
-import { Context, Fiber, Service, ValidationError } from 'cordis'
+import { Context, EventEmitter, Fiber, Service, ValidationError } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { Awaitable, defineProperty, Dict, trimSlash } from 'cosmokit'
 import * as http from 'node:http'
@@ -17,33 +17,6 @@ declare module 'cordis' {
      * @rename std.server
      */
     'std:server': Server
-  }
-
-  interface Events {
-    /**
-     * Dispatched for each incoming HTTP request with a well-formed path; default route matching runs at the end of the chain.
-     * @experimental
-     * @dispatch cascade
-     */
-    'server/request'(this: Server, req: Request, res: Response, next: () => Promise<void>): Promise<void>
-    /**
-     * Dispatched after a route's path matches a request; returning a truthy value rejects the match.
-     * @experimental
-     * @dispatch bail
-     */
-    'server/route-check'(this: Server, req: Request, route: Route): boolean | void
-    /**
-     * Dispatched around invoking a matched HTTP route handler.
-     * @experimental
-     * @dispatch cascade
-     */
-    'server/route-request'(this: Server, req: Request, res: Response, route: HttpRoute, next: () => Promise<globalThis.Response | void>): Promise<globalThis.Response | void>
-    /**
-     * Dispatched for each incoming HTTP upgrade request with a well-formed path before WebSocket route matching.
-     * @experimental
-     * @dispatch cascade
-     */
-    'server/upgrade'(this: Server, req: Request, next: () => Promise<void>): Promise<void>
   }
 }
 
@@ -104,7 +77,7 @@ export abstract class Route {
   }
 
   /**
-   * Match `req` against this route's prefix, pattern and `server/route-check` hooks, returning extracted parameters or `undefined`.
+   * Match `req` against this route's prefix, pattern and `route-check` listeners, returning extracted parameters or `undefined`.
    * @experimental
    */
   check(req: Request) {
@@ -134,7 +107,7 @@ export abstract class Route {
     }
     this.server['ctx'].get('std:logger')?.('server:route').debug('match %s with params', this.path, params)
     const matched = Object.assign(Object.create(req), { params })
-    if (this.server['ctx'].bail(this.server, 'server/route-check', matched, this)) return
+    if (this.server['_events'].bail(this.server, 'route-check', matched, this)) return
     return params
   }
 }
@@ -204,7 +177,7 @@ function formatHost(host: string) {
   return host.includes(':') ? `[${host}]` : host
 }
 
-interface Server extends Record<typeof Server.methods[number], RouteImpl> {}
+interface Server extends Record<typeof Server.methods[number], RouteImpl>, Pick<EventEmitter<Server.Events>, 'on'> {}
 
 /** HTTP and WebSocket server service supporting route registration, middleware and path-prefix intercepts. */
 class Server extends Service<Server.Intercept> {
@@ -212,6 +185,7 @@ class Server extends Service<Server.Intercept> {
   static readonly methods = ['all', 'get', 'delete', 'head', 'post', 'put', 'patch'] as const
 
   static {
+    EventEmitter.mixin(this.prototype, '_events', ['on'])
     for (const method of Server.methods) {
       defineProperty(Server.prototype, method, function (this: Server, path: string | RegExp, middleware: Middleware, options?: Route.Options) {
         return new HttpRoute(this, method, path, middleware, options)
@@ -225,6 +199,7 @@ class Server extends Service<Server.Intercept> {
     routes: z.dict(z.any()).hidden(),
   })
 
+  private _events: EventEmitter<Server.Events>
   private _http: http.Server
   private _ws: WebSocketServer
   /**
@@ -245,6 +220,7 @@ class Server extends Service<Server.Intercept> {
 
   constructor(ctx: Context, private config: Server.Config) {
     super(ctx, 'std:server')
+    this._events = new EventEmitter(ctx, { label: 'ctx.std.server' })
 
     this._http = http.createServer()
 
@@ -257,7 +233,7 @@ class Server extends Service<Server.Intercept> {
       })
       try {
         if (isEncoded(req.path)) {
-          await this.ctx.cascade(this, 'server/request', req, res, async () => {})
+          await this._events.cascade(this, 'request', req, res, async () => {})
         } else {
           res.status = 400
         }
@@ -277,7 +253,7 @@ class Server extends Service<Server.Intercept> {
       res._end()
     })
 
-    this.ctx.on('server/request', async (req, res, next) => {
+    this.on('request', async (req, res, next) => {
       const routes = [...this.httpRoutes]
       const runRoute = async (index: number): Promise<globalThis.Response | void> => {
         for (let i = index; i < routes.length; i++) {
@@ -286,7 +262,7 @@ class Server extends Service<Server.Intercept> {
           const params = route.check(req)
           if (!params) continue
           const matched = Object.assign(Object.create(req), { params })
-          return this.ctx.cascade(this, 'server/route-request', matched, res, route, () => {
+          return this._events.cascade(this, 'route-request', matched, res, route, () => {
             return route['callback'](matched, res, () => runRoute(i + 1))
           })
         }
@@ -335,7 +311,7 @@ class Server extends Service<Server.Intercept> {
         return
       }
       this.ctx.get('std:logger')?.('server:ws').debug('upgrade %s', req.path)
-      await this.ctx.cascade(this, 'server/upgrade', req, async () => {
+      await this._events.cascade(this, 'upgrade', req, async () => {
         for (const route of this.wsRoutes) {
           const params = route.check(req)
           if (!params) continue
@@ -418,11 +394,11 @@ class Server extends Service<Server.Intercept> {
   }
 
   /**
-   * Prepend a top-level HTTP middleware listener on `server/request`, returning a disposer.
+   * Prepend a top-level HTTP middleware listener on the `request` event, returning a disposer.
    * @experimental
    */
   use(middleware: (req: Request, res: Response, next: () => Promise<void>) => Promise<void>) {
-    return this.ctx.on('server/request', middleware, { prepend: true })
+    return this.on('request', middleware, { prepend: true })
   }
 
   /** Register a WebSocket route for `path`, closing connected clients when disposed. */
@@ -462,6 +438,33 @@ namespace Server {
     maxPort: z.natural().max(65535).description('The last port to try. A port that is in use or denied is skipped for the next one. Defaults to `port`.'),
     publicUrl: z.string().role('link').description('The public URL of the server. Defaults to the URL of the address that the server listens on.'),
   })
+
+  export interface Events {
+    /**
+     * Dispatched for each incoming HTTP request with a well-formed path; default route matching runs at the end of the chain.
+     * @experimental
+     * @dispatch cascade
+     */
+    request(this: Server, req: Request, res: Response, next: () => Promise<void>): Promise<void>
+    /**
+     * Dispatched after a route's path matches a request; returning a truthy value rejects the match.
+     * @experimental
+     * @dispatch bail
+     */
+    'route-check'(this: Server, req: Request, route: Route): boolean | void
+    /**
+     * Dispatched around invoking a matched HTTP route handler.
+     * @experimental
+     * @dispatch cascade
+     */
+    'route-request'(this: Server, req: Request, res: Response, route: HttpRoute, next: () => Promise<globalThis.Response | void>): Promise<globalThis.Response | void>
+    /**
+     * Dispatched for each incoming HTTP upgrade request with a well-formed path before WebSocket route matching.
+     * @experimental
+     * @dispatch cascade
+     */
+    upgrade(this: Server, req: Request, next: () => Promise<void>): Promise<void>
+  }
 }
 
 export { Server }

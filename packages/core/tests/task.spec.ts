@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Context, FiberError, FiberState } from '../src/index.ts'
-import { event, sleep } from './utils.ts'
+import { sleep } from './utils.ts'
 
 describe('Fiber tasks', () => {
   it('runs the disposers after the tasks settle', async () => {
@@ -124,20 +124,21 @@ describe('Fiber tasks', () => {
     const gate = Promise.withResolvers<void>()
     const errors: unknown[] = []
     let called = false
+    let callback!: () => void
     const fiber = root.plugin((ctx) => {
-      ctx.on(event, () => {
+      callback = () => {
         try {
           ctx.fiber.task(() => called = true)
         } catch (error) {
           errors.push(error)
         }
-      })
+      }
     })
     await fiber
     fiber.task(() => gate.promise)
     const disposing = fiber.dispose()
-    // the listener is still registered while unloading waits for the task
-    root.emit(event)
+    // an asynchronous entry point, such as an event listener, may still be reached while unloading waits for the task
+    callback()
     expect(errors).toHaveLength(1)
     expect(errors[0]).to.be.instanceOf(FiberError).with.property('code', 'NOT_RUNNING')
     expect(called).toBe(false)

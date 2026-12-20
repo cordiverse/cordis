@@ -1,7 +1,7 @@
 import { Context, FiberState, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
-import { captureErrors, Counter, getHookSnapshot, sleep } from './utils.ts'
+import { captureErrors, Counter, sleep } from './utils.ts'
 
 class Reader extends Service {
   constructor(ctx: Context) {
@@ -21,15 +21,15 @@ declare module '../src/index.ts' {
 
 describe('Service', () => {
   it('pending inject', async () => {
+    const gate = Promise.withResolvers<void>()
+
     class Foo extends Service {
       constructor(ctx: Context) {
         super(ctx, 'foo')
       }
 
       async [Service.init]() {
-        await new Promise<void>((resolve, reject) => {
-          this.ctx.on('custom-event', resolve)
-        })
+        await gate.promise
       }
     }
 
@@ -44,7 +44,7 @@ describe('Service', () => {
     await sleep()
     expect(callback.mock.calls).to.have.length(0)
 
-    root.emit('custom-event')
+    gate.resolve()
     await sleep()
     expect(callback.mock.calls).to.have.length(1)
   })
@@ -118,25 +118,6 @@ describe('Service', () => {
     await fiber.dispose()
     root.foo.increase()
     expect(root.foo.value).to.equal(3)
-  })
-
-  it('compare snapshot', async () => {
-    class Test extends Service {
-      constructor(ctx: Context) {
-        super(ctx, 'test')
-        ctx.inject(['test'], () => {})
-      }
-    }
-
-    const root = new Context()
-    const before = getHookSnapshot(root)
-    const fiber = root.use(Test)
-    await fiber
-    const after = getHookSnapshot(root)
-    await fiber.dispose()
-    expect(before).to.deep.equal(getHookSnapshot(root))
-    root.use(Test)
-    expect(after).to.deep.equal(getHookSnapshot(root))
   })
 
   it('multiple injects', async () => {

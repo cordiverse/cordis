@@ -20,7 +20,7 @@ export default Component.define({
         return showCommandHelp(cli, resolved.command, resolved.name, showHidden)
       })
 
-    ctx.on('cli/execute', (input) => {
+    cli.on('execute', (input) => {
       const tokens: { content: string; quotes?: [string, string] }[] = []
       while (!input.isEmpty()) {
         tokens.push(input.next())
@@ -62,8 +62,8 @@ export default Component.define({
       }
     })
 
-    // Handle cli/error: append usage and help hint
-    ctx.on('cli/error', (command, next) => {
+    // Handle the `error` event: append usage and help hint
+    cli.on('error', (command, next) => {
       let output = next('')
       const parts = command.split('.')
       const resolved = resolveCommandName(cli, parts[0], parts.slice(1))

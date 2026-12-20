@@ -61,9 +61,9 @@ describe('worker', () => {
     }
   }, 10000)
 
-  it('exits with 1 when the exit listeners do not settle within exitTimeout', async () => {
-    // the listener keeps no handle alive, so that only the exit timer can end the worker
-    writeFileSync(join(dir, 'pending.mjs'), `export function apply(ctx) { ctx.on('exit', () => new Promise(() => {})) }\n`)
+  it('exits with 1 when the unloading does not settle within exitTimeout', async () => {
+    // the cleanup keeps no handle alive, so that only the exit timer can end the worker
+    writeFileSync(join(dir, 'pending.mjs'), `export function apply(ctx) { ctx.effect(() => () => new Promise(() => {})) }\n`)
     writeFileSync(join(dir, 'cordis.yml'), '- id: pending\n  name: ./pending.mjs\n')
     const main = fileURLToPath(new URL('../src/worker/main.ts', import.meta.url))
     const options = { ...config, prelude: [], daemon: { enabled: true, exitTimeout: 500 } }
@@ -87,7 +87,7 @@ describe('worker', () => {
 
   // On Windows, child.kill('SIGINT') terminates the worker without running its signal handler.
   it.skipIf(process.platform === 'win32')('reports its exit to the parent process only once on repeated signals', async () => {
-    writeFileSync(join(dir, 'pending.mjs'), `export function apply(ctx) { ctx.on('exit', () => new Promise(() => {})) }\n`)
+    writeFileSync(join(dir, 'pending.mjs'), `export function apply(ctx) { ctx.effect(() => () => new Promise(() => {})) }\n`)
     writeFileSync(join(dir, 'cordis.yml'), '- id: pending\n  name: ./pending.mjs\n')
     const main = fileURLToPath(new URL('../src/worker/main.ts', import.meta.url))
     const options = { ...config, prelude: [], daemon: { enabled: true, exitTimeout: 500 } }

@@ -18,7 +18,7 @@ describe('noProxy', () => {
 
   async function isProxied(url: string, noProxy: string[]) {
     let dispatcher: unknown
-    const dispose = ctx.on('http/fetch', async (url, init) => {
+    const dispose = ctx.std.http.on('fetch', async (url, init) => {
       dispatcher = init.dispatcher
       return new Response()
     })
@@ -66,7 +66,7 @@ describe('noProxy', () => {
 
   it('applies to WebSocket connections', async () => {
     const dispatchers: unknown[] = []
-    ctx.on('http/websocket', (url, init) => {
+    ctx.std.http.on('websocket', (url, init) => {
       dispatchers.push(init.dispatcher)
       return Object.assign(new EventTarget(), { close() {} }) as any
     })

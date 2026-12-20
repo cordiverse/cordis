@@ -1,4 +1,4 @@
-import { Context, Service } from 'cordis'
+import { Context, EventEmitter, Service } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { Awaitable, Binary, defineProperty, Dict, isNullable } from 'cosmokit'
 import { createRequire } from 'node:module'
@@ -21,21 +21,6 @@ declare module 'cordis' {
 
   interface Intercept {
     http: Http.Intercept
-  }
-
-  interface Events {
-    /**
-     * Dispatched around outgoing HTTP requests before calling `undici.fetch()`.
-     * @experimental
-     * @dispatch cascade
-     */
-    'http/fetch'(this: Http, url: URL, init: RequestInit, config: Http.Config, next: () => Promise<Response>): Promise<Response>
-    /**
-     * Dispatched around outgoing WebSocket connections before creating an `undici.WebSocket`.
-     * @experimental
-     * @dispatch cascade
-     */
-    'http/websocket'(this: Http, url: URL, init: WebSocketInit, config: Http.Config, next: () => WebSocket): WebSocket
   }
 }
 
@@ -232,13 +217,28 @@ export namespace Http {
   }
 
   export type Decoder<T = any> = (raw: globalThis.Response) => Awaitable<T>
+
+  export interface Events {
+    /**
+     * Dispatched around outgoing HTTP requests before calling `undici.fetch()`.
+     * @experimental
+     * @dispatch cascade
+     */
+    fetch(this: Http, url: URL, init: RequestInit, config: Http.Config, next: () => Promise<globalThis.Response>): Promise<globalThis.Response>
+    /**
+     * Dispatched around outgoing WebSocket connections before creating an `undici.WebSocket`.
+     * @experimental
+     * @dispatch cascade
+     */
+    websocket(this: Http, url: URL, init: WebSocketInit, config: Http.Config, next: () => WebSocket): WebSocket
+  }
 }
 
 export interface FileOptions {
   timeout?: number | string
 }
 
-export interface Http {
+export interface Http extends Pick<EventEmitter<Http.Events>, 'on'> {
   /** Perform an HTTP request and return the raw Fetch `Response`. */
   (url: string | URL, config?: Http.RequestConfig): Promise<Response>
   /** Send an HTTP GET request and decode the response body. */
@@ -256,7 +256,7 @@ export interface Http {
 const normalizedMethods = new Set(['DELETE', 'GET', 'HEAD', 'OPTIONS', 'POST', 'PUT'])
 
 /**
- * Normalize a method as `fetch()` does, so that the `http/fetch` listeners
+ * Normalize a method as `fetch()` does, so that the `fetch` listeners
  * receive the method that is sent.
  *
  * @see https://fetch.spec.whatwg.org/#concept-method-normalize
@@ -285,6 +285,8 @@ export class Http extends Service<Http.Intercept> {
   private static _undici: typeof import('undici')
 
   static {
+    EventEmitter.mixin(this.prototype, '_events', ['on'])
+
     const require = createRequire(import.meta.url)
     try {
       if (process.execArgv.includes('--expose-internals')) {
@@ -327,11 +329,13 @@ export class Http extends Service<Http.Intercept> {
     noProxy: z.array(z.string().required()).description('The hosts that bypass the proxy, such as `localhost`, `.example.com` or `127.0.0.1:8080`. A host matches its subdomains, and `*` matches every host.'),
   })
 
+  private _events: EventEmitter<Http.Events>
   private _decoders: Dict = Object.create(null)
   private _proxies: Dict<(url: URL) => Dispatcher> = Object.create(null)
 
   constructor(ctx: Context, private config: Http.Config = {}) {
     super(ctx, 'std:http')
+    this._events = new EventEmitter(ctx, { label: 'ctx.std.http' })
 
     this.decoder('json', (raw) => raw.json())
     this.decoder('text', (raw) => raw.text())
@@ -347,7 +351,7 @@ export class Http extends Service<Http.Intercept> {
     })
 
     // file: URL
-    this.ctx.on('http/fetch', async (url, init, config, next) => {
+    this.on('fetch', async (url, init, config, next) => {
       if (url.protocol !== 'file:') return next()
       if (init.method !== 'GET') {
         return new Response(null, { status: 405, statusText: 'Method Not Allowed' })
@@ -360,7 +364,7 @@ export class Http extends Service<Http.Intercept> {
 
     // data: URL
     // https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Schemes/data
-    this.ctx.on('http/fetch', async (url, init, config, next) => {
+    this.on('fetch', async (url, init, config, next) => {
       // data:[<media-type>][;base64],<data>
       const capture = /^data:([^,]*),(.*)$/.exec(url.href)
       if (!capture) return next()
@@ -508,7 +512,7 @@ export class Http extends Service<Http.Intercept> {
 
       init.dispatcher = this._resolveDispatcher(url, config)
 
-      const response = await this.ctx.cascade(this, 'http/fetch', url, init, config, () => {
+      const response = await this._events.cascade(this, 'fetch', url, init, config, () => {
         this.ctx.get('std:logger')?.('http:request').debug('%C %s', method, url.href)
         return this.undici.fetch(url, init) as any
       }).catch((cause) => {
@@ -577,7 +581,7 @@ export class Http extends Service<Http.Intercept> {
 
     let socket!: WebSocket
     const dispose = this.ctx.effect(() => {
-      socket = this.ctx.cascade(this, 'http/websocket', url, init, config, () => {
+      socket = this._events.cascade(this, 'websocket', url, init, config, () => {
         this.ctx.get('std:logger')?.('http:ws').debug('connect %s', url.href)
         return new this.undici.WebSocket(url, init) as any
       })

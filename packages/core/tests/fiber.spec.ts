@@ -2,7 +2,7 @@ import { Context, FiberError, FiberState, Service, UpdateSupersededError } from 
 import { expect, describe, it, vi } from 'vitest'
 import { mock } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
-import { captureErrors, event, sleep } from './utils.ts'
+import { captureErrors, sleep } from './utils.ts'
 
 describe('Fiber errors', () => {
   it('distinguishes lifecycle and update errors', () => {
@@ -18,10 +18,10 @@ describe('Fiber errors', () => {
 describe('Fiber: failures', () => {
   it('reverts effects registered before a component throws', async () => {
     const root = new Context()
-    const callback = mock.fn()
+    const dispose = mock.fn()
     const errors = captureErrors(root)
     const apply = mock.fn((ctx: Context, config: { foo?: boolean } | undefined) => {
-      ctx.on(event, callback)
+      ctx.effect(() => dispose)
       if (!config?.foo) throw new Error('component error')
     })
 
@@ -32,8 +32,7 @@ describe('Fiber: failures', () => {
     expect(fiber2.state).to.equal(FiberState.ACTIVE)
     expect(errors.map(e => e.error.message)).to.deep.equal(['component error'])
 
-    root.emit(event)
-    expect(callback.mock.calls).to.have.length(1)
+    expect(dispose.mock.calls).to.have.length(1)
   })
 
   // any value may be thrown, and the fiber fails on each of them
@@ -399,7 +398,6 @@ describe('Fiber: lifecycle states', () => {
       try {
         expect(() => ctx.fiber.assertRunning()).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
         expect(() => ctx.effect(() => () => {})).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
-        expect(() => ctx.on(event, () => {})).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
         expect(() => ctx.use(child)).to.throw(FiberError).with.property('code', 'NOT_RUNNING')
         expect(root[Context.components].has(child)).to.equal(false)
         expect(fiberEvents.mock.calls).to.have.length(0)
