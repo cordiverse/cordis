@@ -73,6 +73,12 @@ export const nested = (host: Include, id: string) => {
   return host.resolve(id)?.['_innerFiber']?.ctx[Spec.hostKey] as Include
 }
 
+/** Wait for the root group to forward an update and its entry to settle without flushing writes. */
+export async function settleEntry(host: Include, id: string) {
+  await host['_rootFiber']
+  await host.resolve(id)
+}
+
 /** Wait for the declarations of `host` and of the includes nested in it, ignoring their failures. */
 export async function settleAll(host: Include) {
   await host.settle().catch(() => {})
