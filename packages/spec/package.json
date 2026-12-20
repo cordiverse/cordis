@@ -1,7 +1,7 @@
 {
   "name": "@cordisjs/spec",
   "description": "Component spec plugin for Cordis",
-  "version": "1.0.0-rc.0",
+  "version": "1.0.0-rc.1",
   "sideEffects": false,
   "type": "module",
   "main": "lib/index.js",
@@ -35,14 +35,14 @@
     "config"
   ],
   "devDependencies": {
-    "@cordisjs/fs": "^2.0.0-rc.2",
+    "@cordisjs/fs": "^2.0.0-rc.3",
     "@cordisjs/logger": "^1.0.0-rc.0",
     "@standard-schema/spec": "^1.1.0",
-    "cordis": "^4.0.0-rc.15"
+    "cordis": "^4.0.0-rc.16"
   },
   "peerDependencies": {
-    "@cordisjs/fs": "^2.0.0-rc.2",
-    "cordis": "^4.0.0-rc.15",
+    "@cordisjs/fs": "^2.0.0-rc.3",
+    "cordis": "^4.0.0-rc.16",
     "node-addon-require-builtin": "^0.1.0"
   },
   "peerDependenciesMeta": {

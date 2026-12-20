@@ -1,7 +1,7 @@
 {
   "name": "@cordisjs/server-proxy",
   "description": "Reverse proxy for @cordisjs/server",
-  "version": "2.0.0-rc.2",
+  "version": "2.0.0-rc.3",
   "sideEffects": false,
   "type": "module",
   "main": "lib/index.js",
@@ -29,16 +29,16 @@
     "component"
   ],
   "peerDependencies": {
-    "@cordisjs/http": "^2.0.0-rc.1",
-    "@cordisjs/server": "^2.0.0-rc.1",
-    "cordis": "^4.0.0-rc.15"
+    "@cordisjs/http": "^2.0.0-rc.2",
+    "@cordisjs/server": "^2.0.0-rc.2",
+    "cordis": "^4.0.0-rc.16"
   },
   "devDependencies": {
-    "@cordisjs/http": "^2.0.0-rc.1",
+    "@cordisjs/http": "^2.0.0-rc.2",
     "@cordisjs/logger": "^1.0.0-rc.0",
-    "@cordisjs/logger-console": "^2.0.0-rc.0",
-    "@cordisjs/server": "^2.0.0-rc.1",
-    "cordis": "^4.0.0-rc.15",
+    "@cordisjs/logger-console": "^2.0.0-rc.1",
+    "@cordisjs/server": "^2.0.0-rc.2",
+    "cordis": "^4.0.0-rc.16",
     "undici": "^8.1.0"
   },
   "dependencies": {
