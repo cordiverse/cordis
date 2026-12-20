@@ -1,8 +1,8 @@
-import { expect, describe, it, afterEach, vi } from 'vitest'
+import { expect, describe, it, afterEach } from 'vitest'
 import { AccessMode, FsError, WriteOptions } from '@cordisjs/fs'
 import MemoryFs from '@cordisjs/fs-memory'
 import type { PatchOptions } from '../src/index.ts'
-import { component, dump, GatedFs, group, harness, holdRenames, include } from './utils.ts'
+import { component, dump, GatedFs, group, harness, holdRenames, include, settleEntry } from './utils.ts'
 
 /** The locations whose writes are denied, as for a file without write permission. */
 const readonly = new Set<string>()
@@ -256,7 +256,9 @@ describe('Include sync', () => {
       await entered
       // meanwhile the outer declaration adds a patch, which is accepted at once
       app.update('inc', { config: { path: `./${inner}`, patches: raw([patch, { id: 'b', disabled: true }]) } })
-      await vi.waitFor(() => expect(app.config('b')).toBeUndefined())
+      await settleEntry(app.include(), 'inc')
+      await settleEntry(app.inc(), 'b')
+      expect(app.config('b')).toBeUndefined()
     } finally {
       open()
     }
@@ -280,7 +282,9 @@ describe('Include sync', () => {
       app.inc().update('a', {}, 'g')
       await entered
       app.update('inc', { config: { path: `./${inner}`, patches: raw([patch, { id: 'b', disabled: true }]) } })
-      await vi.waitFor(() => expect(app.config('b')).toBeUndefined())
+      await settleEntry(app.include(), 'inc')
+      await settleEntry(app.inc(), 'b')
+      expect(app.config('b')).toBeUndefined()
     } finally {
       open()
     }
@@ -306,7 +310,8 @@ describe('Include sync', () => {
       await entered
       // the override goes away while the change to it is written
       app.update('inc', { config: { path: `./${inner}`, patches: raw([]) } })
-      await vi.waitFor(() => expect(app.inc()['config'].patches).toEqual([]))
+      await settleEntry(app.include(), 'inc')
+      expect(app.inc()['config'].patches).toEqual([])
     } finally {
       open()
     }

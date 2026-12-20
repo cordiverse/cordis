@@ -391,7 +391,7 @@ export class Spec {
 
     // step 4: the rest of the declaration; without a `SpecRuntime`,
     // the one that the outer fiber constructs later reads `this.config`
-    if (outer?.state === FiberState.UNLOADING) return
+    if (outer && !outer.isRunning) return
     this._runtime?.update(next)
   }
 

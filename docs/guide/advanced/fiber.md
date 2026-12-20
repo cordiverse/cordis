@@ -8,23 +8,27 @@ Every call to `ctx.use()` returns a `Fiber`, which represents one live instantia
 
 ## Lifecycle
 
-A fiber operates as a state machine with seven `FiberState` values:
+A fiber operates as a state machine with eight `FiberState` values:
 
 | State | Settled | `isRunning` | `isReady` | Meaning |
 | --- | --- | --- | --- | --- |
 | `PENDING` | Yes | No | No | Waiting for required services in `inject` to become ready. |
+| `VALIDATING` | No | No | No | Waiting for configuration validation before loading. |
 | `LOADING` | No | Yes<sup>[[1]](#is-running)</sup> | No | Executing the component and its initialization effect. |
 | `ACTIVE` | Yes | Yes<sup>[[1]](#is-running)</sup> | Yes | Loaded and providing its services. |
-| `UPDATING` | No | Yes<sup>[[1]](#is-running)</sup> | Yes | Applying a configuration update while continuing to provide its services. |
+| `UPDATING` | No | Yes<sup>[[1]](#is-running)</sup> | Yes | Validating or applying a configuration update while continuing to provide its services. |
 | `UNLOADING` | No | No | No | Waiting for dependent fibers and active tasks, and then reverting registered effects. |
-| `FAILED` | Yes | No | No | Loading or updating failed. |
+| `FAILED` | Yes | No | No | Configuration validation, loading or updating failed. |
 | `DISPOSED` | Yes | No | No | Permanently disposed. |
 
 ::: footnote
 1. <span id="is-running"/>`isRunning` is `true` in these states only if `fiber.dispose()` has not been called.
 :::
 
-The diagram below illustrates the transitions between these states. `DISPOSED` is omitted: calling `fiber.dispose()` transitions `PENDING` and `FAILED` directly to `DISPOSED`, and transitions any other state to `DISPOSED` through `UNLOADING`.
+The diagram below illustrates the transitions between these states. Two groups of transitions are omitted:
+
+- `DISPOSED`: calling `fiber.dispose()` transitions `PENDING`, `VALIDATING` and `FAILED` directly to `DISPOSED`, and transitions any other non-disposed state to `DISPOSED` through `UNLOADING`.
+- Bypassing `VALIDATING`: when a validated configuration is already available, transitions from `PENDING`, `FAILED` or `UNLOADING` enter `LOADING` directly.
 
 <svg viewBox="0 0 680 220" role="img" aria-label="Fiber lifecycle state transitions" style="width: 100%; max-width: 680px; height: auto; display: block; margin: 1.5rem auto;">
   <defs>
@@ -33,12 +37,14 @@ The diagram below illustrates the transitions between these states. `DISPOSED` i
     </marker>
   </defs>
   <g fill="none" stroke="var(--vp-c-text-2)" stroke-width="1.5">
-    <path d="M 76 92 V 48 Q 76 36 88 36 H 276" marker-end="url(#fiber-arrow)" />
-    <path d="M 224 92 V 48 Q 224 36 236 36" />
-    <line x1="168" y1="110" x2="140" y2="110" marker-end="url(#fiber-arrow)" />
-    <path d="M 396 36 H 592 Q 604 36 604 48 V 84" marker-end="url(#fiber-arrow)" />
-    <path d="M 444 36 Q 456 36 456 48 V 84" marker-end="url(#fiber-arrow)" />
-    <line x1="340" y1="62" x2="340" y2="158" marker-start="url(#fiber-arrow)" marker-end="url(#fiber-arrow)" />
+    <path d="M 76 84 V 48 Q 76 36 88 36 H 196" marker-start="url(#fiber-arrow)" marker-end="url(#fiber-arrow)" />
+    <line x1="224" y1="62" x2="224" y2="84" marker-start="url(#fiber-arrow)" marker-end="url(#fiber-arrow)" />
+    <line x1="140" y1="110" x2="160" y2="110" marker-start="url(#fiber-arrow)" marker-end="url(#fiber-arrow)" />
+    <line x1="316" y1="36" x2="356" y2="36" marker-end="url(#fiber-arrow)" />
+    <line x1="300" y1="166" x2="300" y2="62" marker-end="url(#fiber-arrow)" />
+    <line x1="380" y1="54" x2="380" y2="158" marker-end="url(#fiber-arrow)" />
+    <line x1="456" y1="54" x2="456" y2="84" marker-end="url(#fiber-arrow)" />
+    <path d="M 476 36 H 592 Q 604 36 604 48 V 84" marker-end="url(#fiber-arrow)" />
     <line x1="520" y1="110" x2="540" y2="110" marker-start="url(#fiber-arrow)" marker-end="url(#fiber-arrow)" />
     <path d="M 604 128 V 172 Q 604 184 592 184 H 404" marker-end="url(#fiber-arrow)" />
     <path d="M 456 128 V 172 Q 456 184 444 184" />
@@ -46,8 +52,10 @@ The diagram below illustrates the transitions between these states. `DISPOSED` i
     <path d="M 236 184 Q 224 184 224 172 V 136" marker-end="url(#fiber-arrow)" />
   </g>
   <g font-family="var(--vp-font-family-mono)" font-size="12" font-weight="600" text-anchor="middle" dominant-baseline="central">
-    <rect x="284" y="18" width="112" height="36" rx="8" fill="var(--vp-c-bg-soft)" stroke="var(--vp-c-border)" stroke-width="1.5" stroke-dasharray="4 3" />
-    <text x="340" y="36" fill="var(--vp-c-text-1)">LOADING</text>
+    <rect x="204" y="18" width="112" height="36" rx="8" fill="var(--vp-c-bg-soft)" stroke="var(--vp-c-border)" stroke-width="1.5" stroke-dasharray="4 3" />
+    <text x="260" y="36" fill="var(--vp-c-text-1)">VALIDATING</text>
+    <rect x="364" y="18" width="112" height="36" rx="8" fill="var(--vp-c-bg-soft)" stroke="var(--vp-c-border)" stroke-width="1.5" stroke-dasharray="4 3" />
+    <text x="420" y="36" fill="var(--vp-c-text-1)">LOADING</text>
     <rect x="20" y="92" width="112" height="36" rx="8" fill="var(--vp-c-bg-soft)" stroke="var(--vp-c-border)" stroke-width="1.5" />
     <text x="76" y="110" fill="var(--vp-c-text-1)">PENDING</text>
     <rect x="168" y="92" width="112" height="36" rx="8" fill="var(--vp-c-bg-soft)" stroke="var(--vp-c-border)" stroke-width="1.5" />
@@ -63,7 +71,7 @@ The diagram below illustrates the transitions between these states. `DISPOSED` i
 
 ### Settled and Inertial States
 
-The states divide into **settled** states (solid borders in the diagram above) and **inertial** states (dashed borders). Once a fiber enters an inertial state (`LOADING`, `UPDATING` or `UNLOADING`), the current phase runs to completion before the fiber responds to new changes.
+The states divide into **settled** states (solid borders in the diagram above) and **inertial** states (dashed borders). A settled fiber has no lifecycle transition in progress, whereas an inertial fiber is actively transitioning and may move directly into another inertial state before settling.
 
 Use `await fiber` to wait for all inertial phases to finish when you need the component to be active:
 
@@ -116,15 +124,16 @@ await fiber.update({ port: 9090 })
 
 A component's `Config` may validate the input synchronously or asynchronously, and the fiber starts validating each request upon submission. A rejected request leaves the current configuration intact. Among pending requests, the latest valid one wins: a newer valid request can be accepted without waiting for an earlier validation to finish, whereas an earlier valid request waits for newer pending requests to settle and remains eligible if they fail. Superseded requests reject with an `UpdateSupersededError`. Disposing the fiber rejects pending and subsequent requests with a `FiberError` with code `DISPOSED`.
 
-`await fiber.update(config)` waits only for the request to be accepted or rejected. By contrast, `await fiber` and `await fiber.settle()` wait for the fiber's lifecycle to settle and may settle immediately with the current state while a proposed update is still being validated. To wait for an update or reload triggered by a request to finish, await the request first, then await the fiber or call `fiber.settle()`.
+`await fiber.update(config)` settles when that request is accepted or rejected. A rejected request does not fail the fiber; await the returned promise to observe its validation error.
 
 Before disposal, how a fiber handles an update depends on its state:
 
-- `LOADING`: before the component starts executing, a valid update is accepted for the current load. Once the component starts executing, updates wait for the phase to end.
-- `UPDATING` or `UNLOADING`: updates wait for the phase to end.
-- `ACTIVE`: accepting an update moves the fiber to `UPDATING` and restarts the fiber by default.
-- `PENDING`: the fiber stores the accepted configuration until its required services are ready.
-- `FAILED`: accepting an update clears the failure and moves the fiber to `LOADING` or `PENDING`, depending on service availability.
+- `VALIDATING`: a valid request can replace the pending configuration before loading begins.
+- `ACTIVE`: submitting a request starts `UPDATING` while the current configuration and services remain available.
+- `UPDATING`: only an accepted request dispatches `update`; if all pending requests fail validation, the fiber returns to `ACTIVE` without dispatching `update`. Requests submitted while listeners are running are validated immediately, but acceptance waits for the listeners to finish.
+- `LOADING` or `UNLOADING`: validation starts immediately, but acceptance waits for the phase to end.
+- `PENDING`: validation runs in the background while the fiber remains `PENDING`; an accepted configuration is stored until required services are ready.
+- `FAILED`: when required services are available, submitting a request transitions the fiber to `VALIDATING`; accepting a request clears the failure and moves the fiber to `LOADING` or `PENDING`, depending on service availability.
 
 ### Reconciling an Update
 

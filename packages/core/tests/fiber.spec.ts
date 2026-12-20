@@ -338,6 +338,10 @@ describe('Fiber: lifecycle states', () => {
       await loadGate.promise
       return () => unloadGate.promise
     })
+    expect(fiber.snapshot).toEqual({ state: FiberState.VALIDATING, inertia: fiber.inertia })
+    expect(fiber.isRunning).toBe(false)
+    expect(fiber.isReady).toBe(false)
+    await fiber.inertia
     expect(fiber.state).to.equal(FiberState.LOADING)
     expect(fiber.isRunning).to.equal(true)
     expect(fiber.isReady).to.equal(false)
@@ -353,7 +357,13 @@ describe('Fiber: lifecycle states', () => {
     expect(consumer.state).to.equal(FiberState.PENDING)
 
     const updating = fiber.update({})
+    const validation = fiber.inertia
+    expect(fiber.state).toBe(FiberState.UPDATING)
+    expect(fiber.isRunning).toBe(true)
+    expect(fiber.isReady).toBe(true)
+    expect(root.get('svc')).toEqual({ value: 1 })
     await updateStarted.promise
+    expect(fiber.inertia).not.toBe(validation)
     expect(fiber.state).to.equal(FiberState.UPDATING)
     expect(fiber.isRunning).to.equal(true)
     expect(fiber.isReady).to.equal(true)
@@ -436,6 +446,8 @@ describe('Fiber: lifecycle states', () => {
     // disposal starts while the fiber is still LOADING
     const loadGate = Promise.withResolvers<void>()
     const loading = root.use(async () => { await loadGate.promise })
+    expectNotRunning(loading.ctx)
+    await loading.inertia
     expect(loading.state).to.equal(FiberState.LOADING)
     const loadingId = loading.id
     const disposing = loading.dispose()
@@ -478,7 +490,8 @@ describe('Fiber: registration', () => {
 
     expect(events).to.deep.equal([
       ['fiber', true, true, FiberState.PENDING],
-      ['status', FiberState.PENDING, FiberState.LOADING],
+      ['status', FiberState.PENDING, FiberState.VALIDATING],
+      ['status', FiberState.VALIDATING, FiberState.LOADING],
       ['status', FiberState.LOADING, FiberState.ACTIVE],
       ['fiber', false, false, FiberState.ACTIVE],
       ['status', FiberState.ACTIVE, FiberState.UNLOADING],
