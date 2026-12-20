@@ -51,7 +51,8 @@ describe('supervise()', () => {
     expect(result).to.deep.equal({ code: 137, forks: 1 })
   })
 
-  it('does not restart a worker killed from outside with autoRestart', async () => {
+  // On Windows, a worker that kills itself reports exit code 1 rather than SIGKILL to its parent.
+  it.skipIf(process.platform === 'win32')('does not restart a worker killed from outside with autoRestart', async () => {
     const result = await run({ heartbeatTimeout: 200, autoRestart: true }, ['kill'])
     expect(result).to.deep.equal({ code: 137, forks: 1 })
   })

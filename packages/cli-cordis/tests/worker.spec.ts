@@ -85,7 +85,8 @@ describe('worker', () => {
     }
   }, 10000)
 
-  it('reports its exit to the parent process only once on repeated signals', async () => {
+  // On Windows, child.kill('SIGINT') terminates the worker without running its signal handler.
+  it.skipIf(process.platform === 'win32')('reports its exit to the parent process only once on repeated signals', async () => {
     writeFileSync(join(dir, 'pending.mjs'), `export function apply(ctx) { ctx.on('exit', () => new Promise(() => {})) }\n`)
     writeFileSync(join(dir, 'cordis.yml'), '- id: pending\n  name: ./pending.mjs\n')
     const main = fileURLToPath(new URL('../src/worker/main.ts', import.meta.url))

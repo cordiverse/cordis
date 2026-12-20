@@ -56,5 +56,8 @@ const scenarios = {
   },
 }
 
+// Fail before announcing startup so the supervisor does not retry an unexpected fork.
+const scenario = scenarios[process.argv[2]]
+if (!scenario) throw new Error(`Unknown scenario: ${process.argv[2]}`)
 await send({ type: 'start' })
-await scenarios[process.argv[2]]()
+await scenario()
