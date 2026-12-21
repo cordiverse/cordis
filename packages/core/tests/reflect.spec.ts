@@ -120,4 +120,29 @@ describe('Reflect', () => {
     expect(fiber2.state).to.equal(FiberState.DISPOSED)
     await root.fiber.dispose()
   })
+
+  it('toggles service get hooks cleanly', async () => {
+    const root = new Context()
+    root.provide('foo', 'bar')
+
+    const seen: string[] = []
+    const dispose = root[Context.services].on('get', (_ctx, name, error, next) => {
+      seen.push(name)
+      expect(types.isNativeError(error)).to.equal(false)
+      return next()
+    })
+    await root.inject(['foo'], (child) => {
+      expect(child.foo).to.equal('bar')
+    })
+    expect(seen).to.include('foo')
+
+    seen.length = 0
+    dispose()
+    await root.inject(['foo'], (child) => {
+      expect(child.foo).to.equal('bar')
+      expect(() => child['nonexistent']).to.throw('cannot get property "nonexistent" without inject')
+    })
+    expect(seen).to.deep.equal([])
+    await root.fiber.dispose()
+  })
 })
