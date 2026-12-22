@@ -96,6 +96,13 @@ export namespace Cli {
 
 export interface Cli extends Pick<EventEmitter<Cli.Events>, 'on'> {}
 
+interface AutoRunState {
+  done?: boolean
+  pending?: symbol
+}
+
+const autoRuns = new WeakMap<object, AutoRunState>()
+
 /** Service for registering, parsing and executing command-line commands. */
 export class Cli extends Service {
   private _events: EventEmitter<Cli.Events>
@@ -154,13 +161,30 @@ export class Cli extends Service {
 
     const host = (ctx as any)[Symbol.for('cordis.spec.host')] as { settle?: () => Promise<void> } | undefined
     if (host?.settle) {
-      ctx.effect(() => {
-        let active = true
-        host.settle!().then(() => {
-          if (active) return this.executeArgv()
-        }, () => {})
-        return () => { active = false }
-      })
+      const state: AutoRunState = autoRuns.get(host) ?? {}
+      autoRuns.set(host, state)
+      if (!state.done) {
+        const token = Symbol('cli-auto-run')
+        state.pending = token
+        ctx.effect(() => {
+          let active = true
+          const cancel = () => {
+            if (state.pending === token) state.pending = undefined
+          }
+          host.settle!().then(() => {
+            if (!active || state.pending !== token || state.done) return
+            state.pending = undefined
+            state.done = true
+            return this.executeArgv()
+          }, () => {
+            cancel()
+          })
+          return () => {
+            active = false
+            cancel()
+          }
+        })
+      }
     }
   }
 
