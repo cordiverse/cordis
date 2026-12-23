@@ -204,6 +204,49 @@ describe('fiber.dispose()', () => {
   })
 })
 
+  it('settles when activation awaits its own dispose()', async () => {
+    const root = new Context()
+    const started = Promise.withResolvers<void>()
+    let disposing!: Promise<void>
+    const fiber = root.plugin(async (ctx) => {
+      started.resolve()
+      disposing = ctx.fiber.dispose()
+      await disposing
+    })
+    await started.promise
+    const settled = await Promise.race([
+      fiber.settle(),
+      sleep(500).then(() => 'pending' as const),
+    ])
+    expect(settled).toEqual({ state: FiberState.DISPOSED })
+    await expect(disposing).resolves.toBeUndefined()
+    expect(fiber.inertia).toBeUndefined()
+    await root.fiber.dispose()
+  })
+
+  it('settles when an async apply awaits its own dispose() after a tick', async () => {
+    const root = new Context()
+    const started = Promise.withResolvers<void>()
+    let disposing!: Promise<void>
+    const fiber = root.plugin({
+      apply: async (ctx) => {
+        await Promise.resolve()
+        started.resolve()
+        disposing = ctx.fiber.dispose()
+        await disposing
+      },
+    })
+    await started.promise
+    const settled = await Promise.race([
+      fiber.settle(),
+      sleep(500).then(() => 'pending' as const),
+    ])
+    expect(settled).toEqual({ state: FiberState.DISPOSED })
+    await expect(disposing).resolves.toBeUndefined()
+    expect(fiber.inertia).toBeUndefined()
+    await root.fiber.dispose()
+  })
+
 describe('fiber.restart()', () => {
   it('reloads an active fiber', async () => {
     const root = new Context()

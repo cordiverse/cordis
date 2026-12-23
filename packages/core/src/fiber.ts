@@ -1,9 +1,12 @@
 import { Awaitable, Dict, isNullable } from 'cosmokit'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
 import { Component, Inject } from './component.ts'
 import { buildStack, composeError, formatError, getTraceable, isConstructor, isObject, SuppressedError, symbols, tryAwaitable, ValidationError } from './utils.ts'
 import { Impl } from './reflect.ts'
+
+const activationContext = new AsyncLocalStorage<Fiber>()
 
 declare module './context.ts' {
   export interface Context extends Pick<Fiber, 'effect'> {
@@ -373,6 +376,11 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
         this._validateConfig()
         this._advanceInactive()
         return async () => {
+          // A dispose() awaited from this fiber's own activation cannot wait for
+          // `_inertia`: that promise is the in-flight `_load()`, which is awaiting
+          // the activation. Return from the activation so `_load()` can observe
+          // the bumped epoch and drive the unload chain to completion.
+          const selfDisposing = activationContext.getStore() === this
           this._disposed = true
           // a later update is rejected by `update()`, so the stack stays empty
           for (const update of this._pendingUpdates.splice(0)) {
@@ -391,8 +399,10 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
           this._callback(this.options.dispose)
           // `_load`, `_update` and `_unload` log their own work errors
           // instead of rejecting `_inertia`.
-          while (this._inertia) {
-            await this._inertia
+          if (!selfDisposing) {
+            while (this._inertia) {
+              await this._inertia
+            }
           }
           this._failure = undefined
         }
@@ -744,13 +754,13 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
       await Promise.resolve()
       if (this._runner.epoch === oldEpoch && this.runtime) {
         let node: EffectNode | undefined
-        await this._execute(this._runner, (dispose) => {
+        await activationContext.run(this, () => this._execute(this._runner, (dispose) => {
           if (!node) {
             const children: Disposable[] = []
             node = this._registerEffect(() => drain(children), children, 'apply')
           }
           this._collect(node.children, dispose)
-        }, config)
+        }, config))
       }
     } catch (reason) {
       this._reportError(formatError(reason, this._runner.getStack))
