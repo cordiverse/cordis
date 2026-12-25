@@ -446,4 +446,86 @@ describe('Logger', () => {
       expect(format('secret', { value: 1 })).toBe('secret [unformattable]')
     })
   })
+
+  describe('format truncation', () => {
+    it('truncates lines exceeding maxLength and preserves line breaks', () => {
+      const exporter: Exporter = { maxLength: 8, export() {} }
+      const msg: Message = { sn: 1, ts: 0, name: 'root', type: 'info', level: 2, args: ['1234567890\nabc'] }
+      expect(Logger.format(exporter, msg)).toBe('12345678...\nabc')
+    })
+
+    it('does not cut a truncated line inside an ANSI sequence', () => {
+      const exporter: Exporter = { colors: 1, maxLength: 12, export() {} }
+      const msg: Message = { sn: 1, ts: 0, name: 'root', type: 'info', level: 2, args: ['aaaaaaaaa%C', 'tail'] }
+      const output = Logger.format(exporter, msg)
+      // the cut lands on the twelfth visible character, never inside the escape
+      expect(output.replace(/\u001b\[[0-9;]*m/g, '')).toBe('aaaaaaaaatai...')
+      expect(output.endsWith('\u001b[0m')).to.equal(true)
+      expect(output).to.not.match(/\u001b\[[0-9;]*$/)
+    })
+
+    it('counts maxLength in the characters a line shows', () => {
+      // eight visible characters, so a limit of twelve leaves the line alone
+      const exporter: Exporter = { colors: 1, maxLength: 12, export() {} }
+      const msg: Message = { sn: 1, ts: 0, name: 'root', type: 'info', level: 2, args: ['abcdef%C', 'gh'] }
+      const output = Logger.format(exporter, msg)
+      expect(output).to.not.include('...')
+      expect(output.replace(/\u001b\[[0-9;]*m/g, '')).toBe('abcdefgh')
+    })
+
+    it('does not cut a truncated line inside a surrogate pair', () => {
+      // each emoji takes two UTF-16 units, so a cut at three units would leave
+      // a lone surrogate and print a replacement character
+      const exporter: Exporter = { maxLength: 3, export() {} }
+      const msg: Message = { sn: 1, ts: 0, name: 'root', type: 'info', level: 2, args: ['😀😀😀😀'] }
+      const output = Logger.format(exporter, msg)
+      expect(output).toBe('😀😀😀...')
+      // no unpaired half of a pair survives in the kept part
+      expect([...output.replace(/\.\.\.$/, '')].length).to.equal(3)
+    })
+
+    it('leaves a coloured line alone when it shows exactly maxLength characters', () => {
+      // the escape sits at the cut, so counting the raw string would cut it
+      const exporter: Exporter = { colors: 1, maxLength: 8, export() {} }
+      const msg: Message = { sn: 1, ts: 0, name: 'root', type: 'info', level: 2, args: ['abcdef%C', 'gh'] }
+      const output = Logger.format(exporter, msg)
+      expect(output).to.not.include('...')
+      expect(output).toBe('abcdef\u001b[36mgh\u001b[0m')
+    })
+
+    it('counts a hyperlink by the text it shows, not by its target', () => {
+      // OSC 8 carries the URL out of band; a formatter that only knows colour
+      // counts it as visible text and shortens the line by its length
+      const exporter: Exporter = { maxLength: 6, export() {} }
+      const link = '\u001b]8;;https://example.com/very/long/target\u001b\\abcdef\u001b]8;;\u001b\\'
+      const msg: Message = { sn: 1, ts: 0, name: 'root', type: 'info', level: 2, args: [link] }
+      expect(Logger.format(exporter, msg)).toBe(link)
+    })
+
+    it('does not cut a truncated line inside a hyperlink', () => {
+      const exporter: Exporter = { maxLength: 3, export() {} }
+      const link = '\u001b]8;;https://example.com\u001b\\abcdef\u001b]8;;\u001b\\'
+      const msg: Message = { sn: 1, ts: 0, name: 'root', type: 'info', level: 2, args: [link] }
+      const output = Logger.format(exporter, msg)
+      // the target is gone from what is shown, and no half sequence survives: an
+      // OSC 8 that is opened and never closed keeps every later line inside the
+      // link, so the closer is part of "no half sequence"
+      expect(output).toBe('\u001b]8;;https://example.com\u001b\\abc...\u001b]8;;\u001b\\')
+      expect(output).to.not.match(/[\u001b\u0007]$/)
+    })
+
+    it('closes a BEL-terminated hyperlink left open at the cut', () => {
+      const exporter: Exporter = { maxLength: 3, export() {} }
+      const link = '\u001b]8;;https://example.com\u0007abcdef'
+      const msg: Message = { sn: 1, ts: 0, name: 'root', type: 'info', level: 2, args: [link] }
+      const output = Logger.format(exporter, msg)
+      expect(output).toBe('\u001b]8;;https://example.com\u0007abc...\u001b]8;;\u001b\\')
+    })
+
+    it('closes a colon-form SGR colour left open at the cut', () => {
+      const exporter: Exporter = { maxLength: 3, export() {} }
+      const msg: Message = { sn: 1, ts: 0, name: 'root', type: 'info', level: 2, args: ['\u001b[38:2::255:0:0mabcdef'] }
+      expect(Logger.format(exporter, msg)).toBe('\u001b[38:2::255:0:0mabc...\u001b[0m')
+    })
+  })
 })
