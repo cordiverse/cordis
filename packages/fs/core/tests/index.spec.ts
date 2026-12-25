@@ -276,6 +276,15 @@ describe('Fs', () => {
       }
     })
 
+    it('rejects unpaired surrogates before URL parsing can replace them', async () => {
+      const ctx = await setup('mem://bucket/')
+      for (const path of ['a\uD800b', ['dir', 'a\uDC00b'], 'mem://bucket/a\uD800b']) {
+        expect(() => ctx.std.fs.resolve(path)).to.throw(FsError).with.property('code', 'InvalidPath')
+      }
+      const name = '\uD83D\uDE80\uFFFD'
+      expect(decodeURIComponent(ctx.std.fs.resolve([name]).pathname)).to.equal('/' + name)
+    })
+
     // a file URL reads a first segment `C|` as the drive `C:`
     it('keeps the name `C|` in every segment', async () => {
       const ctx = await setup('mem://bucket/')

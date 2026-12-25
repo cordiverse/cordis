@@ -96,6 +96,10 @@ export function isUrl(path: string) {
 // A path or an array requires `base`.
 export function resolvePath(path: Path, base: URL | undefined): URL {
   if (path instanceof URL) return path
+  // The URL parser replaces unpaired surrogates with U+FFFD, which can name another entry.
+  if (typeof path === 'string' && !path.isWellFormed()) {
+    throw invalid(path, 'expected a well-formed string')
+  }
   if (typeof path === 'string' && isUrl(path)) {
     try {
       return new URL(path)
@@ -106,7 +110,7 @@ export function resolvePath(path: Path, base: URL | undefined): URL {
   if (!base) throw invalid(path, 'expected an absolute URL without a base URL')
   if (typeof path !== 'string') {
     for (const name of path) {
-      if (!name || name === '.' || name === '..' || name.includes('/')) {
+      if (!name || name === '.' || name === '..' || name.includes('/') || !name.isWellFormed()) {
         throw invalid(path, 'expected names of entries')
       }
     }
