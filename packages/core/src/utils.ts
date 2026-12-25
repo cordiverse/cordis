@@ -388,6 +388,7 @@ export const SuppressedError: SuppressedErrorConstructor = (globalThis as any).S
 
 /** @internal */
 export function buildStack(offset = 0) {
-  const outerError = new Error()
-  return () => outerError.stack!.split('\n').slice(3 + offset)
+  // Read the stack eagerly so V8 can release the captured frame receivers.
+  const stack = new Error().stack!
+  return () => stack.split('\n').slice(3 + offset)
 }
