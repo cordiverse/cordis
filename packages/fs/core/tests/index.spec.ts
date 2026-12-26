@@ -60,7 +60,7 @@ describe('Fs', () => {
   describe('mount', () => {
     it('rejects a prefix that is not a location', async () => {
       const ctx = await setup()
-      for (const prefix of ['mem://bucket/%2F', 'mem://bucket/a?x']) {
+      for (const prefix of ['mem://bucket/%2F', 'mem://bucket/a?x', 'mem://bucket/a\uD800b/']) {
         expect(() => ctx.std.fs.mount(prefix, fakeProvider())).to.throw(FsError).with.property('code', 'InvalidPath')
       }
     })
@@ -274,6 +274,15 @@ describe('Fs', () => {
       for (const names of [[''], ['.'], ['..'], ['a/b']]) {
         expect(() => ctx.std.fs.resolve(names)).to.throw(FsError).with.property('code', 'InvalidPath')
       }
+    })
+
+    it('rejects unpaired surrogates before URL parsing can replace them', async () => {
+      const ctx = await setup('mem://bucket/')
+      for (const path of ['a\uD800b', ['dir', 'a\uDC00b'], 'mem://bucket/a\uD800b']) {
+        expect(() => ctx.std.fs.resolve(path)).to.throw(FsError).with.property('code', 'InvalidPath')
+      }
+      const name = '\uD83D\uDE80\uFFFD'
+      expect(decodeURIComponent(ctx.std.fs.resolve([name]).pathname)).to.equal('/' + name)
     })
 
     // a file URL reads a first segment `C|` as the drive `C:`
@@ -516,6 +525,15 @@ describe('Fs', () => {
       expect(error).to.be.instanceOf(TypeError)
       expect(calls).to.deep.equal([])
     })
+
+    it('rejects a link target with an unpaired surrogate with `InvalidPath`', async () => {
+      const ctx = await setup()
+      const { calls, provider } = recorder()
+      ctx.std.fs.mount('mem:', provider)
+      expect(await code(ctx.std.fs.symlink('a\uD800b', 'mem://link'))).to.equal('InvalidPath')
+      expect(calls).to.deep.equal([])
+    })
+
     it('rejects an unknown access mode before forwarding it', async () => {
       const ctx = await setup()
       const { calls, provider } = recorder()
