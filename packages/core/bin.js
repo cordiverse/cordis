@@ -17,6 +17,6 @@ try {
   await fiber.ctx[Spec.hostKey].settle()
 } catch (error) {
   console.error(error)
-  await ctx.fiber.dispose().catch(() => {})
+  await ctx.fiber.dispose()
   process.exitCode = 1
 }
