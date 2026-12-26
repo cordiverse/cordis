@@ -259,6 +259,7 @@ describe('Logger', () => {
     expect(() => ctx['std:logger'].error(proxy)).not.toThrow()
     // a revoked proxy cannot be compared structurally
     expect(captured.map(m => m.args[0] === proxy)).toEqual([true])
+    expect(Logger.format({ export() {} }, captured[0])).toBe('[unformattable]')
   })
 
   it('logs a cause shared by aggregated errors once', async () => {
@@ -427,6 +428,24 @@ describe('Logger', () => {
       value.self = value
       value.other = value.shared
       expect(format('%o', value)).toBe('{"id":"1n","shared":{"a":1},"self":"[Circular]","other":{"a":1}}')
+    })
+
+    it('keeps the message and other arguments when the stack cannot be read', () => {
+      const error = new Error('original')
+      Object.defineProperty(error, 'stack', { configurable: true, value: Object.create(null) })
+      expect(format(error, 'extra')).toBe('original extra')
+
+      Object.defineProperty(error, 'stack', { configurable: true, get() { throw new Error('broken stack') } })
+      expect(format(error, 'extra')).toBe('original extra')
+
+      Object.defineProperty(error, 'message', { configurable: true, get() { throw new Error('broken message') } })
+      expect(format(error, 'extra')).toBe('[unformattable] extra')
+
+      const customExporter: Exporter = { formatters: { s: value => `[${value}]` }, export() {} }
+      expect(Logger.format(customExporter, { args: [error, 'extra'] } as Message)).toBe('[unformattable] extra')
+
+      error.toString = () => 'fallback'
+      expect(format(error, 'extra')).toBe('fallback extra')
     })
 
     it('does not throw on unformattable values', async () => {
