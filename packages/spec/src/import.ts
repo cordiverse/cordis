@@ -53,11 +53,12 @@ function resolveImporter(): Importer | undefined {
   const require = createRequire(import.meta.url)
   const id = 'internal/modules/esm/loader'
   let internal: any
-  if (process.execArgv.includes('--expose-internals')) {
-    try {
-      internal = require(id)
-    } catch {}
-  }
+  // Try the module rather than predict it from `process.execArgv`: Node accepts `_` for `-` in
+  // every flag, so `--expose_internals` reaches the module while a check for the
+  // hyphenated spelling says it cannot.
+  try {
+    internal = require(id)
+  } catch {}
   if (!internal) {
     try {
       internal = require('node-addon-require-builtin').requireBuiltin(id)
