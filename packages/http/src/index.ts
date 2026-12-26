@@ -1,6 +1,6 @@
 import { Context, EventEmitter, Service } from 'cordis'
 import type {} from '@cordisjs/logger'
-import { Awaitable, Binary, defineProperty, Dict, isNullable } from 'cosmokit'
+import { Awaitable, defineProperty, Dict, isNullable } from 'cosmokit'
 import { createRequire } from 'node:module'
 import fetchFile from '@cordisjs/fetch-file'
 import type { Dispatcher, HeadersInit, RequestInit, WebSocketInit } from 'undici'
@@ -365,21 +365,16 @@ export class Http extends Service<Http.Intercept> {
     // data: URL
     // https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Schemes/data
     this.on('fetch', async (url, init, config, next) => {
-      // data:[<media-type>][;base64],<data>
-      const capture = /^data:([^,]*),(.*)$/.exec(url.href)
+      const capture = /^data:([^,]*),/.exec(url.href)
       if (!capture) return next()
       if (init.method !== 'GET') {
         return new Response(null, { status: 405, statusText: 'Method Not Allowed' })
       }
-      let [, type, data] = capture
-      let bodyInit: BodyInit = data
-      if (type.endsWith(';base64')) {
-        type = type.slice(0, -7)
-        bodyInit = Binary.fromBase64(data)
-      } else {
-        bodyInit = decodeURIComponent(data)
-      }
-      return new Response(bodyInit, {
+      const response = await fetch(url, { signal: init.signal })
+      // Keep the declared type. Fetch defaults to text/plain when it is omitted,
+      // which would make the default decoder read binary data as text.
+      const type = capture[1].replace(/;base64$/i, '')
+      return new Response(response.body, {
         status: 200,
         statusText: 'OK',
         headers: { 'content-type': type },

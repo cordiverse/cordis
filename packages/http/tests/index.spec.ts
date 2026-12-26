@@ -174,6 +174,23 @@ describe('method', () => {
     expect(response.status).to.equal(200)
   })
 
+  it('reads binary data URLs as bytes', async () => {
+    for (const url of ['data:application/octet-stream,%FF%00', 'data:application/octet-stream;base64,%2FwA%3D']) {
+      const data = await ctx.std.http.get(url, { responseType: 'arraybuffer' })
+      expect(new Uint8Array(data)).to.deep.equal(new Uint8Array([255, 0]))
+    }
+  })
+
+  it('returns an ArrayBuffer when a data URL omits the media type', async () => {
+    const data = await ctx.std.http.get('data:;base64,/wA=')
+    expect(data).to.be.instanceOf(ArrayBuffer)
+    expect(new Uint8Array(data)).to.deep.equal(new Uint8Array([255, 0]))
+  })
+
+  it('keeps an escaped hash and excludes the fragment of a data URL', async () => {
+    expect(await ctx.std.http.get('data:text/plain,a%23b#fragment')).to.equal('a#b')
+  })
+
   it('rejects ws() during unloading before opening a connection', async () => {
     let created = 0
     ctx.std.http.on('websocket', () => {
