@@ -57,14 +57,14 @@ export function supervise(config: DaemonConfig, options: SuperviseOptions) {
       if (!exiting) timer?.refresh()
     } else if (message.type === 'exit') {
       exiting = true
-      if (!timer) return
-      // The worker exits by itself within `exitTimeout`, and may stop sending
+      // The worker exits by itself within `exitTimeout`, plus the heartbeat
+      // timeout when heartbeat monitoring is enabled, and may stop sending
       // heartbeats before that. It is killed only if it fails to exit, such as
       // when its event loop is blocked.
       clearTimeout(timer)
       timer = setTimeout(() => {
         kill('exit timeout')
-      }, (config.exitTimeout ?? DEFAULT_EXIT_TIMEOUT) + config.heartbeatTimeout!)
+      }, (config.exitTimeout ?? DEFAULT_EXIT_TIMEOUT) + (config.heartbeatTimeout ?? 0))
     }
   })
 
