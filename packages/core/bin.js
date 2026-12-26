@@ -8,14 +8,15 @@ import { Spec } from '@cordisjs/spec'
 
 const ctx = new Context()
 
-await ctx.use(Fs)
-await ctx.use(NodeFs)
-const fiber = await ctx.use(Include, {
-  path: './cordis.yml',
-})
 try {
+  await ctx.use(Fs)
+  await ctx.use(NodeFs)
+  const fiber = await ctx.use(Include, {
+    path: './cordis.yml',
+  })
   await fiber.ctx[Spec.hostKey].settle()
 } catch (error) {
-  ctx.logger.error(error)
+  console.error(error)
+  await ctx.fiber.dispose().catch(() => {})
   process.exitCode = 1
 }
