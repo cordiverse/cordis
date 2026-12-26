@@ -427,4 +427,117 @@ describe('Traceable caller', () => {
     expect(result.tag).toBe('derived')
     expect(result.caller).toBe(outerOrigin!)
   })
+
+  it('preserves the new caller context when re-tracing an existing traceable proxy', async () => {
+    const events: string[] = []
+
+    class Resource extends Service<{ tag?: string }> {
+      constructor(ctx: Context) {
+        super(ctx, 'resource')
+      }
+
+      acquire() {
+        const tag = this[Service.resolveIntercept]().tag ?? 'none'
+        this.ctx.effect(() => () => {
+          events.push(`dispose:${tag}`)
+        })
+        return tag
+      }
+    }
+
+    const root = new Context()
+    await root.use(Resource)
+
+    const fiberA = root.intercept('resource', { tag: 'a' }).inject(['resource'], async (ctxA) => {
+      const proxiedA = ctxA['resource'] as Resource
+      const fiberB = root.intercept('resource', { tag: 'b' }).use((ctxB) => {
+        // Event listeners re-trace arguments through `ServiceRegistry._bind` -> `getTraceable`.
+        ;(ctxB as any).on('retrace-test', (svc: Resource) => {
+          expect(svc.acquire()).toBe('b')
+        })
+      })
+      await fiberB
+
+      ;(ctxA as any).emit('retrace-test', proxiedA)
+      expect(events).toEqual([])
+
+      // Disposing B must run the effect registered during the re-traced call, not wait for A.
+      await fiberB.dispose()
+      expect(events).toEqual(['dispose:b'])
+    })
+    await fiberA
+    await fiberA.dispose()
+    await root.fiber.dispose()
+  })
+
+  it('caches traceable proxies and invalidates on method, ctx, and tracker changes', async () => {
+    class CacheProbe extends Service<{ step?: number }> {
+      value = 10
+      constructor(ctx: Context) {
+        super(ctx, 'cacheProbe')
+      }
+
+      read() {
+        return { value: this.value, step: this[Service.resolveIntercept]().step ?? 0 }
+      }
+
+      get doubled() {
+        return this.value * 2 + (this[Service.resolveIntercept]().step ?? 0)
+      }
+
+      write(next: number) {
+        this.value = next
+      }
+    }
+
+    const root = new Context()
+    await root.use(CacheProbe)
+
+    await root.inject({ cacheProbe: { step: 1 } } as any, (owner) => {
+      expect(owner['cacheProbe']).toBe(owner['cacheProbe'])
+      expect(Reflect.get(owner['cacheProbe'], 'read')).toBe(Reflect.get(owner['cacheProbe'], 'read'))
+
+      const a = owner.intercept('cacheProbe', { step: 2 })['cacheProbe'] as CacheProbe
+      const b = owner.intercept('cacheProbe', { step: 5 })['cacheProbe'] as CacheProbe
+      expect(a).not.toBe(b)
+      expect(a.read()).toEqual({ value: 10, step: 2 })
+      expect(b.read()).toEqual({ value: 10, step: 5 })
+      expect(Reflect.set(a, 'ctx', owner)).toBe(false)
+
+      // Monkey-patching a method invalidates by function identity; detached calls keep `thisArg`.
+      const original = Reflect.get(a, symbols.original) as CacheProbe
+      original.read = () => ({ value: 999, step: 0 })
+      expect(a.read().value).toBe(999)
+
+      const fake = { value: 0 }
+      ;(Reflect.get(a, 'write') as (this: { value: number }, next: number) => void).call(fake, 77)
+      expect(fake.value).toBe(77)
+
+      // Derived receiver via `Object.create(proxy)` falls back to uncached shadow semantics.
+      const derived = Object.create(b) as CacheProbe
+      expect(derived.doubled).toBe(25)
+      derived.value = 55
+      expect(derived.value).toBe(55)
+    })
+
+    // Tracker replacement and `ctx` reassignment invalidate cached shadow/proxy.
+    const ctxA = root.extend({ tag: 'a' })
+    const ctxB = root.extend({ tag: 'b' })
+    const holder: Record<string | symbol, any> = {
+      ctx: ctxA,
+      [Service.tracker]: { property: 'ctx' },
+      readDefSite() {
+        return Reflect.get(this.ctx, symbols.shadow)
+      },
+    }
+    root.provide('holder', holder)
+    const p1 = root['holder'] as typeof holder
+    expect(p1.readDefSite()).toBe(ctxA)
+    holder.ctx = ctxB
+    expect(p1.readDefSite()).toBe(ctxB)
+    holder[Service.tracker] = { property: 'ctx' }
+    expect(root['holder']).not.toBe(p1)
+
+    await root.fiber.dispose()
+  })
 })

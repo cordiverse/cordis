@@ -166,6 +166,14 @@ export namespace ServiceRegistry {
 
 export interface ServiceRegistry extends Pick<EventEmitter<ServiceRegistry.Events>, 'on'> {}
 
+function resolveService(ctx: Context, defSite: Context, prop: string, error: Error) {
+  const result = locate(defSite, prop)
+  if (!result) throw error
+  if (result.impl) return getTraceable(ctx, result.impl.value)
+  error.message = `cannot get required service "${prop}" in inactive context`
+  throw error
+}
+
 /**
  * Service registry installed as `ctx[Context.services]`, managing service registration, resolution and notifications.
  * @instance services
@@ -198,13 +206,9 @@ export class ServiceRegistry {
         // a fiber-less def site cannot declare `inject` at all, so it keeps the unchecked root access.
         const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
         if (!defSite.fiber.runtime) return getTraceable(ctx, ctx[symbols.services]._getImpl(prop, false)?.value)
-        return target[symbols.services]['_events'].cascade('get', ctx, prop, error, () => {
-          const result = locate(defSite, prop)
-          if (!result) throw error
-          if (result.impl) return getTraceable(ctx, result.impl.value)
-          error.message = `cannot get required service "${prop}" in inactive context`
-          throw error
-        })
+        const events = target[symbols.services]['_events']
+        if (!events['_hooks']['get']?.length) return resolveService(ctx, defSite, prop, error)
+        return events.cascade('get', ctx, prop, error, () => resolveService(ctx, defSite, prop, error))
       } catch (e: any) {
         throw e === error ? enhanceAccessError(e) : e
       }
