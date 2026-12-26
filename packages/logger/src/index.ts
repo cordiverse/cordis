@@ -197,9 +197,18 @@ export class Logger {
     const args = message.args.slice()
     const first = args[0]
     if (isError(first)) {
-      let stack: string | undefined
-      try { stack = first.stack } catch {}
-      args[0] = stack || safeFormat(first, () => first.message, false)
+      let text: string | undefined
+      try {
+        const value = first.stack
+        if (value) text = String(value)
+      } catch {}
+      if (!text) {
+        try {
+          const value = first.message
+          if (value) text = String(value)
+        } catch {}
+      }
+      if (text) args[0] = text
       args.unshift('%s')
     } else if (typeof first !== 'string') {
       args.unshift('%o')

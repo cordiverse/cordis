@@ -432,11 +432,20 @@ describe('Logger', () => {
 
     it('keeps the message and other arguments when the stack cannot be read', () => {
       const error = new Error('original')
-      Object.defineProperty(error, 'stack', { get() { throw new Error('broken stack') } })
+      Object.defineProperty(error, 'stack', { configurable: true, value: Object.create(null) })
       expect(format(error, 'extra')).toBe('original extra')
 
-      Object.defineProperty(error, 'message', { get() { throw new Error('broken message') } })
+      Object.defineProperty(error, 'stack', { configurable: true, get() { throw new Error('broken stack') } })
+      expect(format(error, 'extra')).toBe('original extra')
+
+      Object.defineProperty(error, 'message', { configurable: true, get() { throw new Error('broken message') } })
       expect(format(error, 'extra')).toBe('[unformattable] extra')
+
+      const customExporter: Exporter = { formatters: { s: value => `[${value}]` }, export() {} }
+      expect(Logger.format(customExporter, { args: [error, 'extra'] } as Message)).toBe('[unformattable] extra')
+
+      error.toString = () => 'fallback'
+      expect(format(error, 'extra')).toBe('fallback extra')
     })
 
     it('does not throw on unformattable values', async () => {
