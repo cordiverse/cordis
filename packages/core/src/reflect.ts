@@ -1,7 +1,7 @@
 import { defineProperty, Dict, isNullable } from 'cosmokit'
 import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
-import { getTraceable, symbols, withProps } from './utils.ts'
+import { getTraceable, getUseSite, symbols, withProps } from './utils.ts'
 import type { Disposable, Fiber } from './fiber.ts'
 
 declare module './context.ts' {
@@ -212,13 +212,16 @@ export class ServiceRegistry {
 
     set: (target, prop, value, ctx: Context) => {
       if (isSpecialProperty(prop)) {
-        return Reflect.set(target, prop, value, ctx)
+        // a shadow is dropped when the call returns, so write on its use site
+        return Reflect.set(target, prop, value, getUseSite(ctx))
       }
 
       const error = createAccessError(`cannot set property "${prop}" without provide`)
       const def = target[symbols.services].props[prop]
       if (!def) {
-        if (!ctx.fiber.runtime) return Reflect.set(target, prop, value, ctx)
+        // a runtime-less context keeps its own properties; a shadow is dropped
+        // when the call returns, so a write into it would be lost
+        if (!ctx.fiber.runtime && !ctx[symbols.shadow]) return Reflect.set(target, prop, value, ctx)
         throw enhanceAccessError(error)
       }
 
