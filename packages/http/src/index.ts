@@ -1,7 +1,7 @@
 import { Context, EventEmitter, Service } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { Awaitable, Binary, defineProperty, Dict, isNullable } from 'cosmokit'
-import { createRequire } from 'node:module'
+import { createRequire, isBuiltin } from 'node:module'
 import fetchFile from '@cordisjs/fetch-file'
 import type { Dispatcher, HeadersInit, RequestInit, WebSocketInit } from 'undici'
 import z from 'schemastery'
@@ -289,7 +289,7 @@ export class Http extends Service<Http.Intercept> {
 
     const require = createRequire(import.meta.url)
     try {
-      if (process.execArgv.includes('--expose-internals')) {
+      if (isBuiltin('internal/deps/undici/undici')) {
         this._undici = require('internal/deps/undici/undici')
         setupInternalUndici(this._undici)
       } else {
