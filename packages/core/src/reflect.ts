@@ -2,7 +2,7 @@ import { defineProperty, Dict, isNullable } from 'cosmokit'
 import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
 import { getTraceable, symbols, withProps } from './utils.ts'
-import type { Disposable, Fiber } from './fiber.ts'
+import { type Disposable, type Fiber, FiberState } from './fiber.ts'
 
 declare module './context.ts' {
   interface Context extends Pick<ServiceRegistry, 'get' | 'set' | 'provide'> {}
@@ -352,8 +352,13 @@ export class ServiceRegistry {
       this.ctx[symbols.root][symbols.isolate][name] ??= Symbol(name)
       const key = this.ctx[symbols.isolate][name]
       const impl: Impl = { name, value, ctx: this.ctx, check, isolate: key, dependents: new Set() }
-      if (this.store[key]) {
-        throw new Error(`service "${name}" has been registered at <${this.store[key].ctx.fiber.name}>`)
+      const existing = this.store[key]
+      // A provider that is still unloading keeps its binding in the store for the
+      // dependents that have not released it yet. Those dependents keep the retired
+      // impl in their committed view, so the key is already admissible for a
+      // replacement: retiring and replacing must not fail the newcomer.
+      if (existing && (existing.ctx.fiber === this.ctx.fiber || existing.ctx.fiber.state !== FiberState.UNLOADING)) {
+        throw new Error(`service "${name}" has been registered at <${existing.ctx.fiber.name}>`)
       }
       this.store[key] = impl
       this.ctx.fiber['_provisions'].add(impl)
