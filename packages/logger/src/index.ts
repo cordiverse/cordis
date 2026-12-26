@@ -73,6 +73,15 @@ function stringify(value: any) {
   })
 }
 
+// A revoked proxy throws on `instanceof`. Let the object formatter handle it.
+function isError(value: any): value is Error {
+  try {
+    return value instanceof Error
+  } catch {
+    return false
+  }
+}
+
 // Format a value without throwing. A failed formatter falls back to `String(value)` only if
 // `reveal` is set, since a formatter provided by an exporter may exist to hide the value.
 function safeFormat(value: any, format: () => any, reveal: boolean) {
@@ -186,10 +195,13 @@ export class Logger {
    */
   static format(exporter: Exporter, message: Message): string {
     const args = message.args.slice()
-    if (args[0] instanceof Error) {
-      args[0] = args[0].stack || args[0].message
+    const first = args[0]
+    if (isError(first)) {
+      let stack: string | undefined
+      try { stack = first.stack } catch {}
+      args[0] = stack || safeFormat(first, () => first.message, false)
       args.unshift('%s')
-    } else if (typeof args[0] !== 'string') {
+    } else if (typeof first !== 'string') {
       args.unshift('%o')
     }
 
