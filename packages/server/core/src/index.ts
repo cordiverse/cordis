@@ -441,7 +441,10 @@ namespace Server {
 
   export interface Events {
     /**
-     * Dispatched for each incoming HTTP request with a well-formed path; default route matching runs at the end of the chain.
+     * Dispatched for incoming HTTP requests with a well-formed path. The default
+     * route matching listener is registered first, so listeners added with `on()`
+     * run after it and only receive requests that route matching does not handle;
+     * use `use()` to prepend a listener before route matching.
      * @experimental
      * @dispatch cascade
      */
