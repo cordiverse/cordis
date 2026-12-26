@@ -1,5 +1,5 @@
 import { composeError } from 'cordis'
-import { createRequire } from 'node:module'
+import { createRequire, isBuiltin } from 'node:module'
 import { normalize } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -53,7 +53,7 @@ function resolveImporter(): Importer | undefined {
   const require = createRequire(import.meta.url)
   const id = 'internal/modules/esm/loader'
   let internal: any
-  if (process.execArgv.includes('--expose-internals')) {
+  if (isBuiltin(id)) {
     try {
       internal = require(id)
     } catch {}
