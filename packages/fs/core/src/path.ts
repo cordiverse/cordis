@@ -4,7 +4,8 @@ import { FsError } from './error.ts'
  * A location given to `@cordisjs/fs`. A `URL` is taken as it is. A string
  * with a scheme of at least two characters, such as `memory:`, is an absolute
  * URL. Any other string is a path, and an array is a list of names; both are
- * resolved against a base URL, which names a directory.
+ * resolved against a base URL, which names a directory. Any string containing
+ * an unpaired surrogate fails with `InvalidPath`.
  *
  * In a path, `/` and `\` separate the names, `.` and `..` name the directory
  * and its parent, a leading separator starts at the root of the base URL, and

@@ -60,7 +60,7 @@ describe('Fs', () => {
   describe('mount', () => {
     it('rejects a prefix that is not a location', async () => {
       const ctx = await setup()
-      for (const prefix of ['mem://bucket/%2F', 'mem://bucket/a?x']) {
+      for (const prefix of ['mem://bucket/%2F', 'mem://bucket/a?x', 'mem://bucket/a\uD800b/']) {
         expect(() => ctx.std.fs.mount(prefix, fakeProvider())).to.throw(FsError).with.property('code', 'InvalidPath')
       }
     })
@@ -525,6 +525,15 @@ describe('Fs', () => {
       expect(error).to.be.instanceOf(TypeError)
       expect(calls).to.deep.equal([])
     })
+
+    it('rejects a link target with an unpaired surrogate with `InvalidPath`', async () => {
+      const ctx = await setup()
+      const { calls, provider } = recorder()
+      ctx.std.fs.mount('mem:', provider)
+      expect(await code(ctx.std.fs.symlink('a\uD800b', 'mem://link'))).to.equal('InvalidPath')
+      expect(calls).to.deep.equal([])
+    })
+
     it('rejects an unknown access mode before forwarding it', async () => {
       const ctx = await setup()
       const { calls, provider } = recorder()
