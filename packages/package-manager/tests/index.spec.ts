@@ -1,13 +1,14 @@
 import { Context } from 'cordis'
 import Fs from '@cordisjs/fs'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, relative, sep } from 'node:path'
+import { basename, delimiter, dirname, join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import PackageManager from '../src/index.ts'
-import { adapters, AgentKind, AgentLayout } from '../src/agent.ts'
+import { adapters, AgentKind, AgentLayout, detectAgent } from '../src/agent.ts'
+import { RunError } from '../src/process.ts'
 import { createEnv, run, which } from '../src/process.ts'
 import { Registry } from './registry.ts'
 
@@ -170,8 +171,8 @@ const preconditions: [string, Fixture, Record<string, string>, object?][] = [
 /**
  * Fetches every agent that the tests start through Corepack. A download that
  * Corepack starts on the first use of an agent has no timeout, so a stalled
- * connection would fail the first test that uses it at the 60-second limit of
- * detecting the agent. Each attempt fails after 60 seconds without output.
+ * connection would fail the first test that uses it at the agent-detection timeout.
+ * Each prefetch attempt fails after 60 seconds without output.
  */
 async function prefetchAgents() {
   const specs = new Set<string>()
@@ -435,6 +436,49 @@ describe.each(fixtures)('$name', (fixture) => {
       await pm.install({ 'local-alias': null })
     }
   })
+})
+
+describe('the configured timeout', () => {
+  // Before it installs, the agent reads the version and the layout through
+  // `run()` calls; the version read is a 3.8 MB download on a cold Corepack
+  // store. All of them take the configured timeout.
+  it('applies the configured timeout to the version probe', async () => {
+    const root = new Context()
+    const dir = createProject({ 'package.json': JSON.stringify({ name: 'project', packageManager: await fixture('npm').packageManager() }) })
+    await root.use(Fs, { baseUrl: pathToFileURL(dir).href })
+    await root.use(PackageManager, { timeout: 1 })
+    let ctx!: Context
+    await root.inject(['std:packageManager'], (inner) => { ctx = inner })
+    const error = await ctx.std.packageManager.agent().catch((error) => error)
+    expect(error).to.be.instanceOf(RunError)
+    expect(error.message).to.contain('produced no output')
+  }, 30000)
+
+  it('applies the configured timeout to a layout probe', async () => {
+    // a fake `npm` that answers `--version` at once and then stays silent
+    const bin = join(temp, 'layout-timeout-bin')
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, 'npm'), '#!/usr/bin/env node\nif (process.argv[2] === \'--version\') { console.log(\'10.0.0\'); process.exit(0) }\nsetInterval(() => {}, 1000)\n')
+    chmodSync(join(bin, 'npm'), 0o755)
+    writeFileSync(join(bin, 'npm.cmd'), '@echo off\r\nif "%~1"=="--version" (\r\necho 10.0.0\r\nexit /b 0\r\n)\r\nnode -e "setInterval(() => {}, 1000)"\r\n')
+    const dir = createProject({ 'package.json': JSON.stringify({ name: 'project', packageManager: 'npm@10.0.0' }) })
+    const path = `${bin}${delimiter}${process.env.PATH}`
+    const error = await detectAgent(dir, { ...createEnv(), PATH: path, Path: path }, 150).catch((error) => error)
+    expect(error).to.be.instanceOf(RunError)
+    expect(error.message).to.contain('produced no output')
+  }, 30000)
+
+  it('applies the configured timeout when install detects the agent', async () => {
+    const root = new Context()
+    const dir = createProject({ 'package.json': JSON.stringify({ name: 'project', packageManager: await fixture('npm').packageManager() }) })
+    await root.use(Fs, { baseUrl: pathToFileURL(dir).href })
+    await root.use(PackageManager, { timeout: 1 })
+    let ctx!: Context
+    await root.inject(['std:packageManager'], (inner) => { ctx = inner })
+    const error = await ctx.std.packageManager.install({}).catch((error) => error)
+    expect(error).to.be.instanceOf(RunError)
+    expect(error.message).to.contain('produced no output')
+  }, 30000)
 })
 
 describe('preconditions', () => {

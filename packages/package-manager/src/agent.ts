@@ -46,7 +46,7 @@ export interface Adapter {
   /** the other files of the project root that are restored after a failed installation */
   restoredFiles: string[]
   /** Detect the layout, and reject an unsupported one before the project is modified. */
-  detectLayout(info: Omit<AgentInfo, 'layout'>, root: string, env: Env, manifest: any): Promise<Layout>
+  detectLayout(info: Omit<AgentInfo, 'layout'>, root: string, env: Env, manifest: any, timeout: number): Promise<Layout>
 }
 
 type PartialInfo = Omit<AgentInfo, 'layout'>
@@ -58,8 +58,8 @@ export interface Agent {
   readState(): Promise<InstallState>
 }
 
-async function getConfig(info: PartialInfo, root: string, env: Env, key: string) {
-  const { stdout } = await run(info.executable, ['config', 'get', key], { cwd: root, env, timeout: 60000 })
+async function getConfig(info: PartialInfo, root: string, env: Env, key: string, timeout: number) {
+  const { stdout } = await run(info.executable, ['config', 'get', key], { cwd: root, env, timeout })
   return stdout.trim().split(/\r?\n/).pop()?.trim()
 }
 
@@ -70,8 +70,8 @@ function selectOption<T>(info: PartialInfo, key: string, value: string | undefin
   throw new Error(`${info.spec} is configured with ${key} "${value}", only ${expected} is supported`)
 }
 
-async function getYarnClassicLayout(info: PartialInfo, root: string, env: Env, manifest: any) {
-  const { stdout } = await run(info.executable, ['config', 'list', '--json'], { cwd: root, env, timeout: 60000 })
+async function getYarnClassicLayout(info: PartialInfo, root: string, env: Env, manifest: any, timeout: number) {
+  const { stdout } = await run(info.executable, ['config', 'list', '--json'], { cwd: root, env, timeout })
   // the yarn configuration, then the npm configuration
   const [yarnrc = {}, npmrc = {}] = stdout.split(/\r?\n/).flatMap((line) => {
     try {
@@ -112,8 +112,8 @@ export const adapters: Record<AgentKind, Adapter> = {
     recoverArgs: ['install', '--no-audit', '--no-fund', '--prefer-offline'],
     lockfiles: ['package-lock.json', 'npm-shrinkwrap.json'],
     restoredFiles: ['.npmrc'],
-    async detectLayout(info, root, env) {
-      return selectOption(info, 'install-strategy', await getConfig(info, root, env, 'install-strategy'), {
+    async detectLayout(info, root, env, _manifest, timeout) {
+      return selectOption(info, 'install-strategy', await getConfig(info, root, env, 'install-strategy', timeout), {
         hoisted: { name: 'hoisted', readState: readNpmState },
       })
     },
@@ -128,8 +128,8 @@ export const adapters: Record<AgentKind, Adapter> = {
     recoverArgs: ['install', '--frozen-lockfile', '--prefer-offline', '--config.confirmModulesPurge=false', '--config.optimisticRepeatInstall=false'],
     lockfiles: ['pnpm-lock.yaml'],
     restoredFiles: ['pnpm-workspace.yaml', '.npmrc'],
-    async detectLayout(info, root, env) {
-      const linker = await getConfig(info, root, env, 'node-linker')
+    async detectLayout(info, root, env, _manifest, timeout) {
+      const linker = await getConfig(info, root, env, 'node-linker', timeout)
       // pnpm prints `undefined` for the default
       const layout = selectOption<AgentLayout>(info, 'node-linker', linker === 'undefined' ? 'isolated' : linker, {
         hoisted: 'hoisted',
@@ -141,7 +141,7 @@ export const adapters: Record<AgentKind, Adapter> = {
         const [min, max] = PNPM_ISOLATED_VERSIONS
         throw new Error(`${info.spec} is configured with node-linker "isolated", which is only supported for pnpm >=${min} <${max}`)
       }
-      if (await getConfig(info, root, env, 'enable-global-virtual-store') === 'true') {
+      if (await getConfig(info, root, env, 'enable-global-virtual-store', timeout) === 'true') {
         throw new Error(`${info.spec} is configured with enable-global-virtual-store, only a virtual store in the project is supported`)
       }
       return { name: 'isolated', readState: readPnpmIsolatedState }
@@ -152,8 +152,8 @@ export const adapters: Record<AgentKind, Adapter> = {
     recoverArgs: ['install', '--non-interactive', '--frozen-lockfile', '--prefer-offline'],
     lockfiles: ['yarn.lock'],
     restoredFiles: ['.yarnrc', '.npmrc'],
-    async detectLayout(info, root, env, manifest) {
-      const { pnp, modulesFolder, metaFolder } = await getYarnClassicLayout(info, root, env, manifest)
+    async detectLayout(info, root, env, manifest, timeout) {
+      const { pnp, modulesFolder, metaFolder } = await getYarnClassicLayout(info, root, env, manifest, timeout)
       if (pnp) {
         throw new Error(`${info.spec} is configured with Plug'n'Play, only node_modules is supported`)
       }
@@ -173,8 +173,8 @@ export const adapters: Record<AgentKind, Adapter> = {
     recoverArgs: ['install', '--immutable'],
     lockfiles: ['yarn.lock'],
     restoredFiles: ['.yarnrc.yml', '.yarn/install-state.gz'],
-    async detectLayout(info, root, env) {
-      const layout = selectOption<AgentLayout>(info, 'nodeLinker', await getConfig(info, root, env, 'nodeLinker'), {
+    async detectLayout(info, root, env, _manifest, timeout) {
+      const layout = selectOption<AgentLayout>(info, 'nodeLinker', await getConfig(info, root, env, 'nodeLinker', timeout), {
         'node-modules': 'hoisted',
         'pnpm': 'isolated',
       })
@@ -183,13 +183,13 @@ export const adapters: Record<AgentKind, Adapter> = {
         const [min, max] = YARN_PNPM_LINKER_VERSIONS
         throw new Error(`${info.spec} is configured with nodeLinker "pnpm", which is only supported for yarn >=${min} <${max}`)
       }
-      const installStatePath = resolve(root, await getConfig(info, root, env, 'installStatePath') || '.yarn/install-state.gz')
+      const installStatePath = resolve(root, await getConfig(info, root, env, 'installStatePath', timeout) || '.yarn/install-state.gz')
       return { name: 'isolated', readState: root => readYarnBerryIsolatedState(root, installStatePath) }
     },
   },
 }
 
-export async function detectAgent(root: string, env: Env): Promise<Agent> {
+export async function detectAgent(root: string, env: Env, timeout: number): Promise<Agent> {
   const manifestPath = resolve(root, 'package.json')
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
   const spec = manifest.packageManager
@@ -205,7 +205,7 @@ export async function detectAgent(root: string, env: Env): Promise<Agent> {
 
   const executable = which(name, env)
   if (!executable) throw new Error(`${name} is not found in PATH`)
-  const { stdout } = await run(executable, ['--version'], { cwd: root, env, timeout: 60000 })
+  const { stdout } = await run(executable, ['--version'], { cwd: root, env, timeout })
   const version = stdout.trim().split(/\r?\n/).pop()!.trim()
   if (+version.split('.')[0] !== major) {
     throw new Error(`${executable} reports version ${version}, which does not match "${spec}"`)
@@ -214,6 +214,6 @@ export async function detectAgent(root: string, env: Env): Promise<Agent> {
   const kind: AgentKind = name !== 'yarn' ? name : major === 1 ? 'yarn-classic' : 'yarn-berry'
   const partial: PartialInfo = { kind, name, spec, version, executable }
   const adapter = adapters[kind]
-  const layout = await adapter.detectLayout(partial, root, env, manifest)
+  const layout = await adapter.detectLayout(partial, root, env, manifest, timeout)
   return { info: { ...partial, layout: layout.name }, adapter, readState: () => layout.readState(root) }
 }
