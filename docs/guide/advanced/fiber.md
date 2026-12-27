@@ -199,9 +199,9 @@ Caveats:
 
 ### Abort Signal
 
-`fiber.signal` is an [`AbortSignal`](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal) that aborts as soon as the fiber starts unloading. A new signal is created each time the fiber enters `LOADING`.
+`fiber.signal` is an [`AbortSignal`](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal) created each time the fiber enters `LOADING` (and already aborted when the fiber is not live). It aborts synchronously when the fiber starts unloading, or earlier if a restart or disposal interrupts an in-flight load or update.
 
-A task that ignores `fiber.signal` runs to completion before the fiber's effects are reverted. To stop work earlier during unloading, pass `ctx.fiber.signal` to cancellable operations or check `signal.aborted` at checkpoints:
+Cancellation is cooperative: unloading waits for active tasks to settle before reverting effects, and an aborted load or update finishes before unloading begins. Pass `ctx.fiber.signal` to cancellable operations or check `signal.aborted` at checkpoints to stop work early:
 
 ```ts twoslash
 import { Context, EventEmitter } from 'cordis'
@@ -227,3 +227,5 @@ ctx.archive.on('sync', async (url) => {
   })
 })
 ```
+
+During loading or updating, throwing or rejecting with `signal.reason` (for example, via `signal.throwIfAborted()`) is treated as cancellation rather than an error. Because `signal` aborts synchronously during lifecycle transitions, abort listeners must not change the fiber's state (for example, by calling `fiber.restart()` or `fiber.dispose()`).
