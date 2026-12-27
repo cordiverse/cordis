@@ -1,9 +1,9 @@
-import { composeError, Context, Fiber, FiberError, FiberState, Inject } from 'cordis'
+import { Context, Fiber, FiberError, FiberState, Inject } from 'cordis'
 import type {} from '@cordisjs/logger'
 import type {} from '@cordisjs/fs'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
-import { evaluate, formatLocation, interpolate, isJsExpr, isRawValue, JsExpr, SourceLocation, swap } from './expression.ts'
+import { enhanceStack, evaluate, formatLocation, interpolate, isJsExpr, isRawValue, JsExpr, SourceLocation, swap } from './expression.ts'
 import { callHost, isObject, SpecRuntime } from './runtime.ts'
 
 export { isJsExpr, isRawValue } from './expression.ts'
@@ -354,6 +354,16 @@ export class Spec {
     return [...frames, ...this.ctx.fiber.options.getStack?.() ?? []]
   }
 
+  private _fieldError(error: Error, field: string) {
+    enhanceStack(error, this._getStack, () => {
+      const location = this._locate?.([field])
+      const where = location ? `${field}, ${formatLocation(location)}` : field
+      error.message += ` (at ${where})`
+      return [error.toString()]
+    })
+    return error
+  }
+
   private _update(next: SpecConfig) {
     const prev = this.config
     this.config = next
@@ -398,12 +408,9 @@ export class Spec {
   /** Evaluate `inject` into `_inject`, which is `undefined` on failure. */
   private _resolveInject(inject: SpecConfig['inject']) {
     try {
-      const value = composeError(
-        () => interpolate(this.ctx, inject, ['inject'], this._locate, this._getStack),
-        this._getStack,
-      )
+      const value = interpolate(this.ctx, inject, ['inject'], this._locate, this._getStack)
       if (!isNullable(value) && typeof value !== 'object') {
-        throw new TypeError('inject must evaluate to an array or an object')
+        throw this._fieldError(new TypeError('inject must evaluate to an array or an object'), 'inject')
       }
       this._inject = Inject.resolve(value)
     } catch (error) {

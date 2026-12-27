@@ -1,6 +1,6 @@
-import { Component, composeError, Context, Fiber, FiberError, UpdateSupersededError, ValidationError } from 'cordis'
+import { Component, Context, Fiber, FiberError, UpdateSupersededError, ValidationError } from 'cordis'
 import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
-import { formatIssues, formatLocation, interpolate, relocate, swap } from './expression.ts'
+import { enhanceStack, formatIssues, formatLocation, interpolate, swap } from './expression.ts'
 import { importModule, ModuleNotFoundError, unwrapExports } from './import.ts'
 import { Spec, SpecConfig, SpecHost } from './index.ts'
 
@@ -103,11 +103,10 @@ export class SpecRuntime {
     this._report('reload', fiber!)
     const config = this._latestConfig = cloneConfig(next.config)
     this._pendingConfigs.add(config)
-    fiber!.update(config).catch((error) => {
+    fiber!.update(config, { getStack: this.spec['_getStack'] }).catch((error) => {
       this._pendingConfigs.delete(config)
-      if (!UpdateSupersededError.is(error) && !FiberError.is(error)) {
-        this.spec.host.ctx.get('std:logger')?.error(error)
-      }
+      if (UpdateSupersededError.is(error) || FiberError.is(error)) return
+      this.spec.host.ctx.get('std:logger')?.error(error)
     })
   }
 
@@ -128,18 +127,25 @@ export class SpecRuntime {
   }
 
   private _traceValidation(error: ValidationError) {
-    const locate = this.spec['_locate']
-    const frames = this.spec['_getStack']()
-    if (!locate || !frames.length) return
-    const issues = error.issues.map(({ message, path }) => ({ message, path: ValidationError.normalizePath(path) }))
-    relocate(error, formatIssues('invalid config', issues, path => locate(['config', ...path])), frames)
+    enhanceStack(error, this.spec['_getStack'], () => {
+      const issues = error.issues.map(({ message, path }) => ({ message, path: ValidationError.normalizePath(path) }))
+      error.message = formatIssues('invalid config', issues, path => this.spec['_locate']?.(['config', ...path]))
+      return [error.toString()]
+    })
   }
 
-  private _traceImport(error: ModuleNotFoundError) {
-    const location = this.spec['_locate']?.(['name'])
-    if (!location) return
-    const [first, ...hints] = error.message.split('\n')
-    relocate(error, [`${first} (at name, ${formatLocation(location)})`, ...hints].join('\n'), this.spec['_getStack']())
+  private _traceImport(error: unknown) {
+    enhanceStack(error, this.spec['_getStack'], (stack) => {
+      const location = this.spec['_locate']?.(['name'])
+      if (error instanceof ModuleNotFoundError) {
+        if (location) {
+          const [first, ...hints] = error.message.split('\n')
+          error.message = [`${first} (at name, ${formatLocation(location)})`, ...hints].join('\n')
+        }
+        return [error.toString()]
+      }
+      return location ? [stack, `    at name (${formatLocation(location)})`] : [stack]
+    })
   }
 
   private _report(type: 'apply' | 'reload' | 'unload', fiber: Fiber) {
@@ -172,10 +178,7 @@ export class SpecRuntime {
   private _resolveDisabled(disabled: SpecConfig['disabled']) {
     const spec = this.spec
     try {
-      this._disabled = !!composeError(
-        () => interpolate(this.ctx, disabled, ['disabled'], spec['_locate'], spec['_getStack']),
-        spec['_getStack'],
-      )
+      this._disabled = !!interpolate(this.ctx, disabled, ['disabled'], spec['_locate'], spec['_getStack'])
     } catch (error) {
       this._fail(error)
       this._disabled = undefined
@@ -185,14 +188,11 @@ export class SpecRuntime {
   private _resolveIntercept(intercept: SpecConfig['intercept']) {
     const spec = this.spec
     try {
-      const value = composeError(
-        () => interpolate(this.ctx, intercept, ['intercept'], spec['_locate'], spec['_getStack']),
-        spec['_getStack'],
-      )
+      const value = interpolate(this.ctx, intercept, ['intercept'], spec['_locate'], spec['_getStack'])
       const target = this._intercept ?? Object.create(this.ctx[Context.intercept])
       Object.setPrototypeOf(target, this.ctx[Context.intercept])
       if (!isNullable(value) && !isObject(value)) {
-        throw new TypeError('intercept must evaluate to an object')
+        throw spec['_fieldError'](new TypeError('intercept must evaluate to an object'), 'intercept')
       }
       swap(target, value)
       this._intercept = target
@@ -219,7 +219,7 @@ export class SpecRuntime {
     ;(async () => {
       try {
         const [exports] = await Promise.all([
-          importModule(name, spec['_baseUrl'], spec['_getStack']),
+          importModule(name, spec['_baseUrl']),
           // the previous inner fiber, if any, is unloading
           spec['_innerFiber']?.settle(),
         ])
@@ -227,7 +227,7 @@ export class SpecRuntime {
         this._start(unwrapExports(exports))
       } catch (error) {
         if (cancelled()) return
-        if (error instanceof ModuleNotFoundError) this._traceImport(error)
+        this._traceImport(error)
         this._fail(error)
       } finally {
         if (this._importTask === task) this._importTask = undefined
@@ -247,15 +247,20 @@ export class SpecRuntime {
       config(config, validate) {
         const isDeclared = Object.is(config, self._latestConfig)
         const locate = isDeclared ? spec['_locate'] : undefined
-        const onError = (error: unknown) => {
-          if (isDeclared && Object.is(config, self._latestConfig) && ValidationError.is(error)) self._traceValidation(error)
+        const interpolated = interpolate(evalCtx, config, ['config'], locate, spec['_getStack'])
+
+        const onValidationError = (error: unknown) => {
+          if (isDeclared && Object.is(config, self._latestConfig) && ValidationError.is(error)) {
+            self._traceValidation(error)
+          }
           throw error
         }
+
         try {
-          const value = validate(interpolate(evalCtx, config, ['config'], locate, spec['_getStack']))
-          return isThenable(value) ? Promise.resolve(value).catch(onError) : value
+          const value = validate(interpolated)
+          return isThenable(value) ? Promise.resolve(value).catch(onValidationError) : value
         } catch (error) {
-          onError(error)
+          onValidationError(error)
         }
       },
       commit(config) {

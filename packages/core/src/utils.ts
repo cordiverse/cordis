@@ -289,61 +289,30 @@ export function createCallable(name: string, proto: {}, tracker: Tracker) {
   return Object.setPrototypeOf(self, proto)
 }
 
-/** @experimental */
-export interface StackInfo {
-  offset: number
-  error: Error
+// V8 may qualify a method with its receiver and append an alias.
+const BOUNDARY = '__cordis_boundary__'
+const BOUNDARY_FRAME = new RegExp(`^ +at (?:async )?(?:\\S+\\.)?${BOUNDARY} (?:\\[as .+?\\] )?\\(`)
+
+// Prefer `function` for callbacks with parameters: tsx may label an arrow's frame with a parameter name.
+/** @internal */
+export function boundary<T extends Function>(fn: T, enabled = true): T {
+  if (enabled) Object.defineProperty(fn, 'name', { value: BOUNDARY })
+  return fn
 }
 
-function handleError(info: StackInfo, reason: any, getStack: () => string[]): never {
-  // a value without a stack is thrown as it is, and wrapped by `formatError()` when reported
-  if (typeof reason?.stack !== 'string') throw reason
-
-  // long stack trace
-  const innerLines = info.error.stack!.split('\n')
-  const lines: string[] = reason.stack.split('\n')
-  let index = lines.indexOf(innerLines[2])
-  if (index === -1) throw reason
-
-  index -= info.offset
-  while (index > 0) {
-    if (!lines[index - 1].endsWith(' (<anonymous>)')) break
-    index -= 1
-  }
-  lines.splice(index, Infinity, ...getStack())
-  reason.stack = lines.join('\n')
-  throw reason
-}
-
-/**
- * Run `callback` and splice outer stack frames from `getStack` into any
- * synchronous or asynchronous error carrying a `stack` property.
- * @experimental
- */
-export function composeError<T>(callback: (info: StackInfo) => T, getStack = buildStack()): T {
-  const info: StackInfo = { offset: 1, error: new Error() }
-
-  try {
-    const result: any = callback(info)
-    if (isObject(result) && 'then' in result) {
-      return (result as any).then(undefined, (reason) => handleError(info, reason, getStack)) as T
-    } else {
-      return result
-    }
-  } catch (reason: any) {
-    handleError(info, reason, getStack)
-  }
+function trimStack(lines: string[], getStack?: () => string[]) {
+  const index = lines.findIndex(line => BOUNDARY_FRAME.test(line))
+  if (index < 0) return lines
+  return [...lines.slice(0, index), ...getStack?.() ?? []]
 }
 
 /** @internal */
-export function formatError(reason: unknown, getStack: () => string[]) {
-  if (typeof (reason as any)?.stack === 'string') return reason
-  // `new Error()` cannot convert a symbol
-  const error = new Error(typeof reason === 'symbol' ? reason.toString() : reason as any)
-  const lines = error.stack!.split('\n')
-  lines.splice(1, Infinity, ...getStack())
-  error.stack = lines.join('\n')
-  return error
+export function enhanceStack(reason: any, getStack?: () => string[]): unknown {
+  try {
+    const stack = reason?.stack
+    if (typeof stack === 'string') reason.stack = trimStack(stack.split('\n'), getStack).join('\n')
+  } catch {}
+  return reason
 }
 
 /** @internal */
@@ -387,8 +356,10 @@ function createSuppressedError(): SuppressedErrorConstructor {
 export const SuppressedError: SuppressedErrorConstructor = (globalThis as any).SuppressedError ?? createSuppressedError()
 
 /** @internal */
-export function buildStack(offset = 0) {
+export function buildStack(skipUntil: Function) {
+  const target: { stack?: string } = {}
+  Error.captureStackTrace(target, skipUntil)
   // Read the stack eagerly so V8 can release the captured frame receivers.
-  const stack = new Error().stack!
-  return () => stack.split('\n').slice(3 + offset)
+  const stack = target.stack!
+  return () => trimStack(stack.split('\n').slice(1))
 }
