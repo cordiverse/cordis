@@ -1,4 +1,3 @@
-import { composeError } from 'cordis'
 import { createRequire, isBuiltin } from 'node:module'
 import { normalize } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -108,44 +107,21 @@ export function unwrapExports(exports: any) {
  * A relative `name` is resolved against `baseUrl`, which defaults to the working directory.
  * @experimental
  */
-export function importModule(
-  name: string,
-  baseUrl?: string,
-  /**
-   * The frames of the declaration, appended to the stack of a `ModuleNotFoundError`.
-   * @hidden
-   */
-  getStack?: () => string[],
-): Promise<any> {
+export async function importModule(name: string, baseUrl?: string): Promise<any> {
   // On Windows, a drive-letter path is converted with `pathToFileURL`.
   if (process.platform === 'win32' && driveLetter.test(name)) {
     name = pathToFileURL(name).href
   }
-  // to tell `name` apart from a module it imports
-  let parent: string | undefined
-  return composeError(async (info) => {
-    // ModuleJob.run
-    // onImport.tracePromise.__proto__
-    // internal.import
-    info.offset += 3
-    const current = getImporter()
-    const anchor = baseUrl ?? (typeof process === 'undefined' ? undefined : pathToFileURL(process.cwd() + '/').href)
-    if (current) {
-      parent = anchor
-      return await current(name, baseUrl, {})
-    } else {
-      // An `import()` written here resolves a bare name from this file.
-      parent = import.meta.url
-      return await import(/* @vite-ignore */ name.startsWith('.') ? new URL(name, anchor).href : name)
-    }
-  }, getStack).catch((error: unknown) => {
+  const current = getImporter()
+  const anchor = baseUrl ?? (typeof process === 'undefined' ? undefined : pathToFileURL(process.cwd() + '/').href)
+  try {
+    if (current) return await current(name, baseUrl, {})
+    return await import(/* @vite-ignore */ name.startsWith('.') ? new URL(name, anchor).href : name)
+  } catch (error) {
+    // An `import()` written here resolves a bare name from this file.
+    const parent = current ? anchor : import.meta.url
     const notFound = parseNotFound(error)
-    if (!notFound) throw error
-    if (!parent || toPath(notFound.parent) !== toPath(parent)) throw error
-    const result = new ModuleNotFoundError(name, [notFound.description, ...notFound.hints].join('\n'))
-    const frames = getStack?.() ?? []
-    // Node's frames are those of its resolver
-    if (frames.length) result.stack = [`${result.name}: ${result.message}`, ...frames].join('\n')
-    throw result
-  })
+    if (!notFound || !parent || toPath(notFound.parent) !== toPath(parent)) throw error
+    throw new ModuleNotFoundError(name, [notFound.description, ...notFound.hints].join('\n'))
+  }
 }

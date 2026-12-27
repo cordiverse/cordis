@@ -393,9 +393,8 @@ export class ComponentRegistry {
    * @hidden
    */
   plugin<P extends Component>(component: P, config: any, options: Fiber.Options | undefined): Fiber<Component.Instance<P>>
-  plugin(component: Component, config?: any, options: Fiber.Options = {}) {
-    const getStack = options.getStack ?? buildStack()
-    return this.use(component, config, { ...options, getStack })
+  plugin(component: Component, config?: any, options?: Fiber.Options) {
+    return this.use(component, config, options)
   }
 
   /**
@@ -415,7 +414,7 @@ export class ComponentRegistry {
     options: Fiber.Options | undefined,
   ): Fiber<Component.Instance<P>>
   use(component: Component, config?: any, options: Fiber.Options = {}) {
-    const getStack = options.getStack ?? buildStack()
+    const getStack = options.getStack ?? buildStack(ComponentRegistry.prototype.use)
     // check if it's a valid component
     const forwarded = this._forward(component)
     if (!forwarded) throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof component)

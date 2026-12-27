@@ -36,7 +36,7 @@ describe('Fiber: failures', () => {
   })
 
   // any value may be thrown, and the fiber fails on each of them
-  const thrown = [undefined, null, 0, '', 'plain', { code: 1 }, Symbol('thrown')]
+  const thrown = [undefined, null, 0, '', 'plain', { code: 1 }, Symbol('thrown'), Object.create(null)]
 
   it.each(thrown)('fails with the value thrown by a component (%s)', async (value) => {
     const root = new Context()
@@ -47,7 +47,7 @@ describe('Fiber: failures', () => {
     expect(error).to.equal(value)
     expect(fiber.state).to.equal(FiberState.FAILED)
     expect(errors).to.have.length(1)
-    expect(errors[0].error).to.be.instanceOf(Error)
+    expect(errors[0].error).to.equal(value)
   })
 
   it.each(thrown)('fails with the value thrown by an update listener (%s)', async (value) => {
@@ -63,7 +63,7 @@ describe('Fiber: failures', () => {
     expect(error).to.equal(value)
     expect(fiber.state).to.equal(FiberState.FAILED)
     expect(errors).to.have.length(1)
-    expect(errors[0].error).to.be.instanceOf(Error)
+    expect(errors[0].error).to.equal(value)
   })
 })
 

@@ -62,12 +62,12 @@ export function evaluate(ctx: object, expr: string, trace?: ExprTrace) {
   try {
     return wrapper(ctx, `${expr}\n//# sourceURL=${marker}`)
   } catch (error) {
-    traceEvaluation(error, expr, marker, trace)
+    enhanceStack(error, trace.getStack, stack => traceEvaluation(stack, expr, marker, trace))
     throw error
   }
 }
 
-/** Evaluate the expressions in a value, skipping `RawValue` nodes. With `getLocation`, see `evaluate()`. */
+/** Evaluate the expressions in a value, skipping `RawValue` nodes. */
 export function interpolate(
   ctx: object,
   value: any,
@@ -78,12 +78,11 @@ export function interpolate(
   if (isRawValue(value)) {
     return value.__rawValue
   } else if (isJsExpr(value)) {
-    const trace = getLocation ? {
+    return evaluate(ctx, value.__jsExpr, {
       label: path.map(String).join('.'),
-      locate: (offset: number) => getLocation(path, offset),
+      locate: (offset: number) => getLocation?.(path, offset),
       getStack: getStack ?? (() => []),
-    } : undefined
-    return evaluate(ctx, value.__jsExpr, trace)
+    })
   } else if (!value || typeof value !== 'object') {
     return value
   } else if (Array.isArray(value)) {
@@ -112,40 +111,31 @@ function toOffset(source: string, line: number, column: number) {
   return start + column - 1
 }
 
-function traceEvaluation(error: any, expr: string, marker: string, trace: ExprTrace) {
-  if (typeof error?.stack !== 'string') return
-  const outer = trace.getStack()
+function traceEvaluation(stack: string, expr: string, marker: string, trace: ExprTrace) {
   const start = trace.locate(0)
-  if (!outer.length && !start) return
-
-  const lines: string[] = error.stack.split('\n')
-  const head = lines.findIndex(line => parseFrame(line))
-  if (head === -1) return
-  let last = -1
-  for (let i = head; i < lines.length; i++) {
-    if (parseFrame(lines[i])?.file === marker) last = i
-  }
-  const cut = lines.findIndex((line, index) => index >= head && index > last && parseFrame(line)?.file === WRAPPER)
-  // the stack may be cut short by `Error.stackTraceLimit`
-  if (cut === -1) return
-
-  const frames = lines.slice(head, cut).map((line, index) => {
-    const frame = parseFrame(line)
+  const lines = stack.split('\n')
+  const parsed = lines.map(parseFrame)
+  const last = parsed.findLastIndex(frame => frame?.file === marker)
+  const cut = parsed.findIndex((frame, index) => index > last && frame?.file === WRAPPER)
+  // A truncated stack can still contain the expression but not its wrapper.
+  const end = cut < 0 ? lines.length : cut
+  const hasEntry = last === end - 1 && (cut >= 0 || parsed[last]?.name === 'eval')
+  const frames = lines.slice(0, end).map((line, index) => {
+    const frame = parsed[index]
     if (frame?.file !== marker) return line
     const offset = toOffset(expr, frame.line, frame.column)
-    const location = offset === undefined ? undefined : trace.locate(offset)
-    const where = location ? formatLocation(location) : `${frame.file}:${frame.line}:${frame.column}`
+    const location = offset ? trace.locate(offset) ?? start : start
     // V8 names both the expression and its anonymous functions `eval`
-    const name = head + index === cut - 1 ? trace.label : frame.name === 'eval' ? undefined : frame.name
+    const name = hasEntry && index === last ? trace.label : frame.name === 'eval' ? undefined : frame.name
+    if (!location) return `${frame.prefix}${name ?? '<anonymous>'}`
+    const where = formatLocation(location)
     return name ? `${frame.prefix}${name} (${where})` : `${frame.prefix}${where}`
   })
-  // a syntax error has no frame of its own
-  if (last !== cut - 1) {
+  // Syntax errors and short stacks can lack an expression entry frame.
+  if (!hasEntry) {
     frames.push(start ? `    at ${trace.label} (${formatLocation(start)})` : `    at ${trace.label}`)
   }
-  try {
-    error.stack = [...lines.slice(0, head), ...frames, ...outer].join('\n')
-  } catch {}
+  return frames
 }
 
 export function swap<T extends {}>(target: T, source?: T | null) {
@@ -180,7 +170,10 @@ export function formatIssues(title: string, issues: readonly Issue[], locate?: L
   return `${title}:\n${lines.join('\n')}`
 }
 
-export function relocate(error: Error, message: string, frames: string[]) {
-  error.message = message
-  error.stack = [`${error.name}: ${message}`, ...frames].join('\n')
+export function enhanceStack(error: any, getStack: () => string[], transform: (stack: string) => string[]) {
+  try {
+    const stack = error?.stack
+    if (typeof stack !== 'string') return
+    error.stack = [...transform(stack), ...getStack()].join('\n')
+  } catch {}
 }

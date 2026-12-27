@@ -7,7 +7,6 @@ import { getImporter, importModule, ModuleNotFoundError, setImporter, unwrapExpo
 
 describe('importModule()', () => {
   const baseUrl = new URL('./fixtures/', import.meta.url).href
-  const frames = () => ['    at a (/app/components.yml:1:3)']
   const initialImporter = getImporter()
   const roots: string[] = []
 
@@ -28,15 +27,10 @@ describe('importModule()', () => {
       'Did you mean to import "./component.js"?',
     ].join('\n'))
 
-    const error = await importModule('./component', baseUrl, frames).catch(error => error)
+    const error = await importModule('./component', baseUrl).catch(error => error)
     expect(error).toBeInstanceOf(ModuleNotFoundError)
     expect(error.specifier).toBe('./component')
     expect(error.message).toBe(`Cannot find module '/app/component'\nDid you mean to import "./component.js"?`)
-    expect(error.stack).toBe([
-      `ModuleNotFoundError: Cannot find module '/app/component'`,
-      'Did you mean to import "./component.js"?',
-      '    at a (/app/components.yml:1:3)',
-    ].join('\n'))
   })
 
   it('leaves a module imported by another one to Node', async () => {
@@ -46,7 +40,7 @@ describe('importModule()', () => {
     ].join('\n')
     setup(message)
 
-    const error = await importModule('./component', baseUrl, frames).catch(error => error)
+    const error = await importModule('./component', baseUrl).catch(error => error)
     expect(error).not.toBeInstanceOf(ModuleNotFoundError)
     expect(error.message).toBe(message)
   })
@@ -84,9 +78,9 @@ describe('importModule()', () => {
         expect((await importModule('./local.mjs')).tag).toBe('local')
         // without the importer, a bare name is resolved from this package instead
         if (mode === 'internal') expect((await importModule('fixture-cwd-dep')).tag).toBe('cwd-dep')
-        const bare = await importModule('cordis-nonexistent-bare-pkg', undefined, frames).catch(error => error)
+        const bare = await importModule('cordis-nonexistent-bare-pkg').catch(error => error)
         expect(bare).toBeInstanceOf(ModuleNotFoundError)
-        const rel = await importModule('./cordis-nonexistent-relative.mjs', undefined, frames).catch(error => error)
+        const rel = await importModule('./cordis-nonexistent-relative.mjs').catch(error => error)
         expect(rel).toBeInstanceOf(ModuleNotFoundError)
       } finally {
         process.chdir(prev)

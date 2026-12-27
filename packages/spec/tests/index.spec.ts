@@ -423,10 +423,10 @@ describe('Spec', () => {
       await spec.update({ name: 'worker', config: { value: 'bad' } })
       await spec
       expect(errors).toHaveLength(1)
-      expect(located).toContainEqual([['config', 'value'], undefined])
+      expect(located.filter(([path]) => path[0] === 'config')).toEqual([[['config', 'value'], undefined]])
       expect(errors[0].args[0]).toBeInstanceOf(ValidationError)
       expect(errors[0].args[0].message).toContain('/app/cordis.yml:5:3')
-      expect(errors[0].args[0].stack).toContain('    at worker (/app/cordis.yml:5:3)\n    at parent (/app/main.yml:1:3)')
+      expect(errors[0].args[0].stack).toBe(`ValidationError: ${errors[0].args[0].message}\n    at worker (/app/cordis.yml:5:3)\n    at parent (/app/main.yml:1:3)`)
       expect(innerOf(spec)).toBe(inner)
       expect(inner.state).toBe(FiberState.ACTIVE)
       expect(inner.config).toEqual({ value: 1 })
@@ -862,6 +862,137 @@ describe('Spec', () => {
       await expect(spec.update({ name: 'worker', disabled: false })).rejects.toMatchObject({ code: 'DISPOSED' })
     })
 
+    it.each([false, true])('locates only available validation issues without a declaration frame (async: %s)', async asyncValidation => {
+      const error = new ValidationError([{ message: 'bad port', path: ['port'] }, { message: 'bad host', path: ['host'] }])
+      modules.worker = { apply() {}, Config: { '~standard': {
+        validate() {
+          if (asyncValidation) return Promise.reject(error)
+          throw error
+        },
+      } } }
+      const { spec } = await mount(withHost(root, {
+        locate(_spec, path) {
+          if (path.join('.') === 'config.port') return { filename: 'app.yml', line: 4, column: 9 }
+        },
+      }), { name: 'worker', config: {} }, { getStack: () => [] })
+      await expect(spec).rejects.toBe(error)
+      expect(error.stack).toBe('ValidationError: invalid config:\n  - bad port (at port, app.yml:4:9)\n  - bad host (at host)')
+    })
+
+    it.each([new Error('ordinary'), new ValidationError([{ message: 'invalid', path: ['port'] }], 'custom')])('formats only structured validation failures without field coordinates: %s', async error => {
+      const original = error.stack
+      modules.worker = { apply() {}, Config: { '~standard': {
+        async validate(value: unknown) {
+          if (value) throw error
+          return { value }
+        },
+      } } }
+      const { spec } = await mount(withHost(root, {
+        locate(_spec, path) {
+          if (!path.length) return { filename: 'app.yml', line: 1, column: 3 }
+        },
+      }), { name: 'worker' }, { getStack: () => [] })
+      await spec
+      await spec.update({ name: 'worker', config: { bad: true } })
+      await spec
+      expect(errors).toHaveLength(1)
+      expect(errors[0].args[0]).toBe(error)
+      if (ValidationError.is(error)) {
+        expect(error.message).toBe('invalid config:\n  - invalid (at port)')
+        expect(error.stack).toBe(`${error}\n    at worker (app.yml:1:3)`)
+      } else {
+        expect(error.stack).toBe(original)
+      }
+      expect(spec.state).toBe(FiberState.ACTIVE)
+    })
+
+    it('includes the declaration once when config interpolation fails during an update', async () => {
+      modules.worker = () => {}
+      const { spec } = await mount(root, { name: 'worker' }, { getStack: () => ['    at parent'] })
+      await spec
+      await spec.update({ name: 'worker', config: { port: { __jsExpr: 'missingVar' } } })
+      await spec
+      expect(errors).toHaveLength(1)
+      expect(errors[0].args[0].stack).toBe('ReferenceError: missingVar is not defined\n    at config.port\n    at parent')
+    })
+
+    it.each([true, false])('keeps module hints after a missing target (name location: %s)', async located => {
+      setImporter(async (_name, parent) => {
+        throw Object.assign(new Error(`Cannot find module 'missing' imported from ${parent}\nDid you mean "missing.js"?`), { code: 'ERR_MODULE_NOT_FOUND' })
+      })
+      const { spec } = await mount(withHost(root, {
+        locate(_spec, path) {
+          if (located && path[0] === 'name') return { filename: 'app.yml', line: 2, column: 9 }
+        },
+      }), { name: 'missing' }, { getStack: () => ['    at parent'] })
+      await expect(spec).rejects.toMatchObject({ specifier: 'missing' })
+      expect(errors[0].args[0].stack).toBe([
+        `ModuleNotFoundError: Cannot find module 'missing'${located ? ' (at name, app.yml:2:9)' : ''}`,
+        'Did you mean "missing.js"?',
+        '    at parent',
+      ].join('\n'))
+    })
+
+    it.each([undefined, 'first\nsecond', Object.create(null)])('reports the original stackless import failure: %s', async reason => {
+      setImporter(async () => { throw reason })
+      const { spec } = await mount(root, { name: 'worker' })
+      await expect(spec).rejects.toBe(reason)
+      expect(errors).toHaveLength(1)
+      expect(errors[0].args[0]).toBe(reason)
+    })
+
+    it('reports a stackless update rejection without replacing it', async () => {
+      const reason = { code: 'invalid' }
+      modules.worker = { apply() {}, Config: { '~standard': {
+        validate(value: unknown) {
+          if (value) throw reason
+          return { value }
+        },
+      } } }
+      const { spec } = await mount(root, { name: 'worker' })
+      await spec
+      await spec.update({ name: 'worker', config: { bad: true } })
+      await spec
+      expect(errors).toHaveLength(1)
+      expect(errors[0].args[0]).toBe(reason)
+    })
+
+    it('retains module syntax diagnostics and appends the declaration even without a logger or name location', async () => {
+      const error = new SyntaxError('invalid syntax')
+      const original = error.stack = 'module.js:1\nconst = 1\n      ^\nSyntaxError: invalid syntax\n    at parser (parser.js:2:3)'
+      setImporter(async () => { throw error })
+      const { spec } = await mount(root.isolate('std:logger'), { name: 'worker' }, { getStack: () => ['    at parent'] })
+      await expect(spec).rejects.toBe(error)
+      expect(error.stack).toBe(`${original}\n    at parent`)
+      expect(errors).toHaveLength(0)
+    })
+
+    it('keeps the original error stack when registering a module export fails', async () => {
+      const reason = new TypeError('invalid injection')
+      const original = reason.stack
+      modules.worker = { apply() {}, get inject() { throw reason } }
+      const { spec } = await mount(withHost(root, {
+        locate(_spec, path) {
+          if (path[0] === 'name') return { filename: 'app.yml', line: 2, column: 9 }
+        },
+      }), { name: 'worker' }, { getStack: () => ['    at parent'] })
+      await expect(spec).rejects.toBe(reason)
+      expect(reason.stack).toBe(`${original}\n    at name (app.yml:2:9)\n    at parent`)
+    })
+
+    it.each(['inject', 'intercept'] as const)('points the declaration check at %s', async field => {
+      const config: SpecConfig = { name: 'worker' }
+      config[field] = { __jsExpr: 'false' }
+      const { spec } = await mount(withHost(root, {
+        locate(_spec, path) {
+          if (path[0] === field) return { filename: 'app.yml', line: 2, column: 9 }
+        },
+      }), config, { getStack: () => ['    at parent'] })
+      await expect(spec).rejects.toThrow(`(at ${field}, app.yml:2:9)`)
+      const error = errors[0].args[0]
+      expect(error.stack).toBe(`${error}\n    at parent`)
+    })
+
     it('relocates import and expression errors with locate and falls back to spec getStack without it', async () => {
       const { spec } = await mount(withHost(root, {
         locate(_spec, path) {
@@ -898,7 +1029,7 @@ describe('Spec', () => {
       expect(errors[0].args[0].stack).toContain('    at disabled (/app/cordis.yml:3:')
       expect(errors[0].args[0].stack).toContain('    at a (/app/cordis.yml:1:3)')
 
-      // without locate, direct spec usage splices specFiber.options.getStack without synthetic config/location frames
+      // Without a location, the expression entry still identifies its field.
       errors.length = 0
       const { spec: directSpec } = await mount(root, {
         name: './missing',
@@ -908,8 +1039,7 @@ describe('Spec', () => {
       })
       await expect(directSpec).rejects.toThrow(/missingVar/)
       expect(errors).toHaveLength(1)
-      expect(errors[0].args[0].stack).toContain('    at callSite (/app/main.ts:10:5)')
-      expect(errors[0].args[0].stack).not.toContain('    at disabled (')
+      expect(errors[0].args[0].stack).toContain('    at disabled\n    at callSite (/app/main.ts:10:5)')
     })
 
     it('isolates errors thrown by report and commit callbacks during disposal', async () => {

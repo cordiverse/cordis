@@ -449,13 +449,13 @@ describe('Include source locations', () => {
       ]))
     }, 10000)
 
-    it('leaves a module the component imports to the component', async () => {
+    it('appends the import location to a missing dependency error', async () => {
       const app = await start('tmp-location-dep.yml', '- id: a\n  name: ./missing-dep-component\n')
 
       const [stack] = app.stacks()
       // Node's own error rather than a `ModuleNotFoundError`; whether its header carries the code depends on the hooks in effect
       expect(stack).toMatch(/^Error(?: \[ERR_MODULE_NOT_FOUND\])?: Cannot find package 'missing-dependency' imported from .+missing-dep-component\.ts\n/)
-      expect(stack).not.toContain('(at name')
+      expect(stack).toContain(`    at name (${app.at('./missing-dep-component')})\n    at a (${app.filename}:1:3)`)
     }, 10000)
 
     // TODO: Remove waitFor once Include.settle() waits for new specs that have not attached yet.
@@ -481,19 +481,19 @@ describe('Include source locations', () => {
         expect(stacks.find(stack => stack.includes('at b ('))).toContain(`(at name, ${at(app.filename, source, 'missing-package')})`)
         const dependency = stacks.find(stack => stack.includes('missing-dependency'))
         expect(dependency).toMatch(/^Error(?: \[ERR_MODULE_NOT_FOUND\])?: /)
-        expect(dependency).not.toContain('(at name')
+        expect(dependency).toContain(`    at name (${at(app.filename, source, './missing-dep-component')})\n    at c (${app.filename}:5:3)`)
       } finally {
         setImporter(importer)
       }
     }, 10000)
 
-    it('leaves other import errors to point into the component', async () => {
+    it('preserves the evaluation stack before the import location', async () => {
       const app = await start('tmp-location-throw.yml', '- id: a\n  name: ./throw-component\n')
 
       const [stack] = app.stacks()
       expect(stack).toMatch(/^Error: failed to evaluate\n/)
       expect(stack).toContain('throw-component.ts')
-      expect(stack).not.toContain('(at name')
+      expect(stack).toContain(`    at name (${app.at('./throw-component')})\n    at a (${app.filename}:1:3)`)
     }, 10000)
 
   })
@@ -648,11 +648,11 @@ describe('Include source locations', () => {
       app.update('a', { disabled: { __jsExpr: 'foo' } })
       await app.settle()
 
-      expect(app.stacks()).toEqual([expect.stringMatching(new RegExp([
-        '^ReferenceError: foo is not defined',
-        ' {4}at disabled \\(<cordis:expression#\\d+>:1:1\\)',
-        ` {4}at a \\(${app.filename.replace(/[\\.]/g, '\\$&')}:1:3\\)$`,
-      ].join('\n')))])
+      expect(app.stacks()).toEqual([[
+        'ReferenceError: foo is not defined',
+        '    at disabled',
+        `    at a (${app.filename}:1:3)`,
+      ].join('\n')])
     }, 10000)
 
   })
