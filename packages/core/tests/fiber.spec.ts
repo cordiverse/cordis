@@ -463,7 +463,7 @@ describe('Fiber: lifecycle states', () => {
     expect(fiber.isDisposed).toBe(true)
     expect(fiber.isLive).toBe(true)
     expect(fiber.signal).toBe(signal)
-    expect(signal.aborted).toBe(false)
+    expect(signal.aborted).toBe(true)
 
     const timeline: string[] = []
     fiber.effect(() => () => timeline.push('revert'))
@@ -474,7 +474,6 @@ describe('Fiber: lifecycle states', () => {
     })
     loadGate.resolve()
     await sleep()
-    expect(signal.aborted).toBe(true)
     expect(timeline).toEqual([])
     taskGate.resolve()
     await disposing
@@ -666,12 +665,14 @@ describe('Fiber: service changes', () => {
       steps.push('finish')
     })
     await started.promise
+    const signal = fiber.signal
     available = false
     root[Context.services].notify(['foo'])
     available = true
     root[Context.services].notify(['foo'])
     gate.resolve()
     await fiber
+    expect(signal.aborted).toBe(false)
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     expect(steps).to.deep.equal(['start', 'finish'])
   })
@@ -689,12 +690,16 @@ describe('Fiber: service changes', () => {
       steps.push('finish')
     })
     await started.promise
+    const signal = fiber.signal
+    signal.addEventListener('abort', () => { steps.push('aborted') })
     const disposal = withdraw()
+    expect(signal.aborted).toBe(false)
     gate.resolve()
     await disposal
     await fiber.settle()
+    expect(signal.aborted).toBe(true)
     expect(fiber.state).to.equal(FiberState.PENDING)
-    expect(steps).to.deep.equal(['finish', 'cleanup'])
+    expect(steps).to.deep.equal(['finish', 'aborted', 'cleanup'])
   })
 
   it('returns an active consumer to PENDING when its provider is disposed', async () => {

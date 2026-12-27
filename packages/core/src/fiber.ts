@@ -646,7 +646,11 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
 
   /** Only validation can be interrupted before the current phase completes. */
   private _advance(epoch = this._runner.epoch) {
-    if (this._inertia && !this._interrupt) return
+    if (this._inertia && !this._interrupt) {
+      // A superseded load or update can stop cooperatively before unloading.
+      if (this.isLive && this._runner.epoch !== epoch) this._getController().abort()
+      return
+    }
     if (this._committed) {
       this._advanceActive(epoch)
     } else {
@@ -720,6 +724,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     this._state = callback() ?? this._getState()
     interrupt?.()
     if (oldState === this._state) return
+    if (this._state === FiberState.UNLOADING) this._controller?.abort()
     // a listener cannot interrupt the transition that published the state
     this._callback(() => this.ctx[symbols.components]['_events'].emit('status', this, oldState))
 
@@ -742,6 +747,14 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     return FiberState.PENDING
   }
 
+  private _fail(reason: unknown, epoch: number) {
+    const signal = this._controller?.signal
+    if (signal?.aborted && reason === signal.reason) return
+    this._reportError(enhanceStack(reason, this.options.getStack))
+    // A superseded execution still needs cleanup, but cannot fail the new target.
+    if (this._runner.epoch === epoch) this._failure = { reason }
+  }
+
   private async _load(config: any) {
     const oldEpoch = this._runner.epoch
     try {
@@ -758,11 +771,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
         }, config)
       }
     } catch (reason) {
-      this._reportError(enhanceStack(reason, this.options.getStack))
-      // A superseded load still needs cleanup, but cannot fail the new target.
-      if (this._runner.epoch === oldEpoch) {
-        this._failure = { reason }
-      }
+      this._fail(reason, oldEpoch)
     }
     this._advanceActive(oldEpoch)
   }
@@ -772,12 +781,9 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     // An effect setup that triggered this unload must register its disposer
     // or pending rollback before taking the snapshot.
     await Promise.resolve()
-    const controller = this._controller
     const tasks = this._tasks
     this._controller = undefined
     this._tasks = undefined
-    // aborted after the transition completes, so that abort listeners may change the state
-    controller?.abort()
     // Dependents are notified when this fiber leaves ACTIVE, but may still
     // access its services during their own teardown, so the effects of this
     // fiber are only disposed after every dependent has unloaded.
@@ -827,11 +833,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
       try {
         await task
       } catch (reason) {
-        this._reportError(enhanceStack(reason, this.options.getStack))
-        // A failure after the execution is superseded cannot fail the new target.
-        if (this._runner.epoch === epoch) {
-          this._failure = { reason }
-        }
+        this._fail(reason, epoch)
       }
       this._advanceActive(epoch)
     }
@@ -1185,14 +1187,22 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     disposables.push(dispose)
   }
 
+  private _getController() {
+    return this._controller ??= new AbortController()
+  }
+
   /**
-   * Abort signal for the current execution of this fiber, aborted as soon as the fiber starts unloading.
+   * Abort signal for the current execution of this fiber, or an already-aborted signal when not live.
+   *
+   * - Aborts synchronously when the fiber starts unloading, or earlier when a restart, disposal or replacement supersedes an in-flight load or update.
+   * - Throwing or rejecting with `signal.reason` during loading or updating is treated as cancellation rather than an error.
+   * - Abort listeners must not change the fiber's state.
    * @experimental
    * @see https://cordis.dev/guide/cordis/advanced/fiber#abort-signal
    */
   get signal(): AbortSignal {
     if (!this.isLive) return AbortSignal.abort()
-    return (this._controller ??= new AbortController()).signal
+    return this._getController().signal
   }
 
   /**
