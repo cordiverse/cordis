@@ -2,7 +2,7 @@ import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { types } from 'node:util'
 import { Context, FiberState } from '../src/index.ts'
-import { captureLogs } from './utils.ts'
+import { captureErrors } from './utils.ts'
 
 describe('Reflect', () => {
   it('Context.is()', () => {
@@ -17,22 +17,21 @@ describe('Reflect', () => {
     await root.use((ctx) => {
       expect(() => ctx['prototype']).to.not.throw()
       expect(() => ctx.constructor).to.not.throw()
-      expect(() => ctx.bar).to.throw('cannot get property "bar" without inject')
-      expect(() => ctx.bar = 0).to.throw('cannot set property "bar" without provide')
+      expect(() => (ctx as Context.Inject<'bar'>).bar).to.throw('cannot get property "bar" without inject')
+      expect(() => (ctx as Context.Inject<never, 'bar'>).bar = 0).to.throw('cannot set property "bar" without provide')
     })
 
     await root.use((ctx) => {
-      expect(() => ctx.foo = 0).to.throw('cannot set property "foo" without provide')
+      expect(() => (ctx as Context.Inject<never, 'foo'>).foo = 0).to.throw('cannot set property "foo" without provide')
       expect(() => ctx.provide('foo')).to.not.throw()
       expect(() => ctx.provide('foo')).to.throw('service "foo" has been registered at <root>')
-      expect(() => ctx.foo = 0).to.not.throw()
+      expect(() => (ctx as Context.Inject<never, 'foo'>).foo = 0).to.not.throw()
     })
   })
 
   it('service injection', async () => {
     const root = new Context()
-    const logs = captureLogs(root)
-    root.reflect.mixin('foo', ['bar'])
+    root[Context.services].mixin('foo', ['bar'])
     root.provide('foo')
     root.set('foo', { bar: 1 })
 
@@ -45,9 +44,7 @@ describe('Reflect', () => {
 
     root.inject(['foo'], (ctx) => {
       ctx.extend({ baz: 2 }).use((ctx) => {
-        logs.warn.length = 0
-        expect(ctx.baz).to.equal(2)
-        expect(logs.warn).to.have.length(0)
+        expect((ctx as any).baz).to.equal(2)
       })
     })
   })
@@ -67,11 +64,11 @@ describe('Reflect', () => {
     }
 
     function getBar(ctx: Context) {
-      return ctx.bar
+      return (ctx as Context.Inject<'bar'>).bar
     }
 
     function setBar(ctx: Context) {
-      ctx.bar = 0
+      ;(ctx as Context.Inject<never, 'bar'>).bar = 0
     }
 
     const fiber = root.inject(['foo'], (ctx) => {
@@ -85,7 +82,7 @@ describe('Reflect', () => {
     await fiber.dispose()
 
     function getFoo() {
-      return fiber.ctx.foo
+      return (fiber.ctx as Context.Inject<'foo'>).foo
     }
 
     const error = capture(getFoo)
@@ -100,9 +97,9 @@ describe('Reflect', () => {
     root.set('foo', { bar: 1 })
     const fiber = root.inject(['foo'], () => {})
     await fiber
-    expect(fiber.ctx.foo).to.be.ok
+    expect((fiber.ctx as Context.Inject<'foo'>).foo).to.be.ok
     await fiber.dispose()
-    expect(() => fiber.ctx.foo).to.throw('cannot get required service "foo" in inactive context')
+    expect(() => (fiber.ctx as Context.Inject<'foo'>).foo).to.throw('cannot get required service "foo" in inactive context')
   })
 
   it('does not load a fiber disposed during service notification', async () => {
@@ -111,7 +108,7 @@ describe('Reflect', () => {
     const component = { inject: ['foo'], apply }
     const fiber1 = root.use(component, { id: 1 })
     const fiber2 = root.use(component, { id: 2 })
-    root.on('internal/status', (fiber) => {
+    root[Context.components].on('status', (fiber) => {
       if (fiber === fiber1 && fiber.state === FiberState.LOADING) {
         fiber2.dispose()
       }

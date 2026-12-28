@@ -1,8 +1,7 @@
 import { Dict } from 'cosmokit'
-import { EventsService } from './events.ts'
-import { LoggerService } from './logger.ts'
-import { ReflectService } from './reflect.ts'
-import { InjectKey, RegistryService } from './registry.ts'
+import { EventEmitter, Events, forwardInternal } from './events.ts'
+import { ServiceKeys, ServiceRegistry, Services } from './reflect.ts'
+import { ComponentRegistry, InjectKey } from './component.ts'
 import { getTraceable, symbols } from './utils.ts'
 import { Fiber } from './fiber.ts'
 
@@ -14,42 +13,80 @@ export type Namespace<C, N extends string> = {
   [K in keyof C as K extends `${N}:${infer R}` ? R extends `${string}:${string}` ? never : R : never]: C[K]
 }
 
+export namespace Context {
+  /** Context narrowed with read-only injected services `I` and writable provided services `P`. */
+  export type Inject<I extends ServiceKeys = never, P extends ServiceKeys = never> =
+    Context & Readonly<Pick<Services, I>> & Pick<Services, P>
+}
+
 export interface Context {
-  /** The root context of the application, shared by all child contexts. */
-  [symbols.root]: this
+  /**
+   * The root context of the application, shared by all child contexts.
+   * @experimental
+   */
+  [symbols.root]: Context
   /** Isolation map from service name to realm symbol. */
   [symbols.isolate]: Dict<symbol>
   /** Interception map from service name to interception metadata. */
   [symbols.intercept]: Dict
-  /** Event bus service. */
-  events: EventsService
-  /** Logging service. */
-  logger: LoggerService
-  /** Reflection service backing the context proxy. */
-  reflect: ReflectService
-  /** Component registry service. */
-  registry: RegistryService
+  /**
+   * Event bus, whose dispatch and subscription methods are mixed onto the context.
+   * @experimental
+   * @hidden
+   */
+  [symbols.events]: EventEmitter<Events>
+  /**
+   * Service registry.
+   * @experimental
+   */
+  [symbols.services]: ServiceRegistry
+  /**
+   * Component registry.
+   * @experimental
+   */
+  [symbols.components]: ComponentRegistry
   /** Namespace proxy exposing `std:*` services. */
   std: Namespace<this, 'std'>
 }
 
-/** The context through which a component interacts with its environment. */
+/**
+ * The context through which a component interacts with its environment.
+ * @instance ctx
+ */
 export class Context {
-  /** Symbol key for the root context (`ctx[Context.root]`). */
+  /**
+   * Symbol key for the root context ({@linkcode ctx[Context.root]}).
+   * @experimental
+   */
   static readonly root: unique symbol = symbols.root
-  /** @deprecated No longer used. */
-  static readonly effect: unique symbol = symbols.effect
   /**
    * Symbol key for a context's listener filter predicate consulted during event dispatch.
    * @experimental
+   * @hidden
    */
   static readonly filter: unique symbol = symbols.filter
-  /** Symbol key for the service isolation map (`ctx[Context.isolate]`). */
+  /** Symbol key for the service isolation map ({@linkcode ctx[Context.isolate]}). */
   static readonly isolate: unique symbol = symbols.isolate
-  /** Symbol key for the service interception map (`ctx[Context.intercept]`). */
+  /** Symbol key for the service interception map ({@linkcode ctx[Context.intercept]}). */
   static readonly intercept: unique symbol = symbols.intercept
+  /**
+   * Symbol key for the event bus ({@linkcode ctx[Context.events]}).
+   * @experimental
+   * @hidden
+   */
+  static readonly events: unique symbol = symbols.events
+  /**
+   * Symbol key for the service registry ({@linkcode ctx[Context.services]}).
+   * @experimental
+   */
+  static readonly services: unique symbol = symbols.services
+  /**
+   * Symbol key for the component registry ({@linkcode ctx[Context.components]}).
+   * @experimental
+   */
+  static readonly components: unique symbol = symbols.components
 
-  /** Test whether `value` is a Cordis context, including across realms and separate copies of `cordis`. */
+  /** Test whether `value` is a Cordis context. */
   static is(value: any): value is Context {
     return !!value?.[Context.is as any]
   }
@@ -59,22 +96,22 @@ export class Context {
     Context.prototype[Context.is as any] = true
   }
 
-  /** Create a root context with the built-in services installed. */
+  /** Create a root context. */
   constructor() {
     this[symbols.isolate] = Object.create(null)
     this[symbols.intercept] = Object.create(null)
-    const self = new Proxy<this>(this, ReflectService['handler'])
+    const self = new Proxy<this>(this, ServiceRegistry._handler)
     this[symbols.root] = self
     this.fiber = new Fiber(self, {}, Object.create(null), null)
-    this.reflect = new ReflectService(self)
-    this.registry = new RegistryService(self)
-    this.events = new EventsService(self)
-    this.logger = new LoggerService(self)
-    this.reflect.namespace('std')
-    this.fiber['_disposables'].drain()
+    this[symbols.services] = new ServiceRegistry(self)
+    this[symbols.components] = new ComponentRegistry(self)
+    this[symbols.events] = new EventEmitter(self, { register: forwardInternal })
+    this[symbols.services].namespace('std')
+    this.fiber['_disposables'].clear()
     return self
   }
 
+  /** @hidden */
   [Symbol.for('nodejs.util.inspect.custom')]() {
     return `Context <${this.fiber.name}>`
   }
@@ -99,17 +136,18 @@ export class Context {
    * - Reads, writes and provisions of `name` beneath the returned context resolve against `label` (a fresh unique symbol when omitted).
    * - Passing the same `label` to separate `isolate()` calls joins their realms.
    */
-  isolate(name: string, label?: symbol) {
+  isolate<K extends string>(name: K, label?: symbol): Context & Omit<Pick<this, keyof this & ServiceKeys>, K> {
     const shadow = Object.create(this[symbols.isolate])
     shadow[name] = label ?? Symbol(name)
-    return this.extend({ [symbols.isolate]: shadow })
+    return this.extend({ [symbols.isolate]: shadow }) as any
   }
 
   /**
    * Create a child context that adds interception metadata for service `name`
    * for components instantiated beneath it, without mutating the parent.
    */
-  intercept<K extends InjectKey>(name: K, config: Context[K] extends { [symbols.metadata]: infer T } ? T : never): this
+  intercept<K extends InjectKey>(name: K, config: Services[K] extends { [symbols.metadata]: infer T } ? T : never): this
+  /** @hidden */
   intercept(name: string, config: any): this
   intercept(name: string, config: any) {
     const intercept = Object.create(this[symbols.intercept])

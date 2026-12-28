@@ -2,12 +2,12 @@
 
 import type {} from '@cordisjs/http'
 import { lookup } from 'node:dns/promises'
-import { defineComponent } from 'cordis'
+import { Component } from 'cordis'
 import { SocksClient, SocksProxy } from 'socks'
 import type { buildConnector } from 'undici'
 
 /** Register SOCKS4/SOCKS5 proxy protocol handlers on `ctx.std.http`. */
-const HttpSocks = defineComponent({
+const HttpSocks = Component.define({
   name: 'http-socks',
   inject: ['std:http'],
   apply(ctx) {

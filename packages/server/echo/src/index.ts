@@ -1,4 +1,4 @@
-import { defineComponent } from 'cordis'
+import { Component } from 'cordis'
 import type {} from '@cordisjs/server'
 import z from 'schemastery'
 
@@ -6,13 +6,13 @@ namespace Echo {
   export interface Config {}
 }
 
-const Config: z<Echo.Config> = z.object({})
+const schema: z<Echo.Config> = z.object({})
 
 /** Echo incoming HTTP POST bodies and WebSocket messages on `std:server`. */
-const Echo = defineComponent({
+const Echo = Component.define({
   name: 'server:echo',
   inject: ['std:server'],
-  Config,
+  schema,
   apply(ctx) {
     ctx.std.server.post('', async (req, res) => {
       const type = req.headers.get('content-type')

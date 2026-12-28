@@ -1,4 +1,5 @@
 import { Context, Fiber } from 'cordis'
+import Logger from '@cordisjs/logger'
 import Fs, { WatchOptions } from '@cordisjs/fs'
 import NodeFs from '@cordisjs/fs-node'
 import { Spec } from '@cordisjs/spec'
@@ -8,6 +9,7 @@ import { format } from 'node:util'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest'
 import Hmr from '../src/index.ts'
+import { EventService } from './utils.ts'
 
 const testDir = dirname(fileURLToPath(import.meta.url))
 const fixtureDir = resolve(testDir, '__watch__')
@@ -19,7 +21,7 @@ import { Context } from 'cordis'
 export const name = '${name}'
 
 export function apply(ctx: Context) {
-  ctx.on('hmr-watch/${name}' as any, () => '${value}')
+  ctx.get('events')!.on('hmr-watch/${name}', () => '${value}')
 }
 `
 }
@@ -54,7 +56,7 @@ function change(filename: string) {
 }
 
 describe('Hmr with fs', () => {
-  let ctx: Context
+  let ctx: Context.Inject<'events' | 'std:fs' | 'std:hmr' | 'std:logger'>
   let fiber: Fiber | undefined
   let specs: Fiber[] = []
   // at most one HMR instance is active at a time
@@ -85,7 +87,9 @@ describe('Hmr with fs', () => {
   })
 
   async function setup(config: Partial<Hmr.WatchConfig> = {}, baseUrl = new URL('.', import.meta.url).href) {
-    ctx = new Context()
+    ctx = new Context() as Context.Inject<'events' | 'std:fs' | 'std:hmr' | 'std:logger'>
+    await ctx.use(EventService)
+    await ctx.use(Logger)
     await ctx.use(FakeFs, { baseUrl })
     hmr = ctx.use(Hmr, { watch: { enabled: true, debounce: 50, ...config } } as Hmr.Config)
     await hmr
@@ -93,9 +97,8 @@ describe('Hmr with fs', () => {
 
   async function mount(name: string) {
     const f = ctx.extend({ [Spec.hostKey]: { ctx } }).use(Spec, { name })
-    const instance = await f
     specs.push(f)
-    await instance!.settle()
+    await f
   }
 
   async function load(name: string, content: string) {
@@ -113,7 +116,7 @@ describe('Hmr with fs', () => {
   // Only `baseDir` is asserted, so nothing is watched.
   describe('baseDir', () => {
     async function create(baseUrl?: string, intercept?: string) {
-      ctx = new Context()
+      ctx = new Context() as Context.Inject<'events' | 'std:fs' | 'std:hmr' | 'std:logger'>
       await ctx.use(Fs, { baseUrl })
       const scope = intercept === undefined ? ctx : ctx.intercept('std:fs', { baseUrl: intercept })
       fiber = scope.use(Hmr, {} as Hmr.Config)
@@ -165,8 +168,8 @@ describe('Hmr with fs', () => {
     const result = await reloaded
 
     expect(result.settled).to.have.length(2)
-    expect(ctx.bail('hmr-watch/a' as any)).to.equal('v2')
-    expect(ctx.bail('hmr-watch/b' as any)).to.equal('v2')
+    expect(ctx.events.bail('hmr-watch/a')).to.equal('v2')
+    expect(ctx.events.bail('hmr-watch/b')).to.equal('v2')
     await new Promise(r => setTimeout(r, 100))
     expect(reconcile).toHaveBeenCalledTimes(1)
   })
@@ -182,7 +185,7 @@ import { value } from './retry-dep.ts'
 ${body}
 `
     const path = await load('retry.ts', dependent(`export function apply(ctx: Context) {
-  ctx.on('hmr-watch/retry' as any, () => value)
+  ctx.get('events')!.on('hmr-watch/retry', () => value)
 }`))
 
     // one window: the dependency changes, but the component no longer exports one
@@ -192,16 +195,16 @@ ${body}
     change(dep)
     change(path)
     expect((await reloaded).aborted).to.have.length(1)
-    expect(ctx.bail('hmr-watch/retry' as any)).to.equal('v1')
+    expect(ctx.events.bail('hmr-watch/retry')).to.equal('v1')
 
     // the next window only repairs the component
     writeFileSync(path, dependent(`export function apply(ctx: Context) {
-  ctx.on('hmr-watch/retry' as any, () => value)
+  ctx.get('events')!.on('hmr-watch/retry', () => value)
 }`))
     reloaded = nextReload()
     change(path)
     await reloaded
-    expect(ctx.bail('hmr-watch/retry' as any)).to.equal('v2')
+    expect(ctx.events.bail('hmr-watch/retry')).to.equal('v2')
   })
 
   it('retries the changes of a failed batch with a batch queued behind it', async () => {
@@ -215,7 +218,7 @@ import { value } from './queued-dep.ts'
 ${body}
 `
     const valid = dependent(`export function apply(ctx: Context) {
-  ctx.on('hmr-watch/queued' as any, () => value)
+  ctx.get('events')!.on('hmr-watch/queued', () => value)
 }`)
     const path = await load('queued.ts', valid)
 
@@ -241,7 +244,7 @@ export const apply = 'not a function'`))
 
     expect((await first).aborted).to.have.length(1)
     await second
-    expect(ctx.bail('hmr-watch/queued' as any)).to.equal('v2')
+    expect(ctx.events.bail('hmr-watch/queued')).to.equal('v2')
   })
 
   it('retries an entry that a manifest has moved with the next batch', async () => {
@@ -251,7 +254,7 @@ export const apply = 'not a function'`))
     const manifest = resolve(dir, 'package.json')
     const entry = resolve(dir, 'b.mjs')
     const exports = (file: string) => JSON.stringify({ name: 'hmr-watch-entry', type: 'module', exports: `./${file}` })
-    const apply = (value: string) => `export const apply = ctx => ctx.on('hmr-watch/entry', () => '${value}')\n`
+    const apply = (value: string) => `export const apply = ctx => ctx.get('events').on('hmr-watch/entry', () => '${value}')\n`
     writeFileSync(manifest, exports('a.mjs'))
     writeFileSync(resolve(dir, 'a.mjs'), apply('a'))
     await mount('hmr-watch-entry')
@@ -263,14 +266,14 @@ export const apply = 'not a function'`))
     change(manifest)
     change(entry)
     expect((await reloaded).aborted).to.have.length(1)
-    expect(ctx.bail('hmr-watch/entry' as any)).to.equal('a')
+    expect(ctx.events.bail('hmr-watch/entry')).to.equal('a')
 
     // the next window only repairs the new entry
     writeFileSync(entry, apply('b'))
     reloaded = nextReload()
     change(entry)
     await reloaded
-    expect(ctx.bail('hmr-watch/entry' as any)).to.equal('b')
+    expect(ctx.events.bail('hmr-watch/entry')).to.equal('b')
   })
 
   it('retries an importer of a package that a nearer package shadows with the next batch', async () => {
@@ -286,10 +289,10 @@ export const apply = 'not a function'`))
     mkdirSync(resolve(fixtureDir, 'shadow'), { recursive: true })
     writeFileSync(resolve(fixtureDir, 'shadow/component.mjs'), `
 import { value } from 'hmr-watch-dep'
-export const apply = ctx => ctx.on('hmr-watch/shadow', () => value)
+export const apply = ctx => ctx.get('events').on('hmr-watch/shadow', () => value)
 `)
     await mount('./shadow/component.mjs')
-    expect(ctx.bail('hmr-watch/shadow' as any)).to.equal('hoisted')
+    expect(ctx.events.bail('hmr-watch/shadow')).to.equal('hoisted')
 
     // one window: a nearer package is added, whose entry fails
     const dir = install('shadow', `throw new Error('broken')\n`)
@@ -297,14 +300,14 @@ export const apply = ctx => ctx.on('hmr-watch/shadow', () => value)
     change(resolve(dir, 'package.json'))
     change(resolve(dir, 'index.mjs'))
     expect((await reloaded).aborted).to.have.length(1)
-    expect(ctx.bail('hmr-watch/shadow' as any)).to.equal('hoisted')
+    expect(ctx.events.bail('hmr-watch/shadow')).to.equal('hoisted')
 
     // the next window only repairs its entry
     writeFileSync(resolve(dir, 'index.mjs'), `export const value = 'nested'\n`)
     reloaded = nextReload()
     change(resolve(dir, 'index.mjs'))
     await reloaded
-    expect(ctx.bail('hmr-watch/shadow' as any)).to.equal('nested')
+    expect(ctx.events.bail('hmr-watch/shadow')).to.equal('nested')
   })
 
   it('reconciles a change reported below a symbolic link at its real path', async () => {
@@ -320,7 +323,7 @@ export const apply = ctx => ctx.on('hmr-watch/shadow', () => value)
     writeFileSync(resolve(real, 'plugin.ts'), component('link', 'v2'))
     change(resolve(link, 'plugin.ts'))
     await reloaded
-    expect(ctx.bail('hmr-watch/link' as any)).to.equal('v2')
+    expect(ctx.events.bail('hmr-watch/link')).to.equal('v2')
   })
 
   it('only reports a change to a host module', async () => {
@@ -328,7 +331,7 @@ export const apply = ctx => ctx.on('hmr-watch/shadow', () => value)
     const path = await load('host.ts', component('host', 'v1'))
     ctx.std.hmr['hostModules'].add(pathToFileURL(path).href)
     const warnings: string[] = []
-    ctx.logger.exporter({
+    ctx.get('std:logger')!.exporter({
       export(message) {
         if (message.type === 'warn') warnings.push(format(...message.args))
       },
@@ -339,11 +342,12 @@ export const apply = ctx => ctx.on('hmr-watch/shadow', () => value)
     change(path)
     await reloaded
     await vi.waitFor(() => expect(warnings.some(warning => warning.includes('host.ts'))).to.equal(true))
-    expect(ctx.bail('hmr-watch/host' as any)).to.equal('v1')
+    expect(ctx.events.bail('hmr-watch/host')).to.equal('v1')
   })
 
   it('reloads a component when its file changes on disk', async () => {
-    ctx = new Context()
+    ctx = new Context() as Context.Inject<'events' | 'std:fs' | 'std:hmr' | 'std:logger'>
+    await ctx.use(EventService)
     await ctx.use(Fs, { baseUrl: new URL('.', import.meta.url).href })
     await ctx.use(NodeFs)
     hmr = ctx.use(Hmr, { watch: { enabled: true, files: ['__watch__'], debounce: 50 } })
@@ -353,7 +357,7 @@ export const apply = ctx => ctx.on('hmr-watch/shadow', () => value)
     // some platforms report changes late, so the file is rewritten until one is seen
     await vi.waitFor(() => {
       writeFileSync(path, component('disk', 'v2'))
-      expect(ctx.bail('hmr-watch/disk' as any)).to.equal('v2')
+      expect(ctx.events.bail('hmr-watch/disk')).to.equal('v2')
     }, { timeout: 5000, interval: 200 })
   })
 })

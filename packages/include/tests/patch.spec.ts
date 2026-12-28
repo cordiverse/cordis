@@ -17,7 +17,7 @@ describe('Include patches', () => {
 
   it('should load without patches', async () => {
     const app = await setup('base.yml', base)
-    expect(app.ctx.bail('test/get-value')).to.equal('default')
+    expect(app.ctx.events.bail('test/get-value')).to.equal('default')
   }, 10000)
 
   it('should disable an entry via patch', async () => {
@@ -27,7 +27,7 @@ describe('Include patches', () => {
       ],
     })
     // inner component should be disabled
-    expect(app.ctx.bail('test/get-value')).to.be.undefined
+    expect(app.ctx.events.bail('test/get-value')).to.be.undefined
   }, 10000)
 
   it('should override config via patch', async () => {
@@ -47,7 +47,7 @@ describe('Include patches', () => {
     })
     expect(app.logs('warn').some(line => line.includes('name mismatch'))).to.be.true
     // Component should still be active (patch was skipped due to name mismatch)
-    expect(app.ctx.bail('test/get-value')).to.equal('default')
+    expect(app.ctx.events.bail('test/get-value')).to.equal('default')
   }, 10000)
 
   it('should skip a patch with an empty name', async () => {
@@ -57,7 +57,7 @@ describe('Include patches', () => {
       ],
     })
     expect(app.logs('warn').some(line => line.includes('name mismatch'))).to.be.true
-    expect(app.ctx.bail('test/get-value')).to.equal('default')
+    expect(app.ctx.events.bail('test/get-value')).to.equal('default')
   }, 10000)
 
   it('should warn on non-existent id', async () => {
@@ -68,7 +68,7 @@ describe('Include patches', () => {
     })
     expect(app.logs('warn').some(line => line.includes('nonexistent'))).to.be.true
     // Should still work, patch just gets warned and ignored
-    expect(app.ctx.bail('test/get-value')).to.equal('default')
+    expect(app.ctx.events.bail('test/get-value')).to.equal('default')
   }, 10000)
 
   it('should insert entries into root group', async () => {
@@ -81,9 +81,9 @@ describe('Include patches', () => {
         },
       ],
     })
-    expect(app.ctx.bail('test/get-extra')).to.equal('extra')
+    expect(app.ctx.events.bail('test/get-extra')).to.equal('extra')
     // Original component should still work
-    expect(app.ctx.bail('test/get-value')).to.equal('default')
+    expect(app.ctx.events.bail('test/get-value')).to.equal('default')
   }, 10000)
 
   it('should insert entries into a specific group', async () => {
@@ -97,7 +97,7 @@ describe('Include patches', () => {
         },
       ],
     })
-    expect(app.ctx.bail('test/get-extra')).to.equal('extra')
+    expect(app.ctx.events.bail('test/get-extra')).to.equal('extra')
   }, 10000)
 
   it('should warn when inserting into a non-group entry', async () => {
@@ -112,9 +112,9 @@ describe('Include patches', () => {
       ],
     })
     expect(app.logs('warn').some(line => line.includes('not a group'))).to.be.true
-    expect(app.ctx.bail('test/get-value')).to.equal('default')
+    expect(app.ctx.events.bail('test/get-value')).to.equal('default')
     // extra component should NOT be loaded (timer is not a group)
-    expect(app.ctx.bail('test/get-extra')).to.be.undefined
+    expect(app.ctx.events.bail('test/get-extra')).to.be.undefined
   }, 10000)
 
   it('should apply multiple patches', async () => {
@@ -129,8 +129,8 @@ describe('Include patches', () => {
       ],
     })
     // inner disabled, extra loaded
-    expect(app.ctx.bail('test/get-value')).to.be.undefined
-    expect(app.ctx.bail('test/get-extra')).to.equal('extra')
+    expect(app.ctx.events.bail('test/get-value')).to.be.undefined
+    expect(app.ctx.events.bail('test/get-extra')).to.equal('extra')
   }, 10000)
 
   it('should let a later patch address a row inserted by an earlier patch', async () => {
@@ -140,9 +140,9 @@ describe('Include patches', () => {
         { id: 'added', disabled: true },
       ],
     })
-    expect(app.ctx.bail('test/get-value')).to.equal('default')
+    expect(app.ctx.events.bail('test/get-value')).to.equal('default')
     // inserted rows are indexed as they land, so the second patch finds `added`
-    expect(app.ctx.bail('test/get-extra')).to.be.undefined
+    expect(app.ctx.events.bail('test/get-extra')).to.be.undefined
   }, 10000)
 
   it('should validate name consistency (matching name is ok)', async () => {
@@ -152,6 +152,6 @@ describe('Include patches', () => {
       ],
     })
     // Name matches, so patch should apply and inner should be disabled
-    expect(app.ctx.bail('test/get-value')).to.be.undefined
+    expect(app.ctx.events.bail('test/get-value')).to.be.undefined
   }, 10000)
 })

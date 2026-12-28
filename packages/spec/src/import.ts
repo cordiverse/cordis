@@ -1,5 +1,4 @@
-import { composeError } from 'cordis'
-import { createRequire } from 'node:module'
+import { createRequire, isBuiltin } from 'node:module'
 import { normalize } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -26,13 +25,18 @@ function toPath(url: string) {
 }
 
 export class ModuleNotFoundError extends Error {
-  name = 'ModuleNotFoundError'
   code = 'ERR_MODULE_NOT_FOUND'
 
   constructor(public specifier: string, message: string) {
     super(message)
   }
 }
+
+Object.defineProperty(ModuleNotFoundError.prototype, 'name', {
+  value: 'ModuleNotFoundError',
+  writable: true,
+  configurable: true,
+})
 
 /**
  * The `import` method of Node's internal ESM loader.
@@ -48,7 +52,7 @@ function resolveImporter(): Importer | undefined {
   const require = createRequire(import.meta.url)
   const id = 'internal/modules/esm/loader'
   let internal: any
-  if (process.execArgv.includes('--expose-internals')) {
+  if (isBuiltin(id)) {
     try {
       internal = require(id)
     } catch {}
@@ -99,40 +103,25 @@ export function unwrapExports(exports: any) {
 }
 
 /**
- * Import the module named by a spec. A relative name is resolved against
- * `baseUrl`, which defaults to the working directory. A bare name is resolved
- * from `baseUrl` through the importer, and otherwise from this package.
+ * Import a module in the same way as a spec imports its component.
+ * A relative `name` is resolved against `baseUrl`, which defaults to the working directory.
+ * @experimental
  */
-export function importModule(name: string, baseUrl?: string, getStack?: () => string[]): Promise<any> {
+export async function importModule(name: string, baseUrl?: string): Promise<any> {
   // On Windows, a drive-letter path is converted with `pathToFileURL`.
   if (process.platform === 'win32' && driveLetter.test(name)) {
     name = pathToFileURL(name).href
   }
-  // to tell `name` apart from a module it imports
-  let parent: string | undefined
-  return composeError(async (info) => {
-    // ModuleJob.run
-    // onImport.tracePromise.__proto__
-    // internal.import
-    info.offset += 3
-    const current = getImporter()
-    const anchor = baseUrl ?? (typeof process === 'undefined' ? undefined : pathToFileURL(process.cwd() + '/').href)
-    if (current) {
-      parent = anchor
-      return await current(name, baseUrl, {})
-    } else {
-      // An `import()` written here resolves a bare name from this file.
-      parent = import.meta.url
-      return await import(/* @vite-ignore */ name.startsWith('.') ? new URL(name, anchor).href : name)
-    }
-  }, getStack).catch((error: unknown) => {
+  const current = getImporter()
+  const anchor = baseUrl ?? (typeof process === 'undefined' ? undefined : pathToFileURL(process.cwd() + '/').href)
+  try {
+    if (current) return await current(name, baseUrl, {})
+    return await import(/* @vite-ignore */ name.startsWith('.') ? new URL(name, anchor).href : name)
+  } catch (error) {
+    // An `import()` written here resolves a bare name from this file.
+    const parent = current ? anchor : import.meta.url
     const notFound = parseNotFound(error)
-    if (!notFound) throw error
-    if (!parent || toPath(notFound.parent) !== toPath(parent)) throw error
-    const result = new ModuleNotFoundError(name, [notFound.description, ...notFound.hints].join('\n'))
-    const frames = getStack?.() ?? []
-    // Node's frames are those of its resolver
-    if (frames.length) result.stack = [`${result.name}: ${result.message}`, ...frames].join('\n')
-    throw result
-  })
+    if (!notFound || !parent || toPath(notFound.parent) !== toPath(parent)) throw error
+    throw new ModuleNotFoundError(name, [notFound.description, ...notFound.hints].join('\n'))
+  }
 }

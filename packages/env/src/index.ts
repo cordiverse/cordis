@@ -1,12 +1,15 @@
-import { defineComponent } from 'cordis'
+import { Component } from 'cordis'
 import { parse } from 'dotenv'
 import { expand } from 'dotenv-expand'
 import { FsError } from '@cordisjs/fs'
 import z from 'schemastery'
 
 declare module 'cordis' {
-  interface Context {
-    /** Frozen environment variables merged from `.env` files and `process.env`. */
+  interface Services {
+    /**
+     * Frozen environment variables merged from `.env` files and `process.env`.
+     * @rename std.env
+     */
     'std:env': Readonly<Record<string, string | undefined>>
   }
 }
@@ -18,7 +21,7 @@ namespace Env {
   }
 }
 
-const Config: z<Env.Config> = z.object({
+const schema: z<Env.Config> = z.object({
   populate: z.boolean().default(false).description('Also assign the variables of the env files to `process.env` while the component is active.'),
 })
 
@@ -30,10 +33,10 @@ const Config: z<Env.Config> = z.object({
  * - Variables already present in `process.env` take precedence over file values.
  * - When `config.populate` is enabled, loaded variables are written to `process.env` and restored on unload if unchanged.
  */
-const Env = defineComponent({
+const Env = Component.define({
   name: 'env',
   inject: ['std:fs'],
-  Config,
+  schema,
   async apply(ctx, config: Env.Config = {}) {
     const mode = process.env.NODE_ENV ?? 'development'
 

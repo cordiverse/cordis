@@ -1,5 +1,6 @@
-import { Context, DisposableList, Service } from 'cordis'
+import { EventEmitter, Service } from 'cordis'
 import { Dict, hyphenate, Time } from 'cosmokit'
+import z from 'schemastery'
 import { CliSyntaxError, Command, CommandConfig, ParseArgument } from './command.ts'
 import { Input } from './parser.ts'
 import help from './help.ts'
@@ -9,24 +10,12 @@ export * from './command.ts'
 export * from './parser.ts'
 
 declare module 'cordis' {
-  interface Context {
-    /** Command-line registration and execution service. */
+  interface Services {
+    /**
+     * Command-line registration and execution service.
+     * @rename std.cli
+     */
     'std:cli': Cli
-  }
-
-  interface Events {
-    /**
-     * Dispatched before resolving a command from `input`; returning a non-`undefined` value intercepts execution.
-     * @experimental
-     * @mode bail
-     */
-    'cli/execute'(input: Input): any
-    /**
-     * Dispatched when `executeArgv()` catches a `CliSyntaxError` to format the error output.
-     * @experimental
-     * @mode waterfall
-     */
-    'cli/error'(command: string, next: (output: string) => string): string
   }
 }
 
@@ -89,21 +78,44 @@ export namespace Cli {
   export interface Config {
     name?: string
   }
+
+  export interface Events {
+    /**
+     * Dispatched before resolving a command from `input`; returning a non-`undefined` value intercepts execution.
+     * @experimental
+     * @dispatch bail
+     */
+    execute(input: Input): any
+    /**
+     * Dispatched when `executeArgv()` catches a `CliSyntaxError` to format the error output.
+     * @experimental
+     * @dispatch cascade
+     */
+    error(command: string, next: (output: string) => string): string
+  }
 }
 
+export interface Cli extends Pick<EventEmitter<Cli.Events>, 'on'> {}
+
+const schema: z<Cli.Config> = z.object({
+  name: z.string().description('The program name displayed in help output.'),
+})
+
 /** Service for registering, parsing and executing command-line commands. */
-export class Cli extends Service {
+export class Cli extends Service.define({
+  provide: 'std:cli',
+  schema,
+}) {
+  static {
+    EventEmitter.mixin(this.prototype, '_events', ['on'])
+  }
+
+  private _events = new EventEmitter<Cli.Events>(this.ctx, { label: 'ctx.std.cli' })
   private _builtin: Dict<Type | undefined> = {}
-  private _commands = new DisposableList<Command>()
+  private _commands = new Set<Command>()
   private _aliases: Dict<Command | undefined> = Object.create(null)
 
-  constructor(
-    ctx: Context,
-    /** Configuration options for the CLI service. */
-    public config: Cli.Config = {},
-  ) {
-    super(ctx, 'std:cli')
-
+  ;[Service.init]() {
     this.define('string', source => source)
     this.define('text', source => source, { greedy: true })
     this.define('boolean', () => true)
@@ -138,11 +150,11 @@ export class Cli extends Service {
       throw new Error('internal.invalid-date')
     })
 
-    help.apply(ctx)
+    help.apply(this.ctx)
 
-    const host = (ctx as any)[Symbol.for('cordis.spec.host')] as { settle?: () => Promise<void> } | undefined
+    const host = (this.ctx as any)[Symbol.for('cordis.spec.host')] as { settle?: () => Promise<void> } | undefined
     if (host?.settle) {
-      ctx.effect(() => {
+      this.ctx.effect(() => {
         let active = true
         host.settle!().then(() => {
           if (active) return this.executeArgv()
@@ -227,7 +239,7 @@ export class Cli extends Service {
    */
   async execute(input: Input, args: any[] = [], options: Dict = {}): Promise<string | undefined> {
     // bail: components (like help) can intercept by returning a result
-    const intercepted = this.ctx.bail('cli/execute', input)
+    const intercepted = this._events.bail('execute', input)
     if (intercepted !== undefined) return intercepted
 
     // Start from root command if it exists, otherwise require a command token
@@ -288,7 +300,7 @@ export class Cli extends Service {
       if (output) console.log(output)
     } catch (error: any) {
       if (error instanceof CliSyntaxError) {
-        const output = this.ctx.waterfall('cli/error', error.command, () => {
+        const output = this._events.cascade('error', error.command, () => {
           return kleur.bold().red('Error:') + ' ' + error.message
         })
         console.error(output)

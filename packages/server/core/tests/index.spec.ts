@@ -22,7 +22,7 @@ function rawRequest(url: string, path: string): Promise<number> {
 }
 
 async function setup(config: Partial<Server.Config> = {}) {
-  const ctx = new Context()
+  const ctx = new Context() as Context.Inject<'std:server'>
   await ctx.use(Server, {
     host: '127.0.0.1',
     port: 0,
@@ -32,7 +32,7 @@ async function setup(config: Partial<Server.Config> = {}) {
 }
 
 describe('@cordisjs/server', () => {
-  let ctx: Context
+  let ctx: Context.Inject<'std:server'>
   let url: string
 
   afterEach(async () => {
@@ -51,7 +51,7 @@ describe('@cordisjs/server', () => {
       ({ ctx, url } = await setup({ port: 30010, maxPort: 30020 }))
       const port1 = ctx.std.server.port
 
-      const ctx2 = new Context()
+      const ctx2 = new Context() as Context.Inject<'std:server'>
       await ctx2.use(Server, { host: '127.0.0.1', port: 30010, maxPort: 30020 })
       expect(ctx2.std.server.port).to.equal(port1 + 1)
       await ctx2.fiber.dispose()
@@ -925,14 +925,14 @@ describe('@cordisjs/server', () => {
     })
   })
 
-  describe('Route.Options and server/route-request', () => {
+  describe('Route.Options and route-request', () => {
     beforeEach(async () => {
       ({ ctx, url } = await setup())
     })
 
-    it('should expose per-route options to server/route-request listeners', async () => {
+    it('should expose per-route options to route-request listeners', async () => {
       const seen: any[] = []
-      ctx.on('server/route-request', async (req, res, route, next) => {
+      ctx.std.server.on('route-request', async (req, res, route, next) => {
         seen.push((route.options as any).tag)
         return next()
       })
@@ -948,7 +948,7 @@ describe('@cordisjs/server', () => {
 
     it('should allow route-request listener to short-circuit before callback', async () => {
       let reached = false
-      ctx.on('server/route-request', async (req, res, route, next) => {
+      ctx.std.server.on('route-request', async (req, res, route, next) => {
         res.status = 401
         res.body = 'blocked'
         // do not call next
@@ -970,7 +970,7 @@ describe('@cordisjs/server', () => {
         routes: { 'GET /items': { tags: ['b', 'c'] } },
       } as any)
       let captured: any
-      scoped.on('server/route-request', async (req, res, route, next) => {
+      scoped.std.server.on('route-request', async (req, res, route, next) => {
         captured = route.options
         return next()
       })
@@ -988,7 +988,7 @@ describe('@cordisjs/server', () => {
         routes: { 'GET /scalar': { mode: 'strict' } },
       } as any)
       let captured: any
-      scoped.on('server/route-request', async (req, res, route, next) => {
+      scoped.std.server.on('route-request', async (req, res, route, next) => {
         captured = route.options
         return next()
       })
@@ -1006,7 +1006,7 @@ describe('@cordisjs/server', () => {
         routes: { 'GET /mix': { b: 2 } },
       } as any)
       let captured: any
-      scoped.on('server/route-request', async (req, res, route, next) => {
+      scoped.std.server.on('route-request', async (req, res, route, next) => {
         captured = route.options
         return next()
       })
@@ -1024,7 +1024,7 @@ describe('@cordisjs/server', () => {
         routes: { 'POST /same': { kind: 'post-only' } },
       } as any)
       const seen: any[] = []
-      scoped.on('server/route-request', async (req, res, route, next) => {
+      scoped.std.server.on('route-request', async (req, res, route, next) => {
         seen.push({ method: route.method, options: route.options })
         return next()
       })

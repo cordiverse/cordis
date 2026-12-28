@@ -1,6 +1,6 @@
 import { setImmediate } from 'node:timers/promises'
 import { describe, expect, it, vi } from 'vitest'
-import { Context, Fiber, Service } from '../src/index.ts'
+import { ComponentRegistry, Context, Fiber, Service } from '../src/index.ts'
 
 function fixture() {
   const root = new Context()
@@ -131,7 +131,7 @@ describe('Service disposal', () => {
       expect(timeline).toEqual(['consumer read: open', 'provider closed'])
       if (action === 'restart') {
         await consumer
-        expect(consumer.ctx.foo).toBeDefined()
+        expect(consumer.ctx.get('foo')).toBeDefined()
       }
       await root.fiber.dispose()
     },
@@ -153,7 +153,7 @@ describe('Service disposal', () => {
       }))
     })
     await owner
-    await Promise.all(fibers)
+    for (const fiber of fibers) await fiber
     const task = owner.dispose()
     await setImmediate()
     const closedDuringDrain = isClosed()
@@ -166,7 +166,8 @@ describe('Service disposal', () => {
   it.each([false, true])('retains dependencies through in-flight setup and rollback (failure: %s)', async (fail) => {
     const { root, Provider, gate, timeline, isClosed } = fixture()
     const error = new Error('setup failed')
-    const log = vi.spyOn(root.logger, 'error').mockImplementation(() => {})
+    const report = vi.fn()
+    root[Context.components].on('error', (_, error) => report(error))
     const provider = root.use(Provider)
     await provider
     const consumer = root.inject(['foo'], async function* (ctx) {
@@ -188,14 +189,14 @@ describe('Service disposal', () => {
     await consumer.dispose()
     expect(closedDuringSetup).toBe(false)
     expect(timeline).toEqual(['setup started', 'consumer read: open', 'consumer read: open', 'setup rolled back', 'provider closed'])
-    expect(log).toHaveBeenCalledTimes(fail ? 1 : 0)
-    log.mockRestore()
+    expect(report).toHaveBeenCalledTimes(fail ? 1 : 0)
   })
 
   it('releases dependencies after a cleanup error', async () => {
     const { root, Provider, timeline } = fixture()
     const error = new Error('cleanup failed')
-    const log = vi.spyOn(root.logger, 'error').mockImplementation(() => {})
+    // the listeners of the root fiber are removed before the error is reported
+    const report = vi.spyOn(ComponentRegistry.prototype as any, '_reportError')
     await root.use(Provider)
     await root.inject(['foo'], ctx => () => {
       ctx.foo.read()
@@ -203,23 +204,27 @@ describe('Service disposal', () => {
     })
     await root.fiber.dispose()
     expect(timeline).toEqual(['consumer read: open', 'provider closed'])
-    expect(log).toHaveBeenCalledWith(error)
-    log.mockRestore()
+    expect(report).toHaveBeenCalledWith(expect.anything(), error)
+    report.mockRestore()
   })
 
-  it('keeps provider listeners alive through the final consumer event', async () => {
+  it('keeps provider effects alive through the final consumer cleanup', async () => {
     const root = new Context()
-    const received = vi.fn()
+    let active = false
+    const observe = vi.fn(() => active)
     await root.use((ctx) => {
       ctx.provide('foo', {})
-      ctx.on('custom-event', received)
+      ctx.effect(() => {
+        active = true
+        return () => active = false
+      })
     })
     await root.inject(['foo'], ctx => async () => {
       await setImmediate()
-      ctx.emit('custom-event')
+      observe()
     })
     await root.fiber.dispose()
-    expect(received).toHaveBeenCalledOnce()
+    expect(observe).toHaveReturnedWith(true)
   })
 
   it('allows unrelated providers and sibling effects to clean up concurrently', async () => {
@@ -374,7 +379,7 @@ describe('Service disposal', () => {
     oldCleanup.resolve()
     await setImmediate()
     const withdrawnBeforeSetup = withdrawn
-    const currentVersion = provider.ctx.foo?.version
+    const currentVersion = provider.ctx.get('foo')?.version
     newSetup.resolve()
     await task
     await consumer
@@ -435,7 +440,7 @@ describe('Service disposal', () => {
     await consumer
     await setImmediate()
     const withdrawnAfterSetup = withdrawn
-    const currentVersion = consumer.ctx.foo.version
+    const currentVersion = consumer.ctx.get('foo')!.version
     await consumer.dispose()
     await task
     expect(withdrawnAfterSetup).toBe(true)

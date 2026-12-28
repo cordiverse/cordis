@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { FiberState } from 'cordis'
 import MemoryFs from '@cordisjs/fs-memory'
 import { setImporter } from '@cordisjs/spec'
 import { fixture, harness } from './utils.ts'
@@ -351,13 +352,13 @@ describe('Include source locations', () => {
       await app.settle()
       expect(app.logs('warn')).toEqual([expect.stringContaining(`(at ${at(app.filename, invalid, '1\n')})`)])
       expect(app.include().resolve('a')!['_innerFiber']).toBe(fiber)
-      expect(fiber.uid).toBeTruthy()
+      expect(fiber.state).not.toBe(FiberState.DISPOSED)
       expect(await app.text()).toBe(invalid)
 
       const fixed = '- id: a\n  name: ./test-component\n  disabled: true\n'
       await app.write(fixed)
       await app.settle()
-      expect(fiber.uid).toBeNull()
+      expect(fiber.state).toBe(FiberState.DISPOSED)
     }, 10000)
 
     it('locates entries nested in groups', async () => {
@@ -405,7 +406,7 @@ describe('Include source locations', () => {
         `  - entry must be an object (at ${at(app.filename, invalid, 'null')})`,
       ].join('\n'))])
       // the previous tree stays as it was
-      expect(app.include().resolve('a')!['_innerFiber']!.uid).toBeTruthy()
+      expect(app.include().resolve('a')!['_innerFiber']!.state).not.toBe(FiberState.DISPOSED)
       expect(app.include().resolve('g')).toBeUndefined()
     }, 10000)
 
@@ -448,15 +449,16 @@ describe('Include source locations', () => {
       ]))
     }, 10000)
 
-    it('leaves a module the component imports to the component', async () => {
+    it('appends the import location to a missing dependency error', async () => {
       const app = await start('tmp-location-dep.yml', '- id: a\n  name: ./missing-dep-component\n')
 
       const [stack] = app.stacks()
       // Node's own error rather than a `ModuleNotFoundError`; whether its header carries the code depends on the hooks in effect
       expect(stack).toMatch(/^Error(?: \[ERR_MODULE_NOT_FOUND\])?: Cannot find package 'missing-dependency' imported from .+missing-dep-component\.ts\n/)
-      expect(stack).not.toContain('(at name')
+      expect(stack).toContain(`    at name (${app.at('./missing-dep-component')})\n    at a (${app.filename}:1:3)`)
     }, 10000)
 
+    // TODO: Remove waitFor once Include.settle() waits for new specs that have not attached yet.
     it('tells the two apart without the internal loader', async () => {
       const app = await start('tmp-location-native.yml', '[]\n')
       const importer = setImporter(undefined)
@@ -473,25 +475,25 @@ describe('Include source locations', () => {
         await app.write(source)
         await app.settle()
 
+        await vi.waitFor(() => expect(app.stacks()).toHaveLength(3))
         const stacks = app.stacks()
-        expect(stacks).toHaveLength(3)
         expect(stacks.find(stack => stack.includes('at a ('))).toContain(`(at name, ${at(app.filename, source, './missing-component')})`)
         expect(stacks.find(stack => stack.includes('at b ('))).toContain(`(at name, ${at(app.filename, source, 'missing-package')})`)
         const dependency = stacks.find(stack => stack.includes('missing-dependency'))
         expect(dependency).toMatch(/^Error(?: \[ERR_MODULE_NOT_FOUND\])?: /)
-        expect(dependency).not.toContain('(at name')
+        expect(dependency).toContain(`    at name (${at(app.filename, source, './missing-dep-component')})\n    at c (${app.filename}:5:3)`)
       } finally {
         setImporter(importer)
       }
     }, 10000)
 
-    it('leaves other import errors to point into the component', async () => {
+    it('preserves the evaluation stack before the import location', async () => {
       const app = await start('tmp-location-throw.yml', '- id: a\n  name: ./throw-component\n')
 
       const [stack] = app.stacks()
       expect(stack).toMatch(/^Error: failed to evaluate\n/)
       expect(stack).toContain('throw-component.ts')
-      expect(stack).not.toContain('(at name')
+      expect(stack).toContain(`    at name (${app.at('./throw-component')})\n    at a (${app.filename}:1:3)`)
     }, 10000)
 
   })
@@ -638,7 +640,7 @@ describe('Include source locations', () => {
       ].join('\n')])
       // the update is rejected, and the component keeps running
       expect(app.include().resolve('a')!['_innerFiber']).toBe(fiber)
-      expect(fiber.uid).toBeTruthy()
+      expect(fiber.state).not.toBe(FiberState.DISPOSED)
     }, 10000)
 
     it('leaves an expression changed at runtime unlocated', async () => {
@@ -646,11 +648,11 @@ describe('Include source locations', () => {
       app.update('a', { disabled: { __jsExpr: 'foo' } })
       await app.settle()
 
-      expect(app.stacks()).toEqual([expect.stringMatching(new RegExp([
-        '^ReferenceError: foo is not defined',
-        ' {4}at disabled \\(<cordis:expression#\\d+>:1:1\\)',
-        ` {4}at a \\(${app.filename.replace(/[\\.]/g, '\\$&')}:1:3\\)$`,
-      ].join('\n')))])
+      expect(app.stacks()).toEqual([[
+        'ReferenceError: foo is not defined',
+        '    at disabled',
+        `    at a (${app.filename}:1:3)`,
+      ].join('\n')])
     }, 10000)
 
   })

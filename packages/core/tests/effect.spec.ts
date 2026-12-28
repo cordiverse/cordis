@@ -46,34 +46,85 @@ describe('Effects', () => {
     const dispose3 = mock.fn(() => seq.push(3))
     const dispose = root.effect(function* () {
       yield dispose1
-      yield root.on('custom-event', () => {})
+      yield root.effect(() => () => {}, 'e1')
       yield dispose2
       yield root.effect(function* () {
-        yield root.on('custom-event', () => {})
+        yield root.effect(() => () => {}, 'e2')
         yield dispose3
       })
     })
-    root.on('custom-event', () => {})
+    root.effect(() => () => {}, 'e3')
     expect(root.fiber.getEffects()).to.deep.equal([
       {
         label: undefined,
         children: [
-          { label: 'ctx.on("custom-event")', children: [] },
+          { label: 'e1', children: [] },
           {
             label: undefined,
             children: [
-              { label: 'ctx.on("custom-event")', children: [] },
+              { label: 'e2', children: [] },
             ],
           },
         ],
       },
-      { label: 'ctx.on("custom-event")', children: [] },
+      { label: 'e3', children: [] },
     ])
     expect(seq).to.deep.equal([])
     dispose()
     expect(seq).to.deep.equal([3, 2, 1])
     dispose()
     expect(seq).to.deep.equal([3, 2, 1])
+  })
+
+  it('runs each occurrence of a repeated teardown in reverse order', async () => {
+    const root = new Context()
+    const calls: string[] = []
+    const release = () => { calls.push('release') }
+    const dispose = root.effect(function* () {
+      yield () => { calls.push('first') }
+      yield release
+      yield async () => { calls.push('middle') }
+      yield release
+    })
+    await dispose()
+    expect(calls).to.deep.equal(['release', 'middle', 'release', 'first'])
+  })
+
+  it('waits for the same child teardown in each explicit sequence', async () => {
+    const root = new Context()
+    const gate = Promise.withResolvers<void>()
+    const release = mock.fn(() => gate.promise)
+    const child = root.effect(() => release, 'child')
+    const finished: string[] = []
+    const parent = (label: string) => root.effect(function* () {
+      yield () => { finished.push(label) }
+      yield child
+    }, label)
+    const first = parent('first')
+    const second = parent('second')
+    expect(root.fiber.getEffects()).to.deep.equal([
+      { label: 'first', children: [{ label: 'child', children: [] }] },
+      { label: 'second', children: [{ label: 'child', children: [] }] },
+    ])
+
+    const a = first()
+    expect(release.mock.calls).to.have.length(1)
+    const b = second()
+    expect(finished).to.deep.equal([])
+    gate.resolve()
+    await Promise.all([a, b])
+    expect(finished).to.have.members(['first', 'second'])
+    expect(release.mock.calls).to.have.length(1)
+  })
+
+  it('keeps an explicitly returned disposer when the child is leaked', () => {
+    const root = new Context()
+    const release = mock.fn()
+    const child = root.effect(() => release)
+    const parent = root.effect(() => child)
+    root.fiber.leak(child)
+    parent()
+    expect(release.mock.calls).to.have.length(1)
   })
 
   it('async return 1', withTimers(async (root) => {
@@ -309,7 +360,6 @@ describe('Effects', () => {
 
   it('dispose after a failing setup rejects with the rollback error', async () => {
     const root = new Context()
-    ;(root.logger as any).error = () => {}
     const dispose = root.effect(async function* () {
       yield () => {
         throw new Error('rollback')
@@ -398,7 +448,7 @@ describe('Effects', () => {
   it('keeps the setup error when synchronous rollback fails', () => {
     const root = new Context()
     const logged: unknown[] = []
-    ;(root.logger as any).error = (reason: unknown) => logged.push(reason)
+    const off = root[Context.components].on('error', (_, reason) => { logged.push(reason) })
     const seq: number[] = []
     const e1 = new Error('first')
     const e2 = new Error('second')
@@ -419,6 +469,7 @@ describe('Effects', () => {
     expect(logged[0]).to.be.instanceOf(SuppressedError)
     expect((logged[0] as any).error).to.equal(e1)
     expect((logged[0] as any).suppressed).to.equal(e2)
+    off()
     expect(root.fiber.getEffects()).to.deep.equal([])
   })
 
@@ -441,7 +492,7 @@ describe('Effects', () => {
 
   it.each(['before', 'during', 'after'])('waits for async rollback of a failing synchronous effect (unload timing: %s)', (timing) => withTimers(async (root) => {
     const logged: unknown[] = []
-    ;(root.logger as any).error = (reason: unknown) => logged.push(reason)
+    root[Context.components].on('error', (_, reason) => { logged.push(reason) })
     const seq: number[] = []
     const rollbackError = new Error('rollback')
     const setupError = new Error('setup')
@@ -568,13 +619,13 @@ describe('Effects', () => {
         await sleep(100)
         seq.push('y2-end')
       }
-      ctx.on('custom-event', () => {})
+      ctx.effect(() => () => {}, 'e1')
     })
     await fiber
     expect(fiber.getEffects()).to.deep.equal([
       { label: 'p1', children: [] },
       { label: 'apply', children: [{ label: 'y1', children: [] }] },
-      { label: 'ctx.on("custom-event")', children: [] },
+      { label: 'e1', children: [] },
     ])
 
     const unloading = fiber.dispose()
@@ -593,7 +644,6 @@ describe('Effects', () => {
   }))
 
   it('async component iterator rolls back yielded effects in LIFO order on failure', withTimers(async (root) => {
-    ;(root.logger as any).error = () => {}
     const seq: string[] = []
     const fiber = root.use(async function* () {
       yield async () => {
@@ -616,7 +666,7 @@ describe('Effects', () => {
     expect(fiber.getEffects()).to.deep.equal([])
   }))
 
-  it('component returning a same-fiber effect transfers ownership without duplicating it', async () => {
+  it('returning a same-fiber effect replaces its default teardown with an explicit registration', async () => {
     const root = new Context()
     const disposer = mock.fn()
     const fiber = root.use((ctx) => ctx.effect(() => disposer, 'inner'))
@@ -652,7 +702,7 @@ describe('Effects', () => {
     expect(seq).to.deep.equal(['f-start', 'f-end', 'after-foreign'])
   }))
 
-  it('async component iterator transfers awaited same-fiber effects and keeps LIFO order', withTimers(async (root) => {
+  it('async component iterator collects awaited same-fiber effects in LIFO order', withTimers(async (root) => {
     const seq: string[] = []
     const fiber = root.use(async function* (ctx) {
       yield ctx.effect(() => () => { seq.push('A') }, 'A')
@@ -673,30 +723,15 @@ describe('Effects', () => {
     expect(fiber.getEffects()).to.deep.equal([])
   }))
 
-  it('removes a manually disposed child effect from parent getEffects and leaks awaited disposers', async () => {
+  it('cancels the default teardown through the awaited disposer', async () => {
     const root = new Context()
-    let child!: () => void
-    const fiber = root.use(function* (ctx) {
-      child = ctx.effect(() => () => {}, 'child')
-      yield child
-    })
-    await fiber
-    expect(fiber.getEffects()).to.deep.equal([
-      { label: 'apply', children: [{ label: 'child', children: [] }] },
-    ])
-    child()
-    expect(fiber.getEffects()).to.deep.equal([
-      { label: 'apply', children: [] },
-    ])
-
-    const leaked = mock.fn()
-    const awaited = await fiber.ctx.effect(async () => leaked, 'leaked')
-    fiber.leak(awaited)
-    expect(fiber.getEffects()).to.deep.equal([
-      { label: 'apply', children: [] },
-    ])
-    await fiber.dispose()
-    expect(leaked.mock.calls).to.have.length(0)
+    const release = mock.fn()
+    const dispose = await root.effect(async () => release)
+    root.fiber.leak(dispose)
+    await root.fiber.dispose()
+    expect(release.mock.calls).to.have.length(0)
+    await dispose()
+    expect(release.mock.calls).to.have.length(1)
   })
 
   it('Service.init iterator disposes yielded effects in LIFO order', withTimers(async (root) => {

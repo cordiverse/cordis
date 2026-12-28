@@ -41,14 +41,17 @@ describe('ctx.std.timer', () => {
     it('promise', withContext(async (ctx) => {
       const resolve = mock.fn()
       const reject = mock.fn()
-      ctx.timeout(1000).then(resolve, reject)
+      const fiber = ctx.use((ctx) => {
+        ctx.timeout(1000).then(resolve, reject)
+      })
+      await fiber
       await vi.advanceTimersByTimeAsync(500)
       assert.strictEqual(resolve.mock.calls.length, 0)
       assert.strictEqual(reject.mock.calls.length, 0)
       await vi.advanceTimersByTimeAsync(500)
       assert.strictEqual(resolve.mock.calls.length, 1)
       assert.strictEqual(reject.mock.calls.length, 0)
-      ctx.fiber.dispose()
+      await fiber.dispose()
       await vi.advanceTimersByTimeAsync(2000)
       assert.strictEqual(resolve.mock.calls.length, 1)
       assert.strictEqual(reject.mock.calls.length, 0)

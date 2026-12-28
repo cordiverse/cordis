@@ -79,9 +79,14 @@ export interface RunResult {
 export class RunError extends Error {
   constructor(message: string, public output: string, public code?: number | null) {
     super(message)
-    this.name = 'RunError'
   }
 }
+
+Object.defineProperty(RunError.prototype, 'name', {
+  value: 'RunError',
+  writable: true,
+  configurable: true,
+})
 
 /** The interval between SIGTERM and SIGKILL, in milliseconds. */
 const KILL_DELAY = 5000

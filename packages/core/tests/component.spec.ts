@@ -1,8 +1,7 @@
-import { Context, defineComponent, Service } from '../src/index.ts'
+import { Component, Context, FiberState, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { inspect } from 'util'
-import { event, getHookSnapshot, sleep } from './utils.ts'
 
 describe('Component', () => {
   it('apply functional component', async () => {
@@ -19,7 +18,7 @@ describe('Component', () => {
     const root = new Context()
     const callback = mock.fn()
     const options = { bar: 'foo' }
-    const component = defineComponent({
+    const component = Component.define({
       name: 'test-object',
       apply(ctx, config: { bar: string }) {
         callback(ctx, config)
@@ -29,6 +28,7 @@ describe('Component', () => {
 
     expect(callback.mock.calls).to.have.length(1)
     expect(callback.mock.calls[0].arguments[1]).to.deep.equal(options)
+    expect(Component.define(component)).to.equal(component)
   })
 
   it('apply component through deprecated ctx.plugin()', async () => {
@@ -40,7 +40,7 @@ describe('Component', () => {
 
     expect(callback.mock.calls).to.have.length(1)
     expect(callback.mock.calls[0].arguments[1]).to.deep.equal(options)
-    expect(fiber.runtime).to.equal(root.registry.get(callback))
+    expect(fiber.runtime).to.equal(root[Context.components].get(callback))
   })
 
   it('apply invalid component', async () => {
@@ -48,20 +48,6 @@ describe('Component', () => {
     expect(() => root.use(undefined as any)).to.throw()
     expect(() => root.use({} as any)).to.throw()
     expect(() => root.use({ apply: {} } as any)).to.throw()
-  })
-
-  it('not running context', async () => {
-    const root = new Context()
-    const callback = mock.fn()
-    const fiber = root.use((ctx) => {
-      return () => {
-        expect(() => ctx.use(callback)).to.throw('not running')
-        expect(() => ctx.effect(() => () => {})).to.throw('not running')
-        expect(() => ctx.on('custom-event', () => {})).to.throw('not running')
-      }
-    })
-    await fiber.dispose()
-    expect(callback.mock.calls).to.have.length(0)
   })
 
   it('context inspect', async () => {
@@ -91,95 +77,67 @@ describe('Component', () => {
     })
   })
 
-  it('ctx.registry', () => {
+  it('ctx[Context.components]', () => {
     // make coverage happy
     const root = new Context()
-    root.registry.keys()
-    root.registry.values()
-    root.registry.entries()
-    root.registry.forEach(() => {})
+    root[Context.components].keys()
+    root[Context.components].values()
+    root[Context.components].entries()
+    root[Context.components].forEach(() => {})
   })
 
   it('nested components', async () => {
     const component = async (ctx: Context) => {
-      ctx.on(event, callback)
+      ctx.effect(() => dispose)
       await ctx.use(async (ctx) => {
-        ctx.on(event, callback)
+        ctx.effect(() => dispose)
         await ctx.use((ctx) => {
-          ctx.on(event, callback)
+          ctx.effect(() => dispose)
         })
       })
     }
 
     const root = new Context()
-    const callback = mock.fn()
-    root.on(event, callback)
+    const dispose = mock.fn()
+    root.effect(() => dispose)
     const fiber = root.use(component)
     await fiber
+    expect(dispose.mock.calls).to.have.length(0)
+    expect([...root[Context.components].keys()]).to.have.length(3)
 
-    // 4 handlers by now
-    expect(callback.mock.calls).to.have.length(0)
-    expect([...root.registry.keys()]).to.have.length(3)
-    root.emit(event)
-    expect(callback.mock.calls).to.have.length(4)
-
-    // only 1 handler left
-    callback.mock.resetCalls()
+    // the effects of the component and its descendants are reverted
     await fiber.dispose()
-    expect([...root.registry.keys()]).to.have.length(0)
-    root.emit(event)
-    expect(callback.mock.calls).to.have.length(1)
+    expect([...root[Context.components].keys()]).to.have.length(0)
+    expect(dispose.mock.calls).to.have.length(3)
 
     // subsequent calls should be noop
-    callback.mock.resetCalls()
     await fiber.dispose()
-    expect([...root.registry.keys()]).to.have.length(0)
-    root.emit(event)
-    expect(callback.mock.calls).to.have.length(1)
+    expect([...root[Context.components].keys()]).to.have.length(0)
+    expect(dispose.mock.calls).to.have.length(3)
   })
 
-  it('compare snapshot', async () => {
-    async function component(ctx: Context) {
-      ctx.on(event, () => {})
-      await ctx.use(async (ctx) => {
-        ctx.on(event, () => {})
-        await ctx.use((ctx) => {
-          ctx.on(event, () => {})
-        })
-      })
-    }
-
-    const root = new Context()
-    const before = getHookSnapshot(root)
-    const fiber = root.use(component)
-    await fiber
-    const after = getHookSnapshot(root)
-    await fiber.dispose()
-    expect(before).to.deep.equal(getHookSnapshot(root))
-    await root.use(component)
-    expect(after).to.deep.equal(getHookSnapshot(root))
-  })
-
-  it('root dispose', async () => {
+  it('keeps fiber identities when disposing the root and its children', async () => {
     const root = new Context()
     const dispose = mock.fn()
     const fiber = root.use(() => dispose)
-    expect(root.fiber.uid).to.equal(0)
-    expect(fiber.uid).to.equal(1)
+    await fiber
+    const { id } = fiber
+    expect(root.fiber.id).to.equal(0)
+    expect(id).to.not.equal(root.fiber.id)
     expect(dispose.mock.calls).to.have.length(0)
-    expect(root.fiber['_disposables'].length).to.equal(1)
-    await root.fiber.dispose()
-    expect(root.fiber.uid).to.equal(0)
-    expect(fiber.uid).to.equal(null)
-    expect(dispose.mock.calls).to.have.length(1)
-    expect(root.fiber['_disposables'].length).to.equal(0)
-    await root.fiber.dispose()
-    expect(root.fiber.uid).to.equal(0)
-    expect(fiber.uid).to.equal(null)
-    expect(dispose.mock.calls).to.have.length(1)
-    expect(root.fiber['_disposables'].length).to.equal(0)
+    expect(root.fiber.getEffects().length).to.equal(1)
+    for (let i = 0; i < 2; i++) {
+      await root.fiber.dispose()
+      expect(root.fiber.id).to.equal(0)
+      expect(root.fiber.state).to.equal(FiberState.ACTIVE)
+      expect(fiber.id).to.equal(id)
+      expect(fiber.state).to.equal(FiberState.DISPOSED)
+      expect(dispose.mock.calls).to.have.length(1)
+      expect(root.fiber.getEffects().length).to.equal(0)
+    }
+    expect(root.use(() => {}).id).to.not.equal(id)
   })
-  
+
   it('Service.init', async () => {
     const start = mock.fn()
     const stop = mock.fn()

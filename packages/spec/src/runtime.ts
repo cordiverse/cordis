@@ -1,11 +1,23 @@
-import { Component, composeError, Context, Fiber, FiberError, ValidationError } from 'cordis'
+import { Component, Context, Fiber, FiberError, UpdateSupersededError, ValidationError } from 'cordis'
 import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
-import { formatIssues, formatLocation, interpolate, relocate, swap } from './expression.ts'
+import { enhanceStack, formatIssues, formatLocation, interpolate, swap } from './expression.ts'
 import { importModule, ModuleNotFoundError, unwrapExports } from './import.ts'
 import { Spec, SpecConfig, SpecHost } from './index.ts'
 
 export function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+// Give each submission its own identity without copying nested raw values.
+function cloneConfig(value: unknown): object {
+  if (Array.isArray(value)) return value.slice()
+  if (isObject(value)) return { ...value }
+  return { __rawValue: value }
+}
+
+// A disposed fiber can still be live, but its declaration no longer accepts changes.
+function canUpdate(fiber: Fiber) {
+  return fiber.isLive && !fiber.isDisposed
 }
 
 function isThenable(value: unknown): value is PromiseLike<unknown> {
@@ -16,9 +28,9 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
 export function callHost<A extends any[]>(host: SpecHost, method: ((this: SpecHost, ...args: A) => unknown) | undefined, ...args: A) {
   try {
     const result = method?.apply(host, args)
-    if (isThenable(result)) Promise.resolve(result).catch(error => host.ctx.logger.error(error))
+    if (isThenable(result)) Promise.resolve(result).catch(error => host.ctx.get('std:logger')?.error(error))
   } catch (error) {
-    host.ctx.logger.error(error)
+    host.ctx.get('std:logger')?.error(error)
   }
 }
 
@@ -43,6 +55,10 @@ export class SpecRuntime {
   private _intercept?: Dict
   private _importTask?: PromiseWithResolvers<void>
   private _failure?: { error: unknown }
+  // Only the latest configuration uses the current declaration's source location.
+  private _latestConfig: unknown
+  // An earlier declaration may still win if a later update fails validation.
+  private _pendingConfigs = new Set<object>()
 
   constructor(public ctx: Context) {
     this.spec = ctx[Spec.key]!
@@ -82,13 +98,15 @@ export class SpecRuntime {
     }
     if (this._importTask) return
 
-    // step 3: update live inner fiber
+    // step 3: update the inner fiber
     if (deepEqual(next.config, prev.config)) return
     this._report('reload', fiber!)
-    fiber!.update(next.config).catch((error) => {
-      if (!(error instanceof FiberError && error.code === 'UPDATE_SUPERSEDED')) {
-        this.spec.host.ctx.logger.error(error)
-      }
+    const config = this._latestConfig = cloneConfig(next.config)
+    this._pendingConfigs.add(config)
+    fiber!.update(config, { getStack: this.spec['_getStack'] }).catch((error) => {
+      this._pendingConfigs.delete(config)
+      if (UpdateSupersededError.is(error) || FiberError.is(error)) return
+      this.spec.host.ctx.get('std:logger')?.error(error)
     })
   }
 
@@ -99,28 +117,35 @@ export class SpecRuntime {
       spec['_runtime'] = undefined
     }
     const fiber = spec['_innerFiber']
-    if (!fiber || fiber.uid !== null || fiber.parent.fiber !== this.ctx.fiber) return
-    return fiber.then(noop, noop)
+    if (!fiber?.isDisposed || fiber.parent.fiber !== this.ctx.fiber) return
+    return fiber.settle().then(noop)
   }
 
   private _getFiber() {
     const fiber = this.spec['_innerFiber']
-    if (fiber?.uid !== null) return fiber
+    if (fiber && !fiber.isDisposed) return fiber
   }
 
   private _traceValidation(error: ValidationError) {
-    const locate = this.spec['_locate']
-    const frames = this.spec['_getStack']()
-    if (!locate || !frames.length) return
-    const issues = error.issues.map(({ message, path }) => ({ message, path: ValidationError.normalizePath(path) }))
-    relocate(error, formatIssues('invalid config', issues, path => locate(['config', ...path])), frames)
+    enhanceStack(error, this.spec['_getStack'], () => {
+      const issues = error.issues.map(({ message, path }) => ({ message, path: ValidationError.normalizePath(path) }))
+      error.message = formatIssues('invalid config', issues, path => this.spec['_locate']?.(['config', ...path]))
+      return [error.toString()]
+    })
   }
 
-  private _traceImport(error: ModuleNotFoundError) {
-    const location = this.spec['_locate']?.(['name'])
-    if (!location) return
-    const [first, ...hints] = error.message.split('\n')
-    relocate(error, [`${first} (at name, ${formatLocation(location)})`, ...hints].join('\n'), this.spec['_getStack']())
+  private _traceImport(error: unknown) {
+    enhanceStack(error, this.spec['_getStack'], (stack) => {
+      const location = this.spec['_locate']?.(['name'])
+      if (error instanceof ModuleNotFoundError) {
+        if (location) {
+          const [first, ...hints] = error.message.split('\n')
+          error.message = [`${first} (at name, ${formatLocation(location)})`, ...hints].join('\n')
+        }
+        return [error.toString()]
+      }
+      return location ? [stack, `    at name (${formatLocation(location)})`] : [stack]
+    })
   }
 
   private _report(type: 'apply' | 'reload' | 'unload', fiber: Fiber) {
@@ -129,33 +154,31 @@ export class SpecRuntime {
 
   private _commit(patch: Partial<SpecConfig>) {
     this.config = { ...this.config, ...patch }
+    this._latestConfig = this.config.config
     const spec = this.spec
     const fiber = spec.ctx.fiber
-    if (!fiber.isRunning) return
-    spec.config = { ...spec.config, ...patch }
+    if (!canUpdate(fiber)) return
+    Object.assign(spec.config, patch)
     const raw = fiber.config
-    const next = isObject(raw) ? { ...raw, ...patch } : spec.config
+    const next = isObject(raw) ? { ...raw, ...patch } : { ...spec.config }
     fiber.config = next
     callHost(spec.host, spec.host.commit, spec, patch)
     return fiber.options.commit?.call(fiber, next)
   }
 
-  private _pending() {
+  _pending() {
     return this._importTask?.promise ?? this._getFiber()?.inertia
   }
 
   private _fail(error: unknown) {
-    this.spec.host.ctx.logger.error(error)
+    this.spec.host.ctx.get('std:logger')?.error(error)
     this._failure = { error }
   }
 
   private _resolveDisabled(disabled: SpecConfig['disabled']) {
     const spec = this.spec
     try {
-      this._disabled = !!composeError(
-        () => interpolate(this.ctx, disabled, ['disabled'], spec['_locate'], spec['_getStack']),
-        spec['_getStack'],
-      )
+      this._disabled = !!interpolate(this.ctx, disabled, ['disabled'], spec['_locate'], spec['_getStack'])
     } catch (error) {
       this._fail(error)
       this._disabled = undefined
@@ -165,14 +188,11 @@ export class SpecRuntime {
   private _resolveIntercept(intercept: SpecConfig['intercept']) {
     const spec = this.spec
     try {
-      const value = composeError(
-        () => interpolate(this.ctx, intercept, ['intercept'], spec['_locate'], spec['_getStack']),
-        spec['_getStack'],
-      )
+      const value = interpolate(this.ctx, intercept, ['intercept'], spec['_locate'], spec['_getStack'])
       const target = this._intercept ?? Object.create(this.ctx[Context.intercept])
       Object.setPrototypeOf(target, this.ctx[Context.intercept])
       if (!isNullable(value) && !isObject(value)) {
-        throw new TypeError('intercept must evaluate to an object')
+        throw spec['_fieldError'](new TypeError('intercept must evaluate to an object'), 'intercept')
       }
       swap(target, value)
       this._intercept = target
@@ -195,19 +215,19 @@ export class SpecRuntime {
     const spec = this.spec
     const task = Promise.withResolvers<void>()
     this._importTask = task
-    const cancelled = () => this._importTask !== task || !spec.ctx.fiber.isRunning || !this.ctx.fiber.isRunning
+    const cancelled = () => this._importTask !== task || !canUpdate(spec.ctx.fiber) || !canUpdate(this.ctx.fiber)
     ;(async () => {
       try {
         const [exports] = await Promise.all([
-          importModule(name, spec['_baseUrl'], spec['_getStack']),
+          importModule(name, spec['_baseUrl']),
           // the previous inner fiber, if any, is unloading
-          spec['_innerFiber']?.then(noop, noop),
+          spec['_innerFiber']?.settle(),
         ])
         if (cancelled()) return
         this._start(unwrapExports(exports))
       } catch (error) {
         if (cancelled()) return
-        if (error instanceof ModuleNotFoundError) this._traceImport(error)
+        this._traceImport(error)
         this._fail(error)
       } finally {
         if (this._importTask === task) this._importTask = undefined
@@ -221,23 +241,32 @@ export class SpecRuntime {
     const spec = this.spec
     const evalCtx = this.ctx
     const innerCtx = evalCtx.extend({ [Context.intercept]: this._intercept })
-    const fiber = spec['_innerFiber'] = innerCtx.registry.use(component, this.config.config, {
+    this._latestConfig = this.config.config
+    const fiber = spec['_innerFiber'] = innerCtx[Context.components].use(component, this._latestConfig, {
       getStack: spec['_getStack'],
-      config(config, resolve) {
-        const isDeclared = Object.is(config, self.config.config)
+      config(config, validate) {
+        const isDeclared = Object.is(config, self._latestConfig)
         const locate = isDeclared ? spec['_locate'] : undefined
-        try {
-          return resolve(interpolate(evalCtx, config, ['config'], locate, spec['_getStack']))
-        } catch (error) {
-          if (isDeclared && ValidationError.is(error)) self._traceValidation(error)
+        const interpolated = interpolate(evalCtx, config, ['config'], locate, spec['_getStack'])
+
+        const onValidationError = (error: unknown) => {
+          if (isDeclared && Object.is(config, self._latestConfig) && ValidationError.is(error)) {
+            self._traceValidation(error)
+          }
           throw error
+        }
+
+        try {
+          const value = validate(interpolated)
+          return isThenable(value) ? Promise.resolve(value).catch(onValidationError) : value
+        } catch (error) {
+          onValidationError(error)
         }
       },
       commit(config) {
-        // the declared config, applied by `update()`
-        if (Object.is(config, self.config.config)) return
-        if (spec['_innerFiber'] !== this || this.uid === null || !this.parent.fiber.isRunning) return
-        const schema = this.runtime?.Config
+        if (self._pendingConfigs.delete(config)) return
+        if (spec['_innerFiber'] !== this || this.isDisposed || !canUpdate(this.parent.fiber)) return
+        const schema = this.runtime?.schema
         const simplified = typeof schema?.['simplify'] === 'function' ? schema['simplify'](config) : config
         return self._commit({ config: simplified })
       },
@@ -245,15 +274,15 @@ export class SpecRuntime {
         self._report('unload', this)
 
         // the fiber stays in `spec._innerFiber` until it settles
-        this.then(noop, noop).then(() => {
+        this.settle().then(() => {
           if (spec['_innerFiber'] === this) spec['_innerFiber'] = undefined
         })
 
         // case 1: the fiber is detached by `_stop()`, e.g. when the declaration is disabled
         if (this[kDetached]) return
 
-        // case 2: the parent fiber is no longer running (disposed, or unloading on a dependency loss)
-        if (!this.parent.fiber.isRunning) return
+        // case 2: the parent fiber is disposed or unloading after a dependency loss
+        if (!canUpdate(this.parent.fiber)) return
 
         // otherwise, the component disposes itself: disable the declaration
         self._disabled = true

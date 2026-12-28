@@ -4,6 +4,7 @@ import http from 'node:http'
 import { json } from 'node:stream/consumers'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import HTTP from '@cordisjs/http'
+import Logger from '@cordisjs/logger'
 import LoggerConsole from '@cordisjs/logger-console'
 import Server from '@cordisjs/server'
 import Proxy from '../src/index.ts'
@@ -13,15 +14,15 @@ function sleep(ms = 0) {
 }
 
 describe('@cordisjs/server-proxy', () => {
-  let upstream: Context
-  let proxy: Context
+  let upstream: Context.Inject<'std:server'>
+  let proxy: Context.Inject<'std:server' | 'std:http' | 'std:logger'>
   let proxyFiber: Fiber<void>
   let upstreamUrl: string
   let proxyUrl: string
 
   beforeEach(async () => {
     // upstream server
-    upstream = new Context()
+    upstream = new Context() as Context.Inject<'std:server'>
     await upstream.use(Server, {
       host: '127.0.0.1',
       port: 0,
@@ -29,7 +30,8 @@ describe('@cordisjs/server-proxy', () => {
     upstreamUrl = upstream.std.server.publicUrl
 
     // proxy server
-    proxy = new Context().intercept('logger', { level: 3 })
+    proxy = new Context().intercept('std:logger', { level: 3 }) as Context.Inject<'std:server' | 'std:http' | 'std:logger'>
+    await proxy.use(Logger)
     await proxy.use(LoggerConsole)
     await proxy.use(Server, {
       host: '127.0.0.1',
@@ -244,7 +246,8 @@ describe('@cordisjs/server-proxy', () => {
   describe('target', () => {
     // a proxy of its own, forwarding to `target`
     async function createProxy(target: string, options: Omit<Proxy.Config, 'target'> = {}) {
-      const scoped = new Context().intercept('logger', { level: 3 })
+      const scoped = new Context().intercept('std:logger', { level: 3 }) as Context.Inject<'std:server' | 'std:http' | 'std:logger'>
+      await scoped.use(Logger)
       await scoped.use(LoggerConsole)
       await scoped.use(Server, { host: '127.0.0.1', port: 0 })
       await scoped.use(HTTP)
@@ -252,7 +255,7 @@ describe('@cordisjs/server-proxy', () => {
       return scoped
     }
 
-    let scoped: Context | undefined
+    let scoped: Context.Inject<'std:server' | 'std:http' | 'std:logger'> | undefined
 
     afterEach(async () => {
       await scoped?.fiber.dispose()
@@ -265,8 +268,8 @@ describe('@cordisjs/server-proxy', () => {
       'HTTPS:',
       'https://example.com/',
       'https://example.com/api/v1/',
-    ])('accepts %j', (target) => {
-      expect(() => Proxy.Config({ target })).not.to.throw()
+    ])('accepts %j', async (target) => {
+      expect(await Proxy.schema['~standard'].validate({ target })).not.to.have.property('issues')
     })
 
     it.each([
@@ -277,8 +280,8 @@ describe('@cordisjs/server-proxy', () => {
       'https:///',
       'file:',
       'file:///',
-    ])('rejects %j', (target) => {
-      expect(() => Proxy.Config({ target })).to.throw()
+    ])('rejects %j', async (target) => {
+      expect(await Proxy.schema['~standard'].validate({ target })).to.have.property('issues')
     })
 
     it('forwards to a URL followed by the path', async () => {
@@ -341,7 +344,7 @@ describe('@cordisjs/server-proxy', () => {
       })
       await sleep()
 
-      scoped = new Context().intercept('logger', { level: 3 })
+      scoped = new Context().intercept('std:logger', { level: 3 }) as Context.Inject<'std:server' | 'std:http' | 'std:logger'>
       await scoped.use(Server, { host: '127.0.0.1', port: 0 })
       await scoped.use(HTTP)
       const mounted = scoped.intercept('std:server', { path: '/proxy' })
@@ -543,6 +546,46 @@ describe('@cordisjs/server-proxy', () => {
       expect(received!.authorization).to.equal(authorization)
       expect(received!.cookie).to.equal(cookie)
       expect(received!).not.to.have.property('proxy-authorization')
+    })
+  })
+
+  describe('redirects', () => {
+    it('passes an upstream redirect through to the caller', async () => {
+      upstream.std.server.get('/old', async () => new Response(null, {
+        status: 302,
+        statusText: 'Found',
+        headers: { location: '/new' },
+      }))
+      upstream.std.server.get('/new', async (req, res) => {
+        res.body = 'new content'
+      })
+      await sleep()
+
+      const res = await fetch(`${proxyUrl}/old`, { redirect: 'manual' })
+      expect(res.status).to.equal(302)
+      expect(res.headers.get('location')).to.equal('/new')
+      expect(await res.text()).to.equal('')
+    })
+
+    it('passes a redirect of a request with a body through to the caller', async () => {
+      upstream.std.server.post('/old', async () => new Response(null, {
+        status: 307,
+        statusText: 'Temporary Redirect',
+        headers: { location: '/new' },
+      }))
+      upstream.std.server.post('/new', async (req, res) => {
+        res.body = 'new content'
+      })
+      await sleep()
+
+      const res = await fetch(`${proxyUrl}/old`, {
+        method: 'POST',
+        body: 'payload',
+        redirect: 'manual',
+      })
+      expect(res.status).to.equal(307)
+      expect(res.headers.get('location')).to.equal('/new')
+      expect(await res.text()).to.equal('')
     })
   })
 })

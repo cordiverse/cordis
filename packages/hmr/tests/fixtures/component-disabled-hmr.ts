@@ -1,10 +1,4 @@
-import { Context } from 'cordis'
-
-declare module 'cordis' {
-  interface Events {
-    'hmr-test/get-value'(): string
-  }
-}
+import { Context, type Fiber } from 'cordis'
 
 export const name = 'component-disabled-hmr'
 
@@ -13,7 +7,7 @@ export let value = 'initial'
 type Gate = {
   acquired: number
   applies: number
-  fibers: { uid: number | null }[]
+  fibers: Fiber[]
   hold?: Promise<void>
   entered?: () => void
 }
@@ -31,7 +25,7 @@ export function apply(ctx: Context) {
     current.applies++
     current.fibers.push(ctx.fiber)
   }
-  const off = ctx.on('hmr-test/get-value', () => value)
+  const off = ctx.get('events')!.on('hmr-test/get-value', () => value)
   // `apply` is invoked as a constructor, so a returned disposer is discarded.
   ctx.effect(() => () => {
     off()

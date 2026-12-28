@@ -1,10 +1,12 @@
-import { defineProperty, isNullable } from 'cosmokit'
+import { defineProperty, Dict, isNullable } from 'cosmokit'
+import type { StandardSchemaV1 } from '@standard-schema/spec'
+import type { ExactInject, Inject, InjectKeys, ProvideKeys } from './component.ts'
 import { Context } from './context.ts'
-import { locate } from './reflect.ts'
+import { locate, type Services } from './reflect.ts'
 import { createCallable, joinPrototype, symbols, Tracker } from './utils.ts'
 
-/** Base class for services registered on `Context`. */
-export abstract class Service<out T = never> {
+/** Base class for services registered on {@linkcode Context}. */
+export abstract class Service<C extends Context = Context, out T = never> {
   /** Symbol key for an optional instance method run after class construction; its return value is collected as an effect. */
   static readonly init: unique symbol = symbols.init
   /**
@@ -30,6 +32,7 @@ export abstract class Service<out T = never> {
   /**
    * Symbol key for context-tracing metadata attached to tracked objects.
    * @experimental
+   * @hidden
    */
   static readonly tracker: unique symbol = symbols.tracker
   /**
@@ -43,15 +46,19 @@ export abstract class Service<out T = never> {
    */
   static readonly resolveIntercept: unique symbol = symbols.resolveIntercept
 
+  /**
+   * @experimental
+   * @hidden
+   */
   declare [symbols.metadata]: T
 
   /** The service name under which this instance is registered. */
-  name!: string
+  private name!: string
 
   /** Register this instance as service `name` on `ctx`. */
   constructor(
     /** Context associated with this service instance. */
-    protected ctx: Context,
+    protected ctx: C,
     name: string,
   ) {
     let self = this
@@ -66,13 +73,14 @@ export abstract class Service<out T = never> {
     self.name = name
     defineProperty(self, symbols.tracker, tracker)
 
-    self.ctx.reflect.provide(name, self, this[symbols.check])
+    self.ctx[symbols.services].provide(name, self, this[symbols.check])
     return self
   }
 
   /**
    * Default event filter matching contexts in the same isolation realm for this service.
    * @experimental
+   * @hidden
    */
   protected [symbols.filter](ctx: Context) {
     return ctx[symbols.isolate][this.name] === this.ctx[symbols.isolate][this.name]
@@ -103,8 +111,8 @@ export abstract class Service<out T = never> {
 
   /**
    * Resolve the effective intercept metadata for the current caller by combining
-   * the admitting fiber's `inject` metadata and ancestor `ctx.intercept()`
-   * entries through `[Service.mergeIntercept]`.
+   * the admitting fiber's `inject` metadata and ancestor {@linkcode Context#intercept}
+   * entries through {@linkcode Service.mergeIntercept | [Service.mergeIntercept]}.
    * @experimental
    */
   [symbols.resolveIntercept](): T {
@@ -122,6 +130,7 @@ export abstract class Service<out T = never> {
     return merge.apply(this, values)
   }
 
+  /** @hidden */
   static [Symbol.hasInstance](instance: any) {
     if (!instance) return false
     let constructor = instance.constructor
@@ -133,4 +142,72 @@ export abstract class Service<out T = never> {
     }
     return false
   }
+
+  /**
+   * Create an abstract {@link Service} base class with declared `provide`, `inject` and `schema` metadata.
+   * Subclasses inherit typed `this.ctx` and `this.config` without needing a custom constructor.
+   * @experimental
+   */
+  static define<
+    const P extends string,
+    const I extends Inject<Omit<Services, P>> = never,
+    T = never,
+    U = unknown,
+    M = never,
+  >(options: {
+    provide: P
+    inject?: I & ExactInject<I, Omit<Services, P>>
+    schema?: StandardSchemaV1<T, U>
+    /**
+     * @experimental
+     * @hidden
+     */
+    interceptSchema?: StandardSchemaV1<any, M>
+  }): Service.Constructor<
+    Context.Inject<InjectKeys<I>, ProvideKeys<P>>,
+    T, U, I, P, M
+  > {
+    abstract class Defined extends Service {
+      static readonly provide = options.provide
+      static readonly inject = options.inject
+      static readonly schema = options.schema
+
+      protected config: any
+
+      constructor(ctx: Context, config?: any) {
+        super(ctx, options.provide)
+        this.config = config
+      }
+    }
+    return Defined as any
+  }
+}
+
+export declare namespace Service {
+  export type { Defined }
+
+  /**
+   * Type-only declaration describing the base class returned by {@link Service.define}; not available at runtime.
+   * @experimental
+   */
+  abstract class Defined<C extends Context = Context, out M = never, U = unknown> extends Service<C, M> {
+    /** Validated configuration passed to this service component. */
+    protected config: U
+  }
+
+  export type Constructor<
+    C extends Context = Context,
+    T = never,
+    U = unknown,
+    I extends Inject<Dict> = never,
+    P extends string = string,
+    M = never,
+  > = (
+    abstract new <R = M>(
+      ...args: undefined extends U ? [ctx: C, config?: U] : [ctx: C, config: U]
+    ) => Defined<C, R, U>
+  ) & {
+    readonly provide: P
+  } & ([I] extends [never] ? unknown : { readonly inject: I })
+    & ([T] extends [never] ? unknown : { readonly schema: StandardSchemaV1<T, U> })
 }

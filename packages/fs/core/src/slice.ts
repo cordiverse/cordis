@@ -124,9 +124,17 @@ export function sliceStream(source: ReadableStream<Uint8Array>, { start = 0, end
     async pull(controller) {
       while (true) {
         // Even an empty slice observes a failure to open or read the source.
-        const { done, value } = await reader.read()
+        let result: ReadableStreamReadResult<Uint8Array>
+        try {
+          result = await reader.read()
+        } catch (error) {
+          reader.releaseLock()
+          throw error
+        }
+        const { done, value } = result
         if (cancelled) return
         if (done) {
+          reader.releaseLock()
           if (start < 0) {
             tail.drain(offset(end ?? size, size) - offset(start, size), controller)
           }
@@ -146,6 +154,7 @@ export function sliceStream(source: ReadableStream<Uint8Array>, { start = 0, end
         if (size >= limit) {
           controller.close()
           reader.cancel().catch(() => {})
+          reader.releaseLock()
           return
         }
         if (output && released) return
@@ -153,7 +162,9 @@ export function sliceStream(source: ReadableStream<Uint8Array>, { start = 0, end
     },
     cancel(reason) {
       cancelled = true
-      return reader.cancel(reason)
+      const pending = reader.cancel(reason)
+      reader.releaseLock()
+      return pending
     },
   }, { highWaterMark: 0 })
 }

@@ -1,4 +1,4 @@
-import { Context, DisposableList, Service } from 'cordis'
+import { Context, Service } from 'cordis'
 import { camelize, defineProperty, Dict } from 'cosmokit'
 import { Param, ResolveTypeInit, TypeInit, Types } from './index.ts'
 import { Input } from './parser.ts'
@@ -98,10 +98,16 @@ export class CliSyntaxError extends Error {
   command = ''
 }
 
+Object.defineProperty(CliSyntaxError.prototype, 'name', {
+  value: 'CliSyntaxError',
+  writable: true,
+  configurable: true,
+})
+
 /** Registered command supporting typed arguments, options, aliases and an action handler. */
 export class Command<A extends any[] = any[], O extends {} = {}> {
   private _arguments: Param[] = []
-  private _optionList = new DisposableList<Option>()
+  private _optionList = new Set<Option>()
   private _optionDict: Dict<Option | undefined> = Object.create(null)
   private _aliases: Dict<CommandAlias> = Object.create(null)
   private _action?: CommandAction
@@ -112,7 +118,7 @@ export class Command<A extends any[] = any[], O extends {} = {}> {
   dispose: () => void
 
   constructor(
-    private ctx: Context,
+    private ctx: Context.Inject<'std:cli'>,
     name: string,
     source: string,
     desc: string,
@@ -125,7 +131,9 @@ export class Command<A extends any[] = any[], O extends {} = {}> {
     this.description = desc
     const self = this
     this.dispose = ctx.effect(function* () {
-      yield ctx.std.cli['_commands'].push(self)
+      const commands = ctx.std.cli['_commands']
+      commands.add(self)
+      yield () => commands.delete(self)
       self._aliases[name] = {}
       ctx.std.cli['_aliases'][name] = self
       yield () => {
@@ -134,10 +142,6 @@ export class Command<A extends any[] = any[], O extends {} = {}> {
         }
       }
     })
-  }
-
-  * [Service.init]() {
-    yield this.ctx.std.cli['_commands'].push(this)
   }
 
   /** Register an alias for this command with optional preset arguments and options. */
@@ -204,7 +208,8 @@ export class Command<A extends any[] = any[], O extends {} = {}> {
     }
     const self = this
     this.ctx.effect(function* () {
-      yield self._optionList.push(option)
+      self._optionList.add(option)
+      yield () => self._optionList.delete(option)
       for (const name of names) {
         self._optionDict[name] = option
       }

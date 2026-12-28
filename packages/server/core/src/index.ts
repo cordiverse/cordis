@@ -1,4 +1,5 @@
-import { Context, DisposableList, Fiber, Service, ValidationError } from 'cordis'
+import { EventEmitter, Fiber, Service, ValidationError } from 'cordis'
+import type {} from '@cordisjs/logger'
 import { Awaitable, defineProperty, Dict, trimSlash } from 'cosmokit'
 import * as http from 'node:http'
 import { ExtractParams, Keys, pathToRegexp } from 'path-to-regexp-typed'
@@ -10,36 +11,12 @@ import z from 'schemastery'
 export * from './body.ts'
 
 declare module 'cordis' {
-  interface Context {
-    /** HTTP and WebSocket server service. */
+  interface Services {
+    /**
+     * HTTP and WebSocket server service.
+     * @rename std.server
+     */
     'std:server': Server
-  }
-
-  interface Events {
-    /**
-     * Dispatched for each incoming HTTP request with a well-formed path; default route matching runs at the end of the chain.
-     * @experimental
-     * @mode waterfall
-     */
-    'server/request'(this: Server, req: Request, res: Response, next: () => Promise<void>): Promise<void>
-    /**
-     * Dispatched after a route's path matches a request; returning a truthy value rejects the match.
-     * @experimental
-     * @mode bail
-     */
-    'server/route-check'(this: Server, req: Request, route: Route): boolean | void
-    /**
-     * Dispatched around invoking a matched HTTP route handler.
-     * @experimental
-     * @mode waterfall
-     */
-    'server/route-request'(this: Server, req: Request, res: Response, route: HttpRoute, next: () => Promise<globalThis.Response | void>): Promise<globalThis.Response | void>
-    /**
-     * Dispatched for each incoming HTTP upgrade request with a well-formed path before WebSocket route matching.
-     * @experimental
-     * @mode waterfall
-     */
-    'server/upgrade'(this: Server, req: Request, next: () => Promise<void>): Promise<void>
   }
 }
 
@@ -85,11 +62,11 @@ export abstract class Route {
      */
     readonly options: Route.Options,
   ) {
-    this.config = server[Server.resolveIntercept]()
+    this.config = server[Service.resolveIntercept]()
     this.fiber = server['ctx'].fiber
     const paths = [path]
     if (this.config.path) paths.unshift(this.config.path)
-    server['ctx'].logger?.('server:route').debug('register', label, ...paths)
+    server['ctx'].get('std:logger')?.('server:route').debug('register', label, ...paths)
     if (typeof path === 'string') {
       const { regexp, keys } = pathToRegexp(path)
       this.regexp = regexp
@@ -100,7 +77,7 @@ export abstract class Route {
   }
 
   /**
-   * Match `req` against this route's prefix, pattern and `server/route-check` hooks, returning extracted parameters or `undefined`.
+   * Match `req` against this route's prefix, pattern and `route-check` listeners, returning extracted parameters or `undefined`.
    * @experimental
    */
   check(req: Request) {
@@ -128,9 +105,9 @@ export abstract class Route {
     } else {
       params = capture
     }
-    this.server['ctx'].logger?.('server:route').debug('match %s with params', this.path, params)
+    this.server['ctx'].get('std:logger')?.('server:route').debug('match %s with params', this.path, params)
     const matched = Object.assign(Object.create(req), { params })
-    if (this.server['ctx'].bail(this.server, 'server/route-check', matched, this)) return
+    if (this.server['_events'].bail(this.server, 'route-check', matched, this)) return
     return params
   }
 }
@@ -152,7 +129,8 @@ export class WsRoute extends Route {
     super(server, 'WS', path, options)
     const self = this
     this.dispose = server['ctx'].effect(function* () {
-      yield server.wsRoutes.push(self)
+      server.wsRoutes.add(self)
+      yield () => server.wsRoutes.delete(self)
       yield () => {
         for (const socket of self.clients) {
           socket.close()
@@ -181,9 +159,9 @@ export class HttpRoute extends Route {
     if (key) {
       Object.assign(this.options, this.config.routes?.[key])
     }
-    const self = this
-    this.dispose = server['ctx'].effect(function* () {
-      yield server.httpRoutes.push(self)
+    this.dispose = server['ctx'].effect(() => {
+      server.httpRoutes.add(this)
+      return () => { server.httpRoutes.delete(this) }
     }, `ctx.std.server.${method}(${typeof path === 'string' ? JSON.stringify(path) : path})`)
   }
 }
@@ -199,14 +177,33 @@ function formatHost(host: string) {
   return host.includes(':') ? `[${host}]` : host
 }
 
-interface Server extends Record<typeof Server.methods[number], RouteImpl> {}
+interface Server extends Record<typeof Server.methods[number], RouteImpl>, Pick<EventEmitter<Server.Events>, 'on'> {}
+
+/** Configuration schema for the `Server` service. */
+const schema: z<Omit<Server.Config, 'host'> & { host?: string }, Server.Config> = z.object({
+  host: z.string().default('127.0.0.1').description('The IP address to listen on. `0.0.0.0` listens on all addresses, including those of the local network and the public network.'),
+  port: z.natural().required().max(65535).description('The first port to try.'),
+  maxPort: z.natural().max(65535).description('The last port to try. A port that is in use or denied is skipped for the next one. Defaults to `port`.'),
+  publicUrl: z.string().role('link').description('The public URL of the server. Defaults to the URL of the address that the server listens on.'),
+})
+
+/** Schema for `std:server` intercept configuration. */
+const interceptSchema: z<Server.Intercept> = z.object({
+  path: z.string().description('The path prefix of the routes registered in this context, which is also appended to `publicUrl`.'),
+  routes: z.dict(z.any()).hidden(),
+})
 
 /** HTTP and WebSocket server service supporting route registration, middleware and path-prefix intercepts. */
-class Server extends Service<Server.Intercept> {
+class Server extends Service.define({
+  provide: 'std:server',
+  schema,
+  interceptSchema,
+}) {
   /** HTTP route registration method names defined on `Server` instances. */
   static readonly methods = ['all', 'get', 'delete', 'head', 'post', 'put', 'patch'] as const
 
   static {
+    EventEmitter.mixin(this.prototype, '_events', ['on'])
     for (const method of Server.methods) {
       defineProperty(Server.prototype, method, function (this: Server, path: string | RegExp, middleware: Middleware, options?: Route.Options) {
         return new HttpRoute(this, method, path, middleware, options)
@@ -214,45 +211,38 @@ class Server extends Service<Server.Intercept> {
     }
   }
 
-  /** Schema for `std:server` intercept configuration. */
-  Config: z<Server.Intercept> = z.object({
-    path: z.string().description('The path prefix of the routes registered in this context, which is also appended to `publicUrl`.'),
-    routes: z.dict(z.any()).hidden(),
-  })
-
-  private _http: http.Server
-  private _ws: WebSocketServer
+  private _events = new EventEmitter<Server.Events>(this.ctx, { label: 'ctx.std.server' })
+  private _http!: http.Server
+  private _ws!: WebSocketServer
   /**
    * Registered HTTP routes evaluated in registration order.
    * @experimental
    */
-  readonly httpRoutes = new DisposableList<HttpRoute>()
+  readonly httpRoutes = new Set<HttpRoute>()
   /**
    * Registered WebSocket routes evaluated in registration order during upgrade.
    * @experimental
    */
-  readonly wsRoutes = new DisposableList<WsRoute>()
+  readonly wsRoutes = new Set<WsRoute>()
 
   /** Bind host address once the server has started listening. */
   host!: string
   /** Bound TCP port once the server has started listening. */
   port!: number
 
-  constructor(ctx: Context, private config: Server.Config) {
-    super(ctx, 'std:server')
-
+  async* [Service.init]() {
     this._http = http.createServer()
 
     this._http.on('request', async (_req, _res) => {
       const req = new Request(_req)
       const res = new Response(_res)
-      this.ctx.logger?.('server:request').debug('%C %s', req.method, req.url)
+      this.ctx.get('std:logger')?.('server:request').debug('%C %s', req.method, req.url)
       _res.on('finish', () => {
-        this.ctx.logger?.('server:response').debug('%C %s %s %s', req.method, req.url, res.status, res.statusText)
+        this.ctx.get('std:logger')?.('server:response').debug('%C %s %s %s', req.method, req.url, res.status, res.statusText)
       })
       try {
         if (isEncoded(req.path)) {
-          await this.ctx.waterfall(this, 'server/request', req, res, async () => {})
+          await this._events.cascade(this, 'request', req, res, async () => {})
         } else {
           res.status = 400
         }
@@ -263,16 +253,16 @@ class Server extends Service<Server.Intercept> {
             res.json({ issues: error.issues })
           }
         } else {
-          this.ctx.logger?.error(error)
+          this.ctx.get('std:logger')?.error(error)
           if (!res.claimed) {
             res.status = 500
           }
         }
       }
-      res['_end']()
+      res._end()
     })
 
-    this.ctx.on('server/request', async (req, res, next) => {
+    this.on('request', async (req, res, next) => {
       const routes = [...this.httpRoutes]
       const runRoute = async (index: number): Promise<globalThis.Response | void> => {
         for (let i = index; i < routes.length; i++) {
@@ -281,7 +271,7 @@ class Server extends Service<Server.Intercept> {
           const params = route.check(req)
           if (!params) continue
           const matched = Object.assign(Object.create(req), { params })
-          return this.ctx.waterfall(this, 'server/route-request', matched, res, route, () => {
+          return this._events.cascade(this, 'route-request', matched, res, route, () => {
             return route['callback'](matched, res, () => runRoute(i + 1))
           })
         }
@@ -329,8 +319,8 @@ class Server extends Service<Server.Intercept> {
         socket.destroy()
         return
       }
-      this.ctx.logger?.('server:ws').debug('upgrade %s', req.path)
-      await this.ctx.waterfall(this, 'server/upgrade', req, async () => {
+      this.ctx.get('std:logger')?.('server:ws').debug('upgrade %s', req.path)
+      await this._events.cascade(this, 'upgrade', req, async () => {
         for (const route of this.wsRoutes) {
           const params = route.check(req)
           if (!params) continue
@@ -344,9 +334,9 @@ class Server extends Service<Server.Intercept> {
               route.clients.add(ws)
               ws.on('close', () => {
                 route.clients.delete(ws)
-                this.ctx.logger?.('server:ws').debug('close %s', req.path)
+                this.ctx.get('std:logger')?.('server:ws').debug('close %s', req.path)
               })
-              this.ctx.logger?.('server:ws').debug('accept %s', req.path)
+              this.ctx.get('std:logger')?.('server:ws').debug('accept %s', req.path)
               resolve(ws)
             })
           })
@@ -357,7 +347,7 @@ class Server extends Service<Server.Intercept> {
           try {
             await route['handle'](matched, accept)
           } catch (error) {
-            this.ctx.logger?.error(error)
+            this.ctx.get('std:logger')?.error(error)
             if (connection) {
               connection.close()
             } else if (!socket.destroyed) {
@@ -366,31 +356,29 @@ class Server extends Service<Server.Intercept> {
             }
           }
           if (!connection && !socket.destroyed) {
-            this.ctx.logger?.('server:ws').warn('ws handler for %s did not call accept()', req.path)
+            this.ctx.get('std:logger')?.('server:ws').warn('ws handler for %s did not call accept()', req.path)
             socket.destroy()
           }
           return
         }
-        this.ctx.logger?.('server:ws').debug('refuse %s', req.path)
+        this.ctx.get('std:logger')?.('server:ws').debug('refuse %s', req.path)
         socket.write('HTTP/1.1 404 Not Found\r\n\r\n')
         socket.destroy()
       })
     })
 
-    if (config.publicUrl) {
-      config.publicUrl = trimSlash(config.publicUrl)
+    if (this.config.publicUrl) {
+      this.config.publicUrl = trimSlash(this.config.publicUrl)
     }
-  }
 
-  async* [Service.init]() {
     this.host = this.config.host
     this.port = await listen(this._http, this.config)
     yield () => new Promise<void>((resolve, reject) => {
       this._http.close((err) => err ? reject(err) : resolve())
     })
     const address = `http://${formatHost(this.host)}:${this.port}`
-    this.ctx.logger?.info('server listening at %C', address)
-    yield () => this.ctx.logger?.info(`server closing at %C`, address)
+    this.ctx.get('std:logger')?.info('server listening at %C', address)
+    yield () => this.ctx.get('std:logger')?.info(`server closing at %C`, address)
   }
 
   /** The public URL of the routes in this context, with the path prefix of its intercepts. */
@@ -413,11 +401,11 @@ class Server extends Service<Server.Intercept> {
   }
 
   /**
-   * Prepend a top-level HTTP middleware listener on `server/request`, returning a disposer.
+   * Prepend a top-level HTTP middleware listener on the `request` event, returning a disposer.
    * @experimental
    */
   use(middleware: (req: Request, res: Response, next: () => Promise<void>) => Promise<void>) {
-    return this.ctx.on('server/request', middleware, { prepend: true })
+    return this.on('request', middleware, { prepend: true })
   }
 
   /** Register a WebSocket route for `path`, closing connected clients when disposed. */
@@ -450,13 +438,32 @@ namespace Server {
     publicUrl?: string
   }
 
-  /** Configuration schema for the `Server` service. */
-  export const Config: z<Config> = z.object({
-    host: z.string().default('127.0.0.1').description('The IP address to listen on. `0.0.0.0` listens on all addresses, including those of the local network and the public network.'),
-    port: z.natural().required().max(65535).description('The first port to try.'),
-    maxPort: z.natural().max(65535).description('The last port to try. A port that is in use or denied is skipped for the next one. Defaults to `port`.'),
-    publicUrl: z.string().role('link').description('The public URL of the server. Defaults to the URL of the address that the server listens on.'),
-  })
+  export interface Events {
+    /**
+     * Dispatched for each incoming HTTP request with a well-formed path; default route matching runs at the end of the chain.
+     * @experimental
+     * @dispatch cascade
+     */
+    request(this: Server, req: Request, res: Response, next: () => Promise<void>): Promise<void>
+    /**
+     * Dispatched after a route's path matches a request; returning a truthy value rejects the match.
+     * @experimental
+     * @dispatch bail
+     */
+    'route-check'(this: Server, req: Request, route: Route): boolean | void
+    /**
+     * Dispatched around invoking a matched HTTP route handler.
+     * @experimental
+     * @dispatch cascade
+     */
+    'route-request'(this: Server, req: Request, res: Response, route: HttpRoute, next: () => Promise<globalThis.Response | void>): Promise<globalThis.Response | void>
+    /**
+     * Dispatched for each incoming HTTP upgrade request with a well-formed path before WebSocket route matching.
+     * @experimental
+     * @dispatch cascade
+     */
+    upgrade(this: Server, req: Request, next: () => Promise<void>): Promise<void>
+  }
 }
 
 export { Server }

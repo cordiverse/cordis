@@ -1,6 +1,11 @@
+import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { vi } from 'vitest'
-import { Context, LoggerLevel, LoggerType, Message, Service } from '../src/index.ts'
-import { Awaitable, Dict } from 'cosmokit'
+import { Context, EventEmitter, Fiber, Service } from '../src/index.ts'
+import { Awaitable } from 'cosmokit'
+
+export function schema(validate: StandardSchemaV1['~standard']['validate']): StandardSchemaV1 {
+  return { '~standard': { version: 1, vendor: 'test', validate } }
+}
 
 export function withTimers(fn: (ctx: Context) => Awaitable<void>, config?: { now?: number | Date }) {
   return async () => {
@@ -14,14 +19,13 @@ export function withTimers(fn: (ctx: Context) => Awaitable<void>, config?: { now
   }
 }
 
-/** Collect the messages that `ctx` logs, grouped by their type. */
-export function captureLogs(ctx: Context) {
-  const logs: Record<LoggerType, Message[]> = { error: [], warn: [], info: [], debug: [] }
-  ctx.logger.exporter({
-    levels: { default: LoggerLevel.DEBUG },
-    export: message => logs[message.type].push(message),
+/** Collect the errors that the component registry of `ctx` reports. */
+export function captureErrors(ctx: Context) {
+  const errors: { fiber: Fiber; error: any }[] = []
+  ctx[Context.components].on('error', (fiber, error) => {
+    errors.push({ fiber, error })
   })
-  return logs
+  return errors
 }
 
 export function sleep(ms = 0) {
@@ -48,14 +52,39 @@ export class Filter {
   }
 }
 
+// the events of the test service `ctx.events`, unrelated to the deprecated global `Events`
+export interface Events {
+  [event](): void
+  'test/value'(value: number): number
+  'test/cascade'(value: number, next: () => number): number
+  'test/async-cascade'(value: number, next: () => number): Promise<number>
+  '__proto__'(): void
+  'toString'(): void
+  'constructor'(): void
+}
+
+export interface EventService extends Pick<EventEmitter<Events>, EventEmitter.Method> {}
+
+/** Test service that hosts `Events` through the methods of an `EventEmitter`. */
+export class EventService extends Service {
+  private _events: EventEmitter<Events>
+
+  static {
+    EventEmitter.mixin(this.prototype, '_events', ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade'])
+  }
+
+  constructor(ctx: Context) {
+    super(ctx, 'events')
+    this._events = new EventEmitter(ctx)
+  }
+}
+
+// global events, which only the deprecated event methods of `Context` dispatch
 declare module '../src/events.ts' {
   interface Events {
     [event](): void
-    'test/waterfall'(value: number, next: () => number): number
-    'test/async-waterfall'(value: number, next: () => number): Promise<number>
-    '__proto__'(): void
-    'toString'(): void
-    'constructor'(): void
+    'test/value'(value: number): number
+    'test/cascade'(value: number, next: () => number): number
   }
 }
 
@@ -77,28 +106,37 @@ export class Counter {
   }
 }
 
-declare module '../src/context.ts' {
-  interface Context {
+declare module '../src/reflect.ts' {
+  interface Services {
     foo: any
     bar: any
     baz: any
     qux: any
+    dep: any
+    svc: any
+    other: any
+    outer: any
+    server: any
+    loader: any
+    a: any
+    b: any
+    missing: any
+    'never-provided': any
+    'foo:bar': any
+    'foo:baz': any
+    'foo:qux': any
     counter: Counter
+    events: EventService
     session: any
+  }
+}
+
+declare module '../src/context.ts' {
+  interface Context {
     filter(session: Session): boolean
   }
 
   interface Intercept {
     foo: any
   }
-}
-
-export function getHookSnapshot(ctx: Context) {
-  const result: Dict<number> = {}
-  // `Reflect.ownKeys` rather than `Object.entries`, so that symbol-named events are visible to the leak checks
-  for (const name of Reflect.ownKeys(ctx.events['_hooks'])) {
-    const callbacks = ctx.events['_hooks'][name]
-    if (callbacks.length) result[name.toString()] = callbacks.length
-  }
-  return result
 }

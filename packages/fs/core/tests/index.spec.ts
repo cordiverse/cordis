@@ -38,14 +38,14 @@ describe('Fs', () => {
   }
 
   async function setup(baseUrl?: string) {
-    const root = new Context()
+    const root = new Context() as Context.Inject<'std:fs'>
     await settle(root.use(Fs, { baseUrl }))
     return root
   }
 
   // starts the service as on a runtime without a working directory
   async function startWithoutCwd(config: Fs.Config = {}) {
-    const root = new Context()
+    const root = new Context() as Context.Inject<'std:fs'>
     vi.stubGlobal('process', undefined)
     try {
       const fiber = root.plugin(Fs, config)
@@ -60,7 +60,7 @@ describe('Fs', () => {
   describe('mount', () => {
     it('rejects a prefix that is not a location', async () => {
       const ctx = await setup()
-      for (const prefix of ['mem://bucket/%2F', 'mem://bucket/a?x']) {
+      for (const prefix of ['mem://bucket/%2F', 'mem://bucket/a?x', 'mem://bucket/a\uD800b/']) {
         expect(() => ctx.std.fs.mount(prefix, fakeProvider())).to.throw(FsError).with.property('code', 'InvalidPath')
       }
     })
@@ -274,6 +274,15 @@ describe('Fs', () => {
       for (const names of [[''], ['.'], ['..'], ['a/b']]) {
         expect(() => ctx.std.fs.resolve(names)).to.throw(FsError).with.property('code', 'InvalidPath')
       }
+    })
+
+    it('rejects unpaired surrogates before URL parsing can replace them', async () => {
+      const ctx = await setup('mem://bucket/')
+      for (const path of ['a\uD800b', ['dir', 'a\uDC00b'], 'mem://bucket/a\uD800b']) {
+        expect(() => ctx.std.fs.resolve(path)).to.throw(FsError).with.property('code', 'InvalidPath')
+      }
+      const name = '\uD83D\uDE80\uFFFD'
+      expect(decodeURIComponent(ctx.std.fs.resolve([name]).pathname)).to.equal('/' + name)
     })
 
     // a file URL reads a first segment `C|` as the drive `C:`
@@ -516,6 +525,15 @@ describe('Fs', () => {
       expect(error).to.be.instanceOf(TypeError)
       expect(calls).to.deep.equal([])
     })
+
+    it('rejects a link target with an unpaired surrogate with `InvalidPath`', async () => {
+      const ctx = await setup()
+      const { calls, provider } = recorder()
+      ctx.std.fs.mount('mem:', provider)
+      expect(await code(ctx.std.fs.symlink('a\uD800b', 'mem://link'))).to.equal('InvalidPath')
+      expect(calls).to.deep.equal([])
+    })
+
     it('rejects an unknown access mode before forwarding it', async () => {
       const ctx = await setup()
       const { calls, provider } = recorder()
@@ -557,7 +575,7 @@ describe('Fs', () => {
       }
     }
 
-    async function list(ctx: Context, path: string) {
+    async function list(ctx: Context.Inject<'std:fs'>, path: string) {
       const urls: string[] = []
       for await (const entry of ctx.std.fs.dir(path).list()) urls.push(entry.url.href)
       return urls
@@ -961,6 +979,31 @@ describe('Fs', () => {
       expect(await file.bytes()).to.deep.equal(content)
       expect(new Uint8Array(await file.arrayBuffer())).to.deep.equal(content)
       expect(await new Response(file.stream()).text()).to.equal(json)
+    })
+
+    it('releases the provider stream after reading the whole file', async () => {
+      const ctx = await setup()
+      const source = new Blob(['012345']).stream()
+      ctx.std.fs.mount('mem:', { read: async () => ({ stream: source }) })
+      expect(await ctx.std.fs.file('mem://a.txt').text()).to.equal('012345')
+      expect(source.locked).to.equal(false)
+    })
+
+    it.each([false, true])('releases the stream consumed by `bytes()` (read fails: %s)', async (fail) => {
+      const ctx = await setup()
+      const error = new Error('read failed')
+      const source = new ReadableStream<Uint8Array>({
+        start(controller) {
+          if (fail) controller.error(error)
+          else controller.close()
+        },
+      })
+      const file = ctx.std.fs.file('mem://a.txt')
+      vi.spyOn(file, 'stream').mockReturnValue(source)
+
+      if (fail) await expect(file.bytes()).rejects.toBe(error)
+      else expect(await file.bytes()).to.deep.equal(new Uint8Array())
+      expect(source.locked).to.equal(false)
     })
 
     it('writes each kind of data as a stream', async () => {
@@ -1609,11 +1652,27 @@ describe('Fs', () => {
       }
     })
 
+    it.each([
+      [1, 3, '12'],
+      [-2, undefined, '45'],
+      [0, 0, ''],
+    ] as const)('releases the provider stream after reading slice(%s, %s)', async (start, end, expected) => {
+      const ctx = await setup()
+      const source = new Blob(['012345']).stream()
+      ctx.std.fs.mount('mem:', { read: async () => ({ stream: source }) })
+      const file = ctx.std.fs.file('mem://a.txt')
+
+      expect(await file.slice(start, end).text()).to.equal(expected)
+      expect(source.locked).to.equal(false)
+    })
+
     it('stops reading the source at the end of a range', async () => {
       const ctx = await setup()
       let pulls = 0
+      const cancel = vi.fn()
       ctx.std.fs.mount('mem:', {
         read: async () => ({ stream: new ReadableStream({
+          cancel,
           pull(controller) {
             pulls++
             controller.enqueue(new Uint8Array(4).fill(pulls))
@@ -1622,6 +1681,7 @@ describe('Fs', () => {
       })
       expect(await ctx.std.fs.file('mem://a.bin').slice(2, 6).bytes()).to.deep.equal(new Uint8Array([1, 1, 2, 2]))
       expect(pulls).to.equal(2)
+      expect(cancel).toHaveBeenCalledOnce()
     })
 
     it('cancels the source of a range cancelled at once', async () => {
@@ -1746,14 +1806,33 @@ describe('Fs', () => {
       expect(cancel).toHaveBeenCalledWith('reason')
     })
 
+    it('releases the provider stream when cancellation rejects and forwards the reason', async () => {
+      const ctx = await setup()
+      const error = new Error('cancel failed')
+      const cancel = vi.fn(() => Promise.reject(error))
+      const source = new ReadableStream<Uint8Array>({
+        pull: controller => controller.enqueue(new Uint8Array([1, 2])),
+        cancel,
+      }, { highWaterMark: 0 })
+      ctx.std.fs.mount('mem:', { read: async () => ({ stream: source }) })
+      const reader = ctx.std.fs.file('mem://a.txt').slice(1).stream().getReader()
+      await reader.read()
+
+      await expect(reader.cancel('stop')).rejects.toBe(error)
+      expect(cancel).toHaveBeenCalledWith('stop')
+      expect(source.locked).to.equal(false)
+      reader.releaseLock()
+    })
+
     it('reports a failure of the first read of an empty range', async () => {
       const ctx = await setup()
-      ctx.std.fs.mount('mem:', {
-        read: async url => ({ stream: new ReadableStream({
-          pull: controller => controller.error(new FsError('NotFound', url, 'NotFound')),
-        }) }),
-      })
-      expect(await code(ctx.std.fs.file('mem://a.txt').slice(0, 0).text())).to.equal('NotFound')
+      const error = new FsError('NotFound', new URL('mem://a.txt'), 'NotFound')
+      const source = new ReadableStream<Uint8Array>({
+        pull: controller => controller.error(error),
+      }, { highWaterMark: 0 })
+      ctx.std.fs.mount('mem:', { read: async () => ({ stream: source }) })
+      await expect(ctx.std.fs.file('mem://a.txt').slice(0, 0).text()).rejects.toBe(error)
+      expect(source.locked).to.equal(false)
     })
 
     it('ends a range without waiting for the cancellation of the source', async () => {
@@ -1761,6 +1840,7 @@ describe('Fs', () => {
       const [branch] = new Blob(['0123456789']).stream().tee()
       ctx.std.fs.mount('mem:', { read: async () => ({ stream: branch }) })
       expect(await ctx.std.fs.file('mem://a.txt').slice(0, 1).text()).to.equal('0')
+      expect(branch.locked).to.equal(false)
     })
 
     it('converts the bounds as `[Clamp] long long`', async () => {

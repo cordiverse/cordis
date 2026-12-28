@@ -1,8 +1,8 @@
-import { defineComponent } from 'cordis'
+import { Component } from 'cordis'
 import { Cli, Command } from './index.ts'
 import kleur from 'kleur'
 
-export default defineComponent({
+export default Component.define({
   name: 'cli-help',
   inject: ['std:cli'],
   apply(ctx) {
@@ -20,7 +20,7 @@ export default defineComponent({
         return showCommandHelp(cli, resolved.command, resolved.name, showHidden)
       })
 
-    ctx.on('cli/execute', (input) => {
+    cli.on('execute', (input) => {
       const tokens: { content: string; quotes?: [string, string] }[] = []
       while (!input.isEmpty()) {
         tokens.push(input.next())
@@ -62,8 +62,8 @@ export default defineComponent({
       }
     })
 
-    // Handle cli/error: append usage and help hint
-    ctx.on('cli/error', (command, next) => {
+    // Handle the `error` event: append usage and help hint
+    cli.on('error', (command, next) => {
       let output = next('')
       const parts = command.split('.')
       const resolved = resolveCommandName(cli, parts[0], parts.slice(1))
@@ -142,7 +142,7 @@ function showCommandList(cli: Cli, showHidden = false): string {
       return nameA.localeCompare(nameB)
     })
 
-  const prefix = cli.config.name ? cli.config.name + ' ' : ''
+  const prefix = cli['config'].name ? cli['config'].name + ' ' : ''
   const lines: string[] = [kleur.bold().green('Usage:') + ` ${prefix}<COMMAND> [OPTIONS]`, '']
 
   if (commands.length === 0) {
@@ -168,7 +168,7 @@ function showCommandList(cli: Cli, showHidden = false): string {
 }
 
 function getDisplayName(cli: Cli, name: string): string {
-  const prefix = cli.config.name || ''
+  const prefix = cli['config'].name || ''
   const commandName = name.replace(/\./g, ' ')
   return [prefix, commandName].filter(Boolean).join(' ')
 }

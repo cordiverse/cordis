@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import Http from '../src/index.ts'
 
 describe('HTTP header inheritance', () => {
-  let ctx: Context
+  let ctx: Context.Inject<'std:http'>
   let server: Server
   let url: string
 
@@ -16,7 +16,7 @@ describe('HTTP header inheritance', () => {
     })
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-    ctx = new Context()
+    ctx = new Context() as Context.Inject<'std:http'>
     await ctx.use(Http)
   })
 
