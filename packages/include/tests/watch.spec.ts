@@ -56,6 +56,8 @@ describe('Include watch', () => {
     await app.include().settle()
     expect(app.config('a')?.value).toBe(3)
 
+    // let the confirm timer of the external edit fire before taking the baseline
+    await new Promise(resolve => setTimeout(resolve, 100))
     // and the writes of the include itself do not start a feedback loop
     const calls = refresh.mock.calls.length
     await new Promise(resolve => setTimeout(resolve, 50))
