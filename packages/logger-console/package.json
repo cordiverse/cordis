@@ -44,7 +44,7 @@
   },
   "dependencies": {
     "cosmokit": "^1.8.1",
-    "schemastery": "^3.18.0",
+    "schemastery": "^3.18.1",
     "supports-color": "^9.4.0"
   }
 }

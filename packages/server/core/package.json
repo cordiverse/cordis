@@ -46,7 +46,7 @@
     "cosmokit": "^1.8.1",
     "path-to-regexp": "^8.3.0",
     "path-to-regexp-typed": "^8.0.0",
-    "schemastery": "^3.18.0",
+    "schemastery": "^3.18.1",
     "ws": "^8.19.0"
   }
 }
