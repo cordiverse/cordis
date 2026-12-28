@@ -18,10 +18,6 @@ declare module 'cordis' {
      */
     'std:http': Http
   }
-
-  interface Intercept {
-    http: Http.Intercept
-  }
 }
 
 const kHttpError = Symbol.for('cordis.http.error')

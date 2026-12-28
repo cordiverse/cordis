@@ -135,8 +135,4 @@ declare module '../src/context.ts' {
   interface Context {
     filter(session: Session): boolean
   }
-
-  interface Intercept {
-    foo: any
-  }
 }
