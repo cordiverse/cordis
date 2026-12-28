@@ -56,6 +56,6 @@
   "dependencies": {
     "@cordisjs/fetch-file": "^1.0.3",
     "cosmokit": "^1.8.1",
-    "schemastery": "^3.18.0"
+    "schemastery": "^3.18.1"
   }
 }

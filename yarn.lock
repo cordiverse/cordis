@@ -111,7 +111,7 @@ __metadata:
     cordis: "npm:^4.0.0-rc.16"
     dotenv: "npm:^17.4.2"
     dotenv-expand: "npm:^13.0.0"
-    schemastery: "npm:^3.18.0"
+    schemastery: "npm:^3.18.1"
   peerDependencies:
     "@cordisjs/fs": ^2.0.0-rc.3
     cordis: ^4.0.0-rc.16
@@ -212,7 +212,7 @@ __metadata:
     "@types/babel__code-frame": "npm:^7.27.0"
     cordis: "npm:^4.0.0-rc.16"
     esbuild: "npm:^0.27.3"
-    schemastery: "npm:^3.18.0"
+    schemastery: "npm:^3.18.1"
   peerDependencies:
     "@cordisjs/fs": ^2.0.0-rc.3
     cordis: ^4.0.0-rc.16
@@ -246,7 +246,7 @@ __metadata:
     "@cordisjs/logger-console": "npm:^2.0.0-rc.1"
     cordis: "npm:^4.0.0-rc.16"
     cosmokit: "npm:^1.8.1"
-    schemastery: "npm:^3.18.0"
+    schemastery: "npm:^3.18.1"
     undici: "npm:^8.1.0"
   peerDependencies:
     cordis: ^4.0.0-rc.16
@@ -282,7 +282,7 @@ __metadata:
     "@cordisjs/logger": "npm:^1.0.0-rc.0"
     cordis: "npm:^4.0.0-rc.16"
     cosmokit: "npm:^1.8.1"
-    schemastery: "npm:^3.18.0"
+    schemastery: "npm:^3.18.1"
     supports-color: "npm:^9.4.0"
   peerDependencies:
     "@cordisjs/logger": ^1.0.0-rc.0
@@ -309,7 +309,7 @@ __metadata:
     "@cordisjs/logger": "npm:^1.0.0-rc.0"
     cordis: "npm:^4.0.0-rc.16"
     cosmokit: "npm:^1.8.1"
-    schemastery: "npm:^3.18.0"
+    schemastery: "npm:^3.18.1"
     yaml: "npm:^2.9.1"
   peerDependencies:
     "@cordisjs/fs": ^2.0.0-rc.3
@@ -326,7 +326,7 @@ __metadata:
     "@cordisjs/server": "npm:^2.0.0-rc.2"
     "@types/ws": "npm:^8.18.1"
     cordis: "npm:^4.0.0-rc.16"
-    schemastery: "npm:^3.18.0"
+    schemastery: "npm:^3.18.1"
     ws: "npm:^8.19.0"
   peerDependencies:
     "@cordisjs/server": ^2.0.0-rc.2
@@ -340,7 +340,7 @@ __metadata:
   dependencies:
     "@cordisjs/server": "npm:^2.0.0-rc.2"
     cordis: "npm:^4.0.0-rc.16"
-    schemastery: "npm:^3.18.0"
+    schemastery: "npm:^3.18.1"
   peerDependencies:
     "@cordisjs/server": ^2.0.0-rc.2
     cordis: ^4.0.0-rc.16
@@ -356,7 +356,7 @@ __metadata:
     "@cordisjs/logger-console": "npm:^2.0.0-rc.1"
     "@cordisjs/server": "npm:^2.0.0-rc.2"
     cordis: "npm:^4.0.0-rc.16"
-    schemastery: "npm:^3.18.0"
+    schemastery: "npm:^3.18.1"
     undici: "npm:^8.1.0"
   peerDependencies:
     "@cordisjs/http": ^2.0.0-rc.2
@@ -380,7 +380,7 @@ __metadata:
     file-type: "npm:^20.4.1"
     mime-types: "npm:^2.1.35"
     picomatch: "npm:^4.0.0"
-    schemastery: "npm:^3.18.0"
+    schemastery: "npm:^3.18.1"
   peerDependencies:
     "@cordisjs/fs": ^2.0.0-rc.3
     "@cordisjs/server": ^2.0.0-rc.2
@@ -402,7 +402,7 @@ __metadata:
     cosmokit: "npm:^1.8.1"
     path-to-regexp: "npm:^8.3.0"
     path-to-regexp-typed: "npm:^8.0.0"
-    schemastery: "npm:^3.18.0"
+    schemastery: "npm:^3.18.1"
     ws: "npm:^8.19.0"
   peerDependencies:
     cordis: ^4.0.0-rc.16
@@ -3288,13 +3288,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"schemastery@npm:^3.18.0":
-  version: 3.18.0
-  resolution: "schemastery@npm:3.18.0"
+"schemastery@npm:^3.18.0, schemastery@npm:^3.18.1":
+  version: 3.18.1
+  resolution: "schemastery@npm:3.18.1"
   dependencies:
     "@standard-schema/spec": "npm:^1.1.0"
     cosmokit: "npm:^1.8.1"
-  checksum: 10c0/2f18f79adbc478e8f90914c3dbb9cf74f6e17a593b32565cbdf6e13cf152bdf0d03fa9f42aed35d27430fec54b0c2bf53b71b8b505ccc80f121cb694095a9513
+  checksum: 10c0/b9beb3420298fa71192d15524cc0cb5762da2840e12571dafa50a69fa5c5f9d594ea6ccc41f92fed2eb5071a65a369ecd29373eaa14dc3f72c59d26f87307f94
   languageName: node
   linkType: hard
 

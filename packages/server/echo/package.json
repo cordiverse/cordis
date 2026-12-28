@@ -38,6 +38,6 @@
     "cordis": "^4.0.0-rc.16"
   },
   "dependencies": {
-    "schemastery": "^3.18.0"
+    "schemastery": "^3.18.1"
   }
 }

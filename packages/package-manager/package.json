@@ -47,7 +47,7 @@
   },
   "dependencies": {
     "cosmokit": "^1.8.1",
-    "schemastery": "^3.18.0",
+    "schemastery": "^3.18.1",
     "yaml": "^2.9.1"
   }
 }
