@@ -8,7 +8,7 @@ The package `@cordisjs/timer` provides the timer service `std:timer`. Its timers
 
 ## Context
 
-::: api cordis:Context#"std:timer"
+::: api cordis:Services#"std:timer"
 :::
 
 ::: api cordis:Context#debounce

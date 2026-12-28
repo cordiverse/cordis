@@ -118,7 +118,7 @@ export class Command<A extends any[] = any[], O extends {} = {}> {
   dispose: () => void
 
   constructor(
-    private ctx: Context,
+    private ctx: Context.Inject<'std:cli'>,
     name: string,
     source: string,
     desc: string,

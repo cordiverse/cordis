@@ -42,7 +42,7 @@ function url(name: string) {
 // a provider at the fixture directory, mounted in a context of its own,
 // since its mount overlaps that of `file:`
 async function standalone() {
-  const ctx = new Context()
+  const ctx = new Context() as Context.Inject<'std:fs'>
   await ctx.use(Fs)
   return new NodeFs(ctx, { mount: url('.').href + '/' })
 }
@@ -56,7 +56,7 @@ async function rejects(promise: Promise<unknown>, code: FsError.Code) {
 
 describe('NodeFs', () => {
   let fiber: Fiber | undefined
-  let ctx: Context
+  let ctx: Context.Inject<'std:fs'>
 
   beforeEach(async () => {
     rmSync(fixture, { recursive: true, force: true })
@@ -65,7 +65,7 @@ describe('NodeFs', () => {
     fiber = root.use(Fs)
     await fiber
     await root.use(NodeFs)
-    ctx = root
+    ctx = root as Context.Inject<'std:fs'>
   })
 
   afterEach(async () => {
@@ -433,7 +433,7 @@ describe('NodeFs', () => {
     async function mountTwo() {
       mkdirSync(path('a'))
       mkdirSync(path('b'))
-      const ctx = new Context()
+      const ctx = new Context() as Context.Inject<'std:fs'>
       const fiber = ctx.use(Fs)
       await fiber
       await ctx.use(NodeFs, { mount: url('a').href + '/' })

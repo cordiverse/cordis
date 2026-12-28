@@ -193,9 +193,9 @@ describe('Traceable caller', () => {
   it('resolves same-name own provisions at their definition sites', async () => {
     const first = Symbol('first')
     const second = Symbol('second')
-    class Probe extends Service {
+    class Probe extends Service<Context.Inject<'foo'>> {
       constructor(ctx: Context, public tag: string) {
-        super(ctx, 'foo')
+        super(ctx as Context.Inject<'foo'>, 'foo')
       }
 
       inspect() {
@@ -203,10 +203,10 @@ describe('Traceable caller', () => {
       }
     }
 
-    class Relay extends Service {
+    class Relay extends Service<Context.Inject<'foo'>> {
       static inject = ['foo']
 
-      constructor(ctx: Context) {
+      constructor(ctx: Context.Inject<'foo'>) {
         super(ctx, 'relay')
       }
 
@@ -224,7 +224,7 @@ describe('Traceable caller', () => {
     // The use site changes, while the definition sites of the relay and the
     // probe it injects stay in the first realm.
     expect((root.isolate('foo', second)['relay'] as Relay).inspect()).toEqual(['first', second])
-    expect(root.isolate('foo', second).foo.inspect()).toEqual(['second', second])
+    expect(root.isolate('foo', second).get('foo')!.inspect()).toEqual(['second', second])
     await root.fiber.dispose()
   })
 

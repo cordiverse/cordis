@@ -42,7 +42,7 @@ function fixture(name: string, content: string) {
 }
 
 describe('Hmr.reconcile', () => {
-  let ctx: Context
+  let ctx: Context.Inject<'events' | 'std:fs' | 'std:hmr'>
   let fiber: Fiber | undefined
   let specs: Fiber[] = []
   // at most one HMR instance is active at a time
@@ -66,7 +66,7 @@ describe('Hmr.reconcile', () => {
   })
 
   async function setup(baseUrl = new URL('.', import.meta.url).href) {
-    ctx = new Context()
+    ctx = new Context() as Context.Inject<'events' | 'std:fs' | 'std:hmr'>
     await ctx.use(EventService)
     await ctx.use(Fs, { baseUrl })
     hmr = ctx.use(Hmr)
@@ -76,7 +76,7 @@ describe('Hmr.reconcile', () => {
 
   // a context outside the one of `setup()`
   async function standalone() {
-    const ctx = new Context()
+    const ctx = new Context() as Context.Inject<'std:fs' | 'std:hmr'>
     await ctx.use(Fs)
     return ctx
   }
@@ -96,7 +96,7 @@ describe('Hmr.reconcile', () => {
   }
 
   it('fails to start without loader internals', async () => {
-    ctx = new Context()
+    ctx = new Context() as Context.Inject<'events' | 'std:fs' | 'std:hmr'>
     await ctx.use(Fs)
     const spy = vi.spyOn(ModuleLoader, 'fromInternal').mockReturnValue(undefined)
     try {

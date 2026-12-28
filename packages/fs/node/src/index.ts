@@ -182,7 +182,7 @@ class NodeFs extends BaseFs {
     conditional: { stat: true, read: true, write: true },
   }
 
-  constructor(ctx: Context, config: NodeFs.Config = {}) {
+  constructor(ctx: Context.Inject<'std:fs'>, config: NodeFs.Config = {}) {
     super(ctx, { mount: config.mount ?? 'file:' })
   }
 

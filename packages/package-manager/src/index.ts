@@ -1,4 +1,4 @@
-import { Context, Service } from 'cordis'
+import { Service } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -18,7 +18,7 @@ export type { DependencyChanges } from './manifest.ts'
 export type { InstallState, PackageChange, PackageState, StateDiff } from './state.ts'
 
 declare module 'cordis' {
-  interface Context {
+  interface Services {
     /**
      * Package manager service for detecting the workspace package manager and installing dependencies.
      * @rename std.packageManager
@@ -27,26 +27,20 @@ declare module 'cordis' {
   }
 }
 
-/** Service that detects the project package manager and executes transactional dependency installations. */
-class PackageManager extends Service {
-  /** Services required by `PackageManager`. */
-  static inject = ['std:fs']
+const schema: z<Partial<PackageManager.Config>, PackageManager.Config> = z.object({
+  timeout: z.natural().role('ms').default(600000).description('Terminate the agent after it produces no output for this long, in milliseconds.'),
+})
 
+/** Service that detects the project package manager and executes transactional dependency installations. */
+class PackageManager extends Service.define({
+  provide: 'std:packageManager',
+  inject: ['std:fs'],
+  schema,
+}) {
   /** the real path of the nearest directory with a `package.json` from `ctx.std.fs.baseUrl` */
   protected root!: string
 
   private _queue: Promise<unknown> = Promise.resolve()
-
-  constructor(
-    ctx: Context,
-    /**
-     * Configuration options for the package manager service.
-     * @experimental
-     */
-    protected config: PackageManager.Config,
-  ) {
-    super(ctx, 'std:packageManager')
-  }
 
   async* [Service.init]() {
     // Node.js has a working directory, so `baseUrl` is set
@@ -124,14 +118,6 @@ namespace PackageManager {
     /** Inactivity timeout in milliseconds before terminating the package manager process. */
     timeout: number
   }
-
-  /**
-   * Configuration schema for `PackageManager`.
-   * @experimental
-   */
-  export const Config: z<Config> = z.object({
-    timeout: z.natural().role('ms').default(600000).description('Terminate the agent after it produces no output for this long, in milliseconds.'),
-  })
 
   export interface InstallOptions {
     /** Abort signal to cancel installation before or during package manager execution. */

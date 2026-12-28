@@ -97,6 +97,7 @@ __metadata:
     cordis: "npm:^4.0.0-rc.16"
     cosmokit: "npm:^1.8.1"
     kleur: "npm:^4.1.5"
+    schemastery: "npm:^3.18.1"
   peerDependencies:
     cordis: ^4.0.0-rc.16
   languageName: unknown
@@ -177,6 +178,7 @@ __metadata:
     cordis: "npm:^4.0.0-rc.16"
     cosmokit: "npm:^1.8.1"
     picomatch: "npm:^4.0.3"
+    schemastery: "npm:^3.18.1"
   peerDependencies:
     cordis: ^4.0.0-rc.16
   languageName: unknown

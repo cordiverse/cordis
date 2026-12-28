@@ -85,7 +85,7 @@ describe('parseEventStream()', () => {
 })
 
 describe('responseType: event-stream', () => {
-  let ctx: Context
+  let ctx: Context.Inject<'std:http'>
   let server: Server
   let url: string
   let closed: Promise<void>
@@ -100,7 +100,7 @@ describe('responseType: event-stream', () => {
     })
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-    ctx = new Context()
+    ctx = new Context() as Context.Inject<'std:http'>
     await ctx.use(Http)
   })
 
@@ -136,7 +136,7 @@ describe('responseType: event-stream', () => {
 })
 
 describe('method', () => {
-  let ctx: Context
+  let ctx: Context.Inject<'std:http'>
   let server: Server
   let url: string
   let methods: string[]
@@ -149,7 +149,7 @@ describe('method', () => {
     })
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-    ctx = new Context()
+    ctx = new Context() as Context.Inject<'std:http'>
     await ctx.use(Http)
   })
 

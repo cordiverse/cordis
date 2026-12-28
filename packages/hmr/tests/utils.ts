@@ -11,7 +11,7 @@ import { Context, EventEmitter, Service } from 'cordis'
 export type Events = Record<string, (...args: any[]) => any>
 
 declare module 'cordis' {
-  interface Context {
+  interface Services {
     events: EventService
   }
 }

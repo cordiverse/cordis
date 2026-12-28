@@ -208,7 +208,7 @@ async function setup(dir: string) {
   const root = new Context()
   await root.use(Fs, { baseUrl: pathToFileURL(dir).href })
   await root.use(PackageManager, { timeout: 120000 })
-  let ctx!: Context
+  let ctx!: Context.Inject<'std:packageManager'>
   await root.inject(['std:packageManager'], (inner) => { ctx = inner })
   return ctx.std.packageManager
 }

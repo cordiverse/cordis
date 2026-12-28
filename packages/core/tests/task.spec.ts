@@ -14,7 +14,7 @@ describe('Fiber tasks', () => {
     await fiber
     const task = fiber.task(async () => {
       await gate.promise
-      timeline.push(`task: ${fiber.ctx.foo.value}`)
+      timeline.push(`task: ${fiber.ctx.get('foo')!.value}`)
     })
     const disposing = fiber.dispose()
     await sleep()
@@ -40,7 +40,7 @@ describe('Fiber tasks', () => {
     await provider
     const consumer = root.inject(['foo'], () => {})
     await consumer
-    const task = consumer.task(() => consumer.ctx.foo.run())
+    const task = consumer.task(() => consumer.ctx.get('foo')!.run())
     const disposing = provider.dispose()
     await sleep()
     expect(timeline).toEqual([])

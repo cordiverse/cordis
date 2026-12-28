@@ -56,7 +56,7 @@ function change(filename: string) {
 }
 
 describe('Hmr with fs', () => {
-  let ctx: Context
+  let ctx: Context.Inject<'events' | 'std:fs' | 'std:hmr' | 'std:logger'>
   let fiber: Fiber | undefined
   let specs: Fiber[] = []
   // at most one HMR instance is active at a time
@@ -87,7 +87,7 @@ describe('Hmr with fs', () => {
   })
 
   async function setup(config: Partial<Hmr.WatchConfig> = {}, baseUrl = new URL('.', import.meta.url).href) {
-    ctx = new Context()
+    ctx = new Context() as Context.Inject<'events' | 'std:fs' | 'std:hmr' | 'std:logger'>
     await ctx.use(EventService)
     await ctx.use(Logger)
     await ctx.use(FakeFs, { baseUrl })
@@ -116,7 +116,7 @@ describe('Hmr with fs', () => {
   // Only `baseDir` is asserted, so nothing is watched.
   describe('baseDir', () => {
     async function create(baseUrl?: string, intercept?: string) {
-      ctx = new Context()
+      ctx = new Context() as Context.Inject<'events' | 'std:fs' | 'std:hmr' | 'std:logger'>
       await ctx.use(Fs, { baseUrl })
       const scope = intercept === undefined ? ctx : ctx.intercept('std:fs', { baseUrl: intercept })
       fiber = scope.use(Hmr, {} as Hmr.Config)
@@ -346,7 +346,7 @@ export const apply = ctx => ctx.get('events').on('hmr-watch/shadow', () => value
   })
 
   it('reloads a component when its file changes on disk', async () => {
-    ctx = new Context()
+    ctx = new Context() as Context.Inject<'events' | 'std:fs' | 'std:hmr' | 'std:logger'>
     await ctx.use(EventService)
     await ctx.use(Fs, { baseUrl: new URL('.', import.meta.url).href })
     await ctx.use(NodeFs)

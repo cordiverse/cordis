@@ -1,3 +1,4 @@
+import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { Context, FiberState, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
@@ -14,7 +15,7 @@ class Reader extends Service {
 }
 
 declare module '../src/index.ts' {
-  interface Context {
+  interface Services {
     reader: Reader
   }
 }
@@ -50,10 +51,10 @@ describe('Service', () => {
   })
 
   it('traceable effect (with inject)', async () => {
-    class Foo extends Service {
+    class Foo extends Service<Context.Inject<'counter'>> {
       static inject = ['counter']
 
-      constructor(ctx: Context) {
+      constructor(ctx: Context.Inject<'counter'>) {
         super(ctx, 'foo')
       }
 
@@ -66,7 +67,7 @@ describe('Service', () => {
       }
     }
 
-    const root = new Context()
+    const root = new Context() as Context.Inject<'foo'>
     const errors = captureErrors(root)
     root.provide('counter')
     root.set('counter', new Counter(root))
@@ -87,8 +88,8 @@ describe('Service', () => {
   })
 
   it('traceable effect (without inject)', async () => {
-    class Foo extends Service {
-      constructor(ctx: Context) {
+    class Foo extends Service<Context.Inject<'counter'>> {
+      constructor(ctx: Context.Inject<'counter'>) {
         super(ctx, 'foo')
       }
 
@@ -101,7 +102,7 @@ describe('Service', () => {
       }
     }
 
-    const root = new Context()
+    const root = new Context() as Context.Inject<'foo'>
     root.provide('counter')
     root.set('counter', new Counter(root))
 
@@ -176,7 +177,7 @@ describe('Service', () => {
   }
 
   function dependent(seq: string[]) {
-    return (ctx: Context) => {
+    return (ctx: Context.Inject<'foo'>) => {
       ctx.effect(() => async () => {
         await sleep(10)
         seq.push(ctx.foo.active ? 'dependent' : 'dependent (stale)')
@@ -240,7 +241,7 @@ describe('Service', () => {
     await updating
     await provider
     expect(provider.state).to.equal(FiberState.ACTIVE)
-    expect(child.ctx.foo.value).to.equal(1)
+    expect(child.ctx.get('foo')!.value).to.equal(1)
     await root.fiber.dispose()
   })
 
@@ -334,5 +335,71 @@ describe('Service[Symbol.hasInstance]', () => {
   it('answers for a plain object after walking to the end of the chain', () => {
     expect({} instanceof Service).to.equal(false)
     expect([] instanceof Service).to.equal(false)
+  })
+})
+
+describe('Service.define', () => {
+  const schema = <I, O>(parse: (input: I) => O): StandardSchemaV1<I, O> => ({
+    '~standard': {
+      version: 1 as const,
+      vendor: 'test',
+      validate: (value: unknown) => ({ value: parse(value as I) }),
+    },
+  })
+
+  it('registers the service with validated config, inject and intercept metadata', async () => {
+    const Config = schema((input: { base?: number } | undefined) => ({
+      base: input?.base ?? 10,
+    }))
+    const Intercept = schema((input: { delta?: number } | undefined) => ({
+      delta: input?.delta,
+    }))
+
+    class Calc extends Service.define({
+      provide: 'foo',
+      inject: ['counter'],
+      schema: Config,
+      interceptSchema: Intercept,
+    }) {
+      compute() {
+        const { delta = 0 } = this[Service.resolveIntercept]()
+        return this.config.base + this.ctx.counter.value + delta
+      }
+    }
+
+    const root = new Context() as Context.Inject<'foo'>
+    root.provide('counter')
+    root.set('counter', new Counter(root))
+    root.get('counter')!.increase()
+
+    const instance = await root.use(Calc, {})
+    expect(instance).to.be.instanceOf(Service)
+    expect(root.foo).to.be.instanceOf(Calc)
+    expect(instance.compute()).to.equal(11)
+
+    const scoped = root.intercept('foo', { delta: 5 } as any) as Context.Inject<'foo'>
+    expect(scoped.foo.compute()).to.equal(16)
+    await root.fiber.dispose()
+  })
+
+  it('preserves config on callable services with [Service.invoke]', async () => {
+    const Config = schema((input: { prefix?: string } | undefined) => ({
+      prefix: input?.prefix ?? 'hi',
+    }))
+
+    class Greeter extends Service.define({
+      provide: 'foo',
+      schema: Config,
+    }) {
+      [Service.invoke](name: string) {
+        return `${this.config.prefix}, ${name}`
+      }
+    }
+
+    const root = new Context() as Context.Inject<'foo'>
+    const instance = await root.use(Greeter, { prefix: 'hello' })
+    expect(instance).to.be.instanceOf(Service)
+    expect((root.foo as any)('cordis')).to.equal('hello, cordis')
+    await root.fiber.dispose()
   })
 })

@@ -44,6 +44,7 @@
   },
   "dependencies": {
     "cosmokit": "^1.8.1",
-    "picomatch": "^4.0.3"
+    "picomatch": "^4.0.3",
+    "schemastery": "^3.18.1"
   }
 }

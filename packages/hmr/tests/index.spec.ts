@@ -60,9 +60,9 @@ function waitFor(condFn: () => boolean | any, timeout = 8000, interval = 100): P
   })
 }
 
-async function createContext(group: string, configFile: string): Promise<{ ctx: Context; fiber: Fiber; include: Include }> {
+async function createContext(group: string, configFile: string): Promise<{ ctx: Context.Inject<'events' | 'std:fs' | 'std:hmr'>; fiber: Fiber; include: Include }> {
   const dir = copyFixtures(group)
-  const ctx = new Context()
+  const ctx = new Context() as Context.Inject<'events' | 'std:fs' | 'std:hmr'>
   await ctx.use(EventService)
   await ctx.use(Logger)
   await ctx.use(LoggerConsole)
@@ -148,7 +148,7 @@ describe('HMR', () => {
   })
 
   describe('nested entry tree', () => {
-    let ctx: Context
+    let ctx: Context.Inject<'events' | 'std:fs' | 'std:hmr'>
     let fiber: Fiber
     const treeDep = fixture('nested', 'tree-dep.ts')
 
@@ -212,7 +212,7 @@ describe('HMR', () => {
   })
 
   describe('resource handoff on reload', () => {
-    let ctx: Context
+    let ctx: Context.Inject<'events' | 'std:fs' | 'std:hmr'>
     let fiber: Fiber
     const drainDep = fixture('drain', 'drain-dep.ts')
 
@@ -263,7 +263,7 @@ describe('HMR', () => {
   })
 
   describe('component with multiple entries', () => {
-    let ctx: Context
+    let ctx: Context.Inject<'events' | 'std:fs' | 'std:hmr'>
     let fiber: Fiber
     const componentMulti = fixture('multi', 'component-multi.ts')
 
@@ -301,7 +301,7 @@ describe('HMR', () => {
 
   describe('entry changed during unload', () => {
     const component = fixture('disabled', 'component-disabled-hmr.ts')
-    let ctx: Context
+    let ctx: Context.Inject<'events' | 'std:fs' | 'std:hmr'>
     let root: Fiber
     let include: Include
     let gate: Gate

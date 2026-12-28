@@ -8,6 +8,15 @@ declare module './context.ts' {
   interface Context extends Pick<ServiceRegistry, 'get' | 'set' | 'provide'> {}
 }
 
+/**
+ * Ambient map from service names to their runtime implementations.
+ * Service packages augment this interface through `declare module 'cordis'`.
+ * @instance ctx
+ */
+export interface Services {}
+
+export type ServiceKeys = keyof Services & string
+
 // Construct the native error thrown by a failed access from its placeholder.
 // This function must be called directly in a proxy trap,
 // so that the second and third lines of the stack are this function and the trap.
@@ -283,7 +292,7 @@ export class ServiceRegistry {
    *   returns the service.
    * - Otherwise, returns `undefined`.
    */
-  get<K extends string & keyof Context>(name: K): undefined | Context[K]
+  get<K extends string & keyof Services>(name: K): undefined | Services[K]
   /** @hidden */
   get(name: string): any
   get(name: string) {
@@ -312,7 +321,7 @@ export class ServiceRegistry {
    * Throws if `name` is not provided in the current realm or is provided by another fiber.
    * @experimental
    */
-  set<K extends string & keyof Context>(name: K, value: undefined | Context[K]): boolean
+  set<K extends string & keyof Services>(name: K, value: undefined | Services[K]): boolean
   /** @hidden */
   set(name: string, value: any): boolean
   set(name: string, value: any) {
@@ -337,7 +346,7 @@ export class ServiceRegistry {
    * @returns a disposer that unregisters the service.
    * @experimental
    */
-  provide<K extends string & keyof Context>(name: K, value?: Context[K], check?: () => boolean): Disposable<Promise<void>>
+  provide<K extends string & keyof Services>(name: K, value?: Services[K], check?: () => boolean): Disposable<Promise<void>>
   /** @hidden */
   provide(name: string, value?: any, check?: () => boolean): Disposable<Promise<void>>
   provide(name: string, value?: any, check?: () => boolean) {
@@ -448,7 +457,7 @@ export class ServiceRegistry {
    * @experimental
    * @hidden
    */
-  mixin<K extends keyof Context>(name: K, mixins: readonly (string & keyof Context & keyof Context[K])[] | Dict<string>): Disposable<Promise<void>>
+  mixin<K extends keyof (Context & Services)>(name: K, mixins: readonly (string & keyof Context & keyof (Context & Services)[K])[] | Dict<string>): Disposable<Promise<void>>
   /** @hidden */
   mixin<T extends {}>(source: T, mixins: readonly (string & keyof Context & keyof T)[] | Dict<string>): Disposable<Promise<void>>
   /** @hidden */

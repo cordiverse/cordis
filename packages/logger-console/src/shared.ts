@@ -39,7 +39,7 @@ export class ConsoleExporter implements Exporter {
   static inject = ['std:logger']
 
   /** Configuration schema for `ConsoleExporter`. */
-  static readonly Config: z<ConsoleExporter.Config> = z.object({
+  static readonly schema: z<ConsoleExporter.Config> = z.object({
     colors: z.union([z.const(false), z.number()]).description('The color support level: `false` or `0` for no colors, `1` for 16 colors, and `2` or `3` for 256 colors with text decorations.'),
     maxLength: z.number().description('The maximum length of a line, beyond which the line is truncated. Defaults to 10240.'),
     levels: z.dict(z.number()).description('The maximum levels of the messages to print, keyed by logger name. The `default` key applies to the loggers that are not listed.'),
@@ -65,7 +65,7 @@ export class ConsoleExporter implements Exporter {
 
   formatters: Record<string, Formatter> = {}
 
-  constructor(ctx: Context, config: ConsoleExporter.Config = {}) {
+  constructor(ctx: Context.Inject<'std:logger'>, config: ConsoleExporter.Config = {}) {
     Object.assign(this, this.getDefaults(), config)
     this.timestamp = Date.now()
     ctx['std:logger'].exporter(this)

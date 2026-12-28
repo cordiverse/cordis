@@ -14,7 +14,7 @@ import { dumpYaml, parseSyntax } from '../src/yaml.ts'
 export type Events = Record<string, (...args: any[]) => any>
 
 declare module 'cordis' {
-  interface Context {
+  interface Services {
     events: EventService
   }
 }
@@ -150,7 +150,7 @@ export function harness(defaults: Options = {}) {
       if (specifier === '@cordisjs/include') return { default: Include }
       return initialImporter!(specifier, parent, attributes)
     })
-    const ctx = new Context()
+    const ctx = new Context() as Context.Inject<'events' | 'std:fs' | 'std:logger'>
     // installed before the components, which expose their state through it
     await ctx.use(EventService)
     const messages: Message[] = []

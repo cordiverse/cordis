@@ -81,7 +81,7 @@ async function probeNativeWatch() {
 
 // An absolute local path is watched as its file URL, and a change is reported
 // as a local path. Resolves once the initial scan is done.
-async function watch(ctx: Context, path: string | URL, listener: (filename: string) => void, options?: WatchOptions) {
+async function watch(ctx: Context.Inject<'std:fs'>, path: string | URL, listener: (filename: string) => void, options?: WatchOptions) {
   const watcher = ctx.std.fs.watch(typeof path === 'string' && isAbsolute(path) ? pathToFileURL(path) : path, options)
   watcher.on('change', url => listener(fileURLToPath(url)))
   await new Promise<void>(resolve => watcher.on('ready', resolve))
@@ -112,7 +112,7 @@ describe('Fs', () => {
     fiber = root.use(Fs, { baseUrl: new URL('.', import.meta.url).href })
     await fiber
     await root.use(NodeFs)
-    let ctx!: Context
+    let ctx!: Context.Inject<'std:fs'>
     await root.inject(['std:fs'], (inner) => { ctx = inner })
     return ctx
   }
@@ -403,7 +403,7 @@ describe('Fs', () => {
       let others = 0
       const inner = ctx.use({
         inject: ['std:fs'],
-        apply: (ctx: Context) => {
+        apply: (ctx: Context.Inject<'std:fs'>) => {
           ctx.std.fs.watch(pathToFileURL(path)).on('change', () => { calls++ })
         },
       })
@@ -501,7 +501,7 @@ describe('Fs', () => {
       }
 
       // the chokidar watcher created by `ctx.std.fs.watch()`
-      async function watchInternal(ctx: Context, path: string) {
+      async function watchInternal(ctx: Context.Inject<'std:fs'>, path: string) {
         const add = vi.spyOn(FSWatcher.prototype, 'add')
         const watcher = await watch(ctx, path, () => {})
         const internal = add.mock.contexts[0] as FSWatcher

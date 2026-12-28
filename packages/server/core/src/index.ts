@@ -1,4 +1,4 @@
-import { Context, EventEmitter, Fiber, Service, ValidationError } from 'cordis'
+import { EventEmitter, Fiber, Service, ValidationError } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { Awaitable, defineProperty, Dict, trimSlash } from 'cosmokit'
 import * as http from 'node:http'
@@ -11,7 +11,7 @@ import z from 'schemastery'
 export * from './body.ts'
 
 declare module 'cordis' {
-  interface Context {
+  interface Services {
     /**
      * HTTP and WebSocket server service.
      * @rename std.server
@@ -62,7 +62,7 @@ export abstract class Route {
      */
     readonly options: Route.Options,
   ) {
-    this.config = server[Server.resolveIntercept]()
+    this.config = server[Service.resolveIntercept]()
     this.fiber = server['ctx'].fiber
     const paths = [path]
     if (this.config.path) paths.unshift(this.config.path)
@@ -179,8 +179,26 @@ function formatHost(host: string) {
 
 interface Server extends Record<typeof Server.methods[number], RouteImpl>, Pick<EventEmitter<Server.Events>, 'on'> {}
 
+/** Configuration schema for the `Server` service. */
+const schema: z<Omit<Server.Config, 'host'> & { host?: string }, Server.Config> = z.object({
+  host: z.string().default('127.0.0.1').description('The IP address to listen on. `0.0.0.0` listens on all addresses, including those of the local network and the public network.'),
+  port: z.natural().required().max(65535).description('The first port to try.'),
+  maxPort: z.natural().max(65535).description('The last port to try. A port that is in use or denied is skipped for the next one. Defaults to `port`.'),
+  publicUrl: z.string().role('link').description('The public URL of the server. Defaults to the URL of the address that the server listens on.'),
+})
+
+/** Schema for `std:server` intercept configuration. */
+const interceptSchema: z<Server.Intercept> = z.object({
+  path: z.string().description('The path prefix of the routes registered in this context, which is also appended to `publicUrl`.'),
+  routes: z.dict(z.any()).hidden(),
+})
+
 /** HTTP and WebSocket server service supporting route registration, middleware and path-prefix intercepts. */
-class Server extends Service<Server.Intercept> {
+class Server extends Service.define({
+  provide: 'std:server',
+  schema,
+  interceptSchema,
+}) {
   /** HTTP route registration method names defined on `Server` instances. */
   static readonly methods = ['all', 'get', 'delete', 'head', 'post', 'put', 'patch'] as const
 
@@ -193,15 +211,9 @@ class Server extends Service<Server.Intercept> {
     }
   }
 
-  /** Schema for `std:server` intercept configuration. */
-  Config: z<Server.Intercept> = z.object({
-    path: z.string().description('The path prefix of the routes registered in this context, which is also appended to `publicUrl`.'),
-    routes: z.dict(z.any()).hidden(),
-  })
-
-  private _events: EventEmitter<Server.Events>
-  private _http: http.Server
-  private _ws: WebSocketServer
+  private _events = new EventEmitter<Server.Events>(this.ctx, { label: 'ctx.std.server' })
+  private _http!: http.Server
+  private _ws!: WebSocketServer
   /**
    * Registered HTTP routes evaluated in registration order.
    * @experimental
@@ -218,10 +230,7 @@ class Server extends Service<Server.Intercept> {
   /** Bound TCP port once the server has started listening. */
   port!: number
 
-  constructor(ctx: Context, private config: Server.Config) {
-    super(ctx, 'std:server')
-    this._events = new EventEmitter(ctx, { label: 'ctx.std.server' })
-
+  async* [Service.init]() {
     this._http = http.createServer()
 
     this._http.on('request', async (_req, _res) => {
@@ -358,12 +367,10 @@ class Server extends Service<Server.Intercept> {
       })
     })
 
-    if (config.publicUrl) {
-      config.publicUrl = trimSlash(config.publicUrl)
+    if (this.config.publicUrl) {
+      this.config.publicUrl = trimSlash(this.config.publicUrl)
     }
-  }
 
-  async* [Service.init]() {
     this.host = this.config.host
     this.port = await listen(this._http, this.config)
     yield () => new Promise<void>((resolve, reject) => {
@@ -430,14 +437,6 @@ namespace Server {
     /** External base URL exposed by `publicUrl`. Defaults to the bound listen address. */
     publicUrl?: string
   }
-
-  /** Configuration schema for the `Server` service. */
-  export const Config: z<Config> = z.object({
-    host: z.string().default('127.0.0.1').description('The IP address to listen on. `0.0.0.0` listens on all addresses, including those of the local network and the public network.'),
-    port: z.natural().required().max(65535).description('The first port to try.'),
-    maxPort: z.natural().max(65535).description('The last port to try. A port that is in use or denied is skipped for the next one. Defaults to `port`.'),
-    publicUrl: z.string().role('link').description('The public URL of the server. Defaults to the URL of the address that the server listens on.'),
-  })
 
   export interface Events {
     /**

@@ -106,15 +106,33 @@ export class Counter {
   }
 }
 
-declare module '../src/context.ts' {
-  interface Context {
+declare module '../src/reflect.ts' {
+  interface Services {
     foo: any
     bar: any
     baz: any
     qux: any
+    dep: any
+    svc: any
+    other: any
+    outer: any
+    server: any
+    loader: any
+    a: any
+    b: any
+    missing: any
+    'never-provided': any
+    'foo:bar': any
+    'foo:baz': any
+    'foo:qux': any
     counter: Counter
     events: EventService
     session: any
+  }
+}
+
+declare module '../src/context.ts' {
+  interface Context {
     filter(session: Session): boolean
   }
 

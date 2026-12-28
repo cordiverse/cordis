@@ -22,7 +22,7 @@ function rawRequest(url: string, path: string): Promise<number> {
 }
 
 async function setup(config: Partial<Server.Config> = {}) {
-  const ctx = new Context()
+  const ctx = new Context() as Context.Inject<'std:server'>
   await ctx.use(Server, {
     host: '127.0.0.1',
     port: 0,
@@ -32,7 +32,7 @@ async function setup(config: Partial<Server.Config> = {}) {
 }
 
 describe('@cordisjs/server', () => {
-  let ctx: Context
+  let ctx: Context.Inject<'std:server'>
   let url: string
 
   afterEach(async () => {
@@ -51,7 +51,7 @@ describe('@cordisjs/server', () => {
       ({ ctx, url } = await setup({ port: 30010, maxPort: 30020 }))
       const port1 = ctx.std.server.port
 
-      const ctx2 = new Context()
+      const ctx2 = new Context() as Context.Inject<'std:server'>
       await ctx2.use(Server, { host: '127.0.0.1', port: 30010, maxPort: 30020 })
       expect(ctx2.std.server.port).to.equal(port1 + 1)
       await ctx2.fiber.dispose()

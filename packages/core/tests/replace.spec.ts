@@ -382,7 +382,7 @@ describe('service access during a replacement', () => {
     const root = new Context()
     root.provide('foo', 42)
     const values: unknown[] = []
-    const old = (ctx: Context) => {
+    const old = (ctx: Context.Inject<'foo'>) => {
       values.push(ctx.foo)
       return () => values.push(ctx.foo)
     }
