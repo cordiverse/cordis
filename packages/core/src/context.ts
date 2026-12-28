@@ -1,6 +1,6 @@
 import { Dict } from 'cosmokit'
 import { EventEmitter, Events, forwardInternal } from './events.ts'
-import { ServiceRegistry } from './reflect.ts'
+import { ServiceKeys, ServiceRegistry, Services } from './reflect.ts'
 import { ComponentRegistry, InjectKey } from './component.ts'
 import { getTraceable, symbols } from './utils.ts'
 import { Fiber } from './fiber.ts'
@@ -13,9 +13,18 @@ export type Namespace<C, N extends string> = {
   [K in keyof C as K extends `${N}:${infer R}` ? R extends `${string}:${string}` ? never : R : never]: C[K]
 }
 
+export namespace Context {
+  /** Context narrowed with read-only injected services `I` and writable provided services `P`. */
+  export type Inject<I extends ServiceKeys = never, P extends ServiceKeys = never> =
+    Context & Readonly<Pick<Services, I>> & Pick<Services, P>
+}
+
 export interface Context {
-  /** The root context of the application, shared by all child contexts. */
-  [symbols.root]: this
+  /**
+   * The root context of the application, shared by all child contexts.
+   * @experimental
+   */
+  [symbols.root]: Context
   /** Isolation map from service name to realm symbol. */
   [symbols.isolate]: Dict<symbol>
   /** Interception map from service name to interception metadata. */
@@ -45,7 +54,10 @@ export interface Context {
  * @instance ctx
  */
 export class Context {
-  /** Symbol key for the root context ({@linkcode ctx[Context.root]}). */
+  /**
+   * Symbol key for the root context ({@linkcode ctx[Context.root]}).
+   * @experimental
+   */
   static readonly root: unique symbol = symbols.root
   /**
    * Symbol key for a context's listener filter predicate consulted during event dispatch.
@@ -124,17 +136,17 @@ export class Context {
    * - Reads, writes and provisions of `name` beneath the returned context resolve against `label` (a fresh unique symbol when omitted).
    * - Passing the same `label` to separate `isolate()` calls joins their realms.
    */
-  isolate(name: string, label?: symbol) {
+  isolate<K extends string>(name: K, label?: symbol): Context & Omit<Pick<this, keyof this & ServiceKeys>, K> {
     const shadow = Object.create(this[symbols.isolate])
     shadow[name] = label ?? Symbol(name)
-    return this.extend({ [symbols.isolate]: shadow })
+    return this.extend({ [symbols.isolate]: shadow }) as any
   }
 
   /**
    * Create a child context that adds interception metadata for service `name`
    * for components instantiated beneath it, without mutating the parent.
    */
-  intercept<K extends InjectKey>(name: K, config: Context[K] extends { [symbols.metadata]: infer T } ? T : never): this
+  intercept<K extends InjectKey>(name: K, config: Services[K] extends { [symbols.metadata]: infer T } ? T : never): this
   /** @hidden */
   intercept(name: string, config: any): this
   intercept(name: string, config: any) {

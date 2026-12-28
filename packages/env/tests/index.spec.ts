@@ -103,7 +103,7 @@ describe('env', () => {
     const fiber = ctx.use(Env)
     await fiber
     fibers.push(fiber)
-    await ctx.std.fs.file('.env').write('CORDIS_ENV_A=new\n')
+    await ctx.get('std:fs')!.file('.env').write('CORDIS_ENV_A=new\n')
     fiber.restart()
     await fiber
     expect(ctx.get('std:env')?.CORDIS_ENV_A).to.equal('new')

@@ -1,7 +1,9 @@
 import { Context, Service } from 'cordis'
 
 declare module 'cordis' {
-  interface Context extends Pick<TimerService, 'interval' | 'timeout' | 'throttle' | 'debounce' | 'setTimeout' | 'setInterval'> {
+  interface Context extends Pick<TimerService, 'interval' | 'timeout' | 'throttle' | 'debounce' | 'setTimeout' | 'setInterval'> {}
+
+  interface Services {
     /**
      * Scoped timer service providing timeout, interval, throttle and debounce helpers.
      * @rename std.timer
@@ -18,11 +20,11 @@ export type Scheduled<F extends (...args: any[]) => any> =
  * Service managing context-scoped timers that automatically clear when the calling fiber is disposed.
  * @instance timer
  */
-export class TimerService extends Service {
-  /** Component constructor of the `std:timer` service. */
-  constructor(ctx: Context) {
-    super(ctx, 'std:timer')
-    ctx[Context.services].mixin('std:timer', ['timeout', 'interval', 'throttle', 'debounce', 'setTimeout', 'setInterval'])
+export class TimerService extends Service.define({
+  provide: 'std:timer',
+}) {
+  [Service.init]() {
+    this.ctx[Context.services].mixin('std:timer', ['timeout', 'interval', 'throttle', 'debounce', 'setTimeout', 'setInterval'])
   }
 
   /**

@@ -17,7 +17,7 @@ namespace Proxy {
 
 const headerName = z.string().pattern(/^[!#$%&'*+.^_`|~\w-]+$/).required()
 
-const Config: z<Proxy.Config> = z.object({
+const schema: z<Proxy.Config> = z.object({
   target: z.string()
     .pattern(/^(?:https?:(?:\/\/[^/?#]+(?:\/[^?#]*)?\/)?)?$/i)
     .required()
@@ -101,7 +101,7 @@ function createPolicy({ target, isolateOrigin = false, requestHeaders }: Proxy.C
 const Proxy = Component.define({
   name: 'server:proxy',
   inject: ['std:http', 'std:server'],
-  Config,
+  schema,
   apply(ctx, config: Proxy.Config) {
     let currentPolicy = createPolicy(config)
     ctx.fiber.on('update', (next: Proxy.Config) => {

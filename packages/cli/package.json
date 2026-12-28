@@ -36,6 +36,7 @@
   },
   "dependencies": {
     "cosmokit": "^1.8.1",
-    "kleur": "^4.1.5"
+    "kleur": "^4.1.5",
+    "schemastery": "^3.18.1"
   }
 }

@@ -28,7 +28,7 @@ interface Options {
 }
 
 async function setup(config: Partial<Static.Config> = {}, { files = site, Provider = MemoryFs }: Options = {}) {
-  const ctx = new Context()
+  const ctx = new Context() as Context.Inject<'std:fs' | 'std:server'>
   await ctx.use(Fs, { baseUrl: 'memory:///' })
   await ctx.use(Provider, { files: { site: files } })
   await ctx.use(Server, {
@@ -43,7 +43,7 @@ async function setup(config: Partial<Static.Config> = {}, { files = site, Provid
 }
 
 describe('@cordisjs/server-static', () => {
-  let ctx: Context
+  let ctx: Context.Inject<'std:fs' | 'std:server'>
   let url: string
 
   afterEach(async () => {

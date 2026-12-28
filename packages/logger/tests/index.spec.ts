@@ -4,7 +4,7 @@ import { Exporter, Logger, LoggerService, Message } from '../src/index.ts'
 import { describe, expect, it, vi } from 'vitest'
 
 declare module 'cordis' {
-  interface Context {
+  interface Services {
     foo: any
     bar: any
   }
@@ -101,7 +101,7 @@ describe('Logger', () => {
     }
 
     await ctx.use(FooService)
-    ctx.foo.action()
+    ctx.get('foo')!.action()
     await sleep()
     expect(captured.map(m => m.name)).toContain('foo:driver')
     expect(captured.map(m => m.name)).not.toContain('root')
@@ -119,7 +119,7 @@ describe('Logger', () => {
     }
 
     await ctx.use(FooService)
-    ctx.intercept('std:logger', { name: 'caller-override' }).foo.action()
+    ctx.intercept('std:logger', { name: 'caller-override' }).get('foo')!.action()
     await sleep()
     expect(captured.map(m => m.name)).toContain('caller-override')
     expect(captured.map(m => m.name)).not.toContain('foo:driver')
@@ -136,10 +136,10 @@ describe('Logger', () => {
       }
     }
 
-    class FooService extends Service {
+    class FooService extends Service<Context.Inject<'bar'>> {
       static name = 'foo:driver'
       static inject = ['bar']
-      constructor(ctx: Context) { super(ctx, 'foo') }
+      constructor(ctx: Context.Inject<'bar'>) { super(ctx, 'foo') }
       action() {
         this.ctx.bar.action()
         this.ctx.get('std:logger')!.debug('from foo')

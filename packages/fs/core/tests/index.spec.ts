@@ -38,14 +38,14 @@ describe('Fs', () => {
   }
 
   async function setup(baseUrl?: string) {
-    const root = new Context()
+    const root = new Context() as Context.Inject<'std:fs'>
     await settle(root.use(Fs, { baseUrl }))
     return root
   }
 
   // starts the service as on a runtime without a working directory
   async function startWithoutCwd(config: Fs.Config = {}) {
-    const root = new Context()
+    const root = new Context() as Context.Inject<'std:fs'>
     vi.stubGlobal('process', undefined)
     try {
       const fiber = root.plugin(Fs, config)
@@ -575,7 +575,7 @@ describe('Fs', () => {
       }
     }
 
-    async function list(ctx: Context, path: string) {
+    async function list(ctx: Context.Inject<'std:fs'>, path: string) {
       const urls: string[] = []
       for await (const entry of ctx.std.fs.dir(path).list()) urls.push(entry.url.href)
       return urls

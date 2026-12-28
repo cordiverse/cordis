@@ -17,15 +17,15 @@ describe('Reflect', () => {
     await root.use((ctx) => {
       expect(() => ctx['prototype']).to.not.throw()
       expect(() => ctx.constructor).to.not.throw()
-      expect(() => ctx.bar).to.throw('cannot get property "bar" without inject')
-      expect(() => ctx.bar = 0).to.throw('cannot set property "bar" without provide')
+      expect(() => (ctx as Context.Inject<'bar'>).bar).to.throw('cannot get property "bar" without inject')
+      expect(() => (ctx as Context.Inject<never, 'bar'>).bar = 0).to.throw('cannot set property "bar" without provide')
     })
 
     await root.use((ctx) => {
-      expect(() => ctx.foo = 0).to.throw('cannot set property "foo" without provide')
+      expect(() => (ctx as Context.Inject<never, 'foo'>).foo = 0).to.throw('cannot set property "foo" without provide')
       expect(() => ctx.provide('foo')).to.not.throw()
       expect(() => ctx.provide('foo')).to.throw('service "foo" has been registered at <root>')
-      expect(() => ctx.foo = 0).to.not.throw()
+      expect(() => (ctx as Context.Inject<never, 'foo'>).foo = 0).to.not.throw()
     })
   })
 
@@ -44,7 +44,7 @@ describe('Reflect', () => {
 
     root.inject(['foo'], (ctx) => {
       ctx.extend({ baz: 2 }).use((ctx) => {
-        expect(ctx.baz).to.equal(2)
+        expect((ctx as any).baz).to.equal(2)
       })
     })
   })
@@ -64,11 +64,11 @@ describe('Reflect', () => {
     }
 
     function getBar(ctx: Context) {
-      return ctx.bar
+      return (ctx as Context.Inject<'bar'>).bar
     }
 
     function setBar(ctx: Context) {
-      ctx.bar = 0
+      ;(ctx as Context.Inject<never, 'bar'>).bar = 0
     }
 
     const fiber = root.inject(['foo'], (ctx) => {
@@ -82,7 +82,7 @@ describe('Reflect', () => {
     await fiber.dispose()
 
     function getFoo() {
-      return fiber.ctx.foo
+      return (fiber.ctx as Context.Inject<'foo'>).foo
     }
 
     const error = capture(getFoo)
@@ -97,9 +97,9 @@ describe('Reflect', () => {
     root.set('foo', { bar: 1 })
     const fiber = root.inject(['foo'], () => {})
     await fiber
-    expect(fiber.ctx.foo).to.be.ok
+    expect((fiber.ctx as Context.Inject<'foo'>).foo).to.be.ok
     await fiber.dispose()
-    expect(() => fiber.ctx.foo).to.throw('cannot get required service "foo" in inactive context')
+    expect(() => (fiber.ctx as Context.Inject<'foo'>).foo).to.throw('cannot get required service "foo" in inactive context')
   })
 
   it('does not load a fiber disposed during service notification', async () => {

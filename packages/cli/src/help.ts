@@ -142,7 +142,7 @@ function showCommandList(cli: Cli, showHidden = false): string {
       return nameA.localeCompare(nameB)
     })
 
-  const prefix = cli.config.name ? cli.config.name + ' ' : ''
+  const prefix = cli['config'].name ? cli['config'].name + ' ' : ''
   const lines: string[] = [kleur.bold().green('Usage:') + ` ${prefix}<COMMAND> [OPTIONS]`, '']
 
   if (commands.length === 0) {
@@ -168,7 +168,7 @@ function showCommandList(cli: Cli, showHidden = false): string {
 }
 
 function getDisplayName(cli: Cli, name: string): string {
-  const prefix = cli.config.name || ''
+  const prefix = cli['config'].name || ''
   const commandName = name.replace(/\./g, ' ')
   return [prefix, commandName].filter(Boolean).join(' ')
 }

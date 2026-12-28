@@ -7,6 +7,14 @@ import Fs from '@cordisjs/fs'
 import { Spec, SpecHost, SpecConfig, validateSpecConfig } from '../src/index.ts'
 import { getImporter, setImporter } from '../src/import.ts'
 
+declare module 'cordis' {
+  interface Services {
+    dep: any
+    p: any
+    env: any
+  }
+}
+
 describe('Spec', () => {
   const initialImporter = getImporter()
   let root!: Context
@@ -65,7 +73,7 @@ describe('Spec', () => {
   function create(ctx: Context, config: SpecConfig, options?: Fiber.Options) {
     const host = ctx[Spec.hostKey]
     const recorder: SpecHost = {
-      ctx: host?.ctx ?? ctx,
+      ctx: (host?.ctx ?? ctx) as Context.Inject<'std:fs'>,
       locate: host?.locate && ((spec, path, offset) => host.locate!(spec, path, offset)),
       commit: host?.commit && ((spec, patch) => host.commit!(spec, patch)),
       attach: host?.attach && (spec => host.attach!(spec)),
@@ -1717,7 +1725,7 @@ describe('Spec', () => {
 
     it('satisfies inject of the component', async () => {
       let seen: Spec | undefined
-      modules.worker = Object.assign((ctx: Context) => {
+      modules.worker = Object.assign((ctx: Context.Inject<'spec'>) => {
         seen = ctx.spec
       }, { inject: ['spec'] })
       const { spec } = await mount(root, { id: 'a', name: 'worker' })

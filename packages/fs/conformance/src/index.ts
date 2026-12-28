@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 export interface ConformanceOptions {
   /** mounts the provider under test, and returns the base URL of an empty directory to work in */
-  setup(ctx: Context): Promise<URL>
+  setup(ctx: Context.Inject<'std:fs'>): Promise<URL>
   /** optional cleanup after each test */
   teardown?(): Promise<void>
   /** whether the provider uses the native Windows file system */
@@ -15,7 +15,7 @@ export interface ConformanceOptions {
    * conditional reads and writes compare. `Stats.version` by default, for a
    * provider whose `stat()` reports versions.
    */
-  version?(ctx: Context, url: URL): Promise<string>
+  version?(ctx: Context.Inject<'std:fs'>, url: URL): Promise<string>
 }
 
 export interface Capabilities {
@@ -68,13 +68,14 @@ export function conformance(name: string, options: ConformanceOptions) {
 
   describe(name, () => {
     let fiber: Fiber | undefined
-    let ctx: Context
+    let ctx: Context.Inject<'std:fs'>
     let base: URL
 
     beforeEach(async () => {
-      ctx = new Context()
-      fiber = ctx.use(Fs)
+      const root = new Context()
+      fiber = root.use(Fs)
       await fiber
+      ctx = root as Context.Inject<'std:fs'>
       base = await options.setup(ctx)
     })
 

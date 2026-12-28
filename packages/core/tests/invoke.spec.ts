@@ -37,7 +37,7 @@ describe('Functional Service', () => {
       }
     }
 
-    const root = new Context()
+    const root = new Context() as Context.Inject<'foo'>
     await root.use(Foo, { a: 1 })
 
     // access from context

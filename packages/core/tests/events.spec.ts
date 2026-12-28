@@ -8,7 +8,7 @@ export function createArray<T>(length: number, create: (index: number) => T) {
 }
 
 async function setup() {
-  const root = new Context()
+  const root = new Context() as Context.Inject<'events'>
   await root.use(EventService)
   return { root }
 }
@@ -43,7 +43,7 @@ class Ticker extends Service {
 interface Ticker extends Pick<EventEmitter<TickEvents>, 'on'> {}
 
 declare module '../src/index.ts' {
-  interface Context {
+  interface Services {
     ticker: Ticker
   }
 }
@@ -650,10 +650,10 @@ describe('EventEmitter', () => {
   describe('mixin', () => {
     it('defines only the given methods on the prototype', async () => {
       const root = new Context()
-      await root.use(Ticker)
-      expect(typeof root.ticker.on).to.equal('function')
-      expect('once' in root.ticker).to.be.false
-      expect('emit' in root.ticker).to.be.false
+      const ticker = await root.use(Ticker)
+      expect(typeof ticker.on).to.equal('function')
+      expect('once' in ticker).to.be.false
+      expect('emit' in ticker).to.be.false
     })
 
     it('rejects a method that the prototype already defines', () => {
@@ -664,13 +664,13 @@ describe('EventEmitter', () => {
   describe('owner context', () => {
     it('is the accessing context through a mixin method of a service host', async () => {
       const root = new Context()
-      await root.use(Ticker)
+      const ticker = await root.use(Ticker)
       let caller!: Context
       await root.inject(['ticker'], (ctx) => {
         caller = ctx
         ctx.ticker.on('tick', () => {})
       })
-      await expectOwner(root.ticker.events, 'tick', caller)
+      await expectOwner(ticker.events, 'tick', caller)
     })
 
     it('is the accessing context through a mixin method of a host without shadow', async () => {
@@ -685,13 +685,13 @@ describe('EventEmitter', () => {
 
     it('is the accessing context through the emitter held as a field of a service host', async () => {
       const root = new Context()
-      await root.use(Ticker)
+      const ticker = await root.use(Ticker)
       let caller!: Context
       await root.inject(['ticker'], (ctx) => {
         caller = ctx
         ctx.ticker.events.on('tick', () => {})
       })
-      await expectOwner(root.ticker.events, 'tick', caller)
+      await expectOwner(ticker.events, 'tick', caller)
     })
 
     it('is the constructing context for a host without tracker', async () => {
@@ -741,20 +741,20 @@ describe('EventEmitter', () => {
   describe('register', () => {
     it('replaces the listener passed to the default registration', async () => {
       const root = new Context()
-      await root.use(Ticker, {
+      const ticker = await root.use(Ticker, {
         register(name, listener, options, next) {
           return next((value: number) => listener(value * 10), options)
         },
       })
       const calls: number[] = []
-      root.ticker.on('tick', value => calls.push(value))
-      root.ticker.tick(1)
+      ticker.on('tick', value => calls.push(value))
+      ticker.tick(1)
       expect(calls).to.deep.equal([10])
     })
 
     it('runs after the default registration', async () => {
       const root = new Context()
-      await root.use(class extends Ticker {
+      const ticker = await root.use(class extends Ticker {
         constructor(ctx: Context) {
           super(ctx, {
             register: (name, listener, options, next) => {
@@ -773,8 +773,8 @@ describe('EventEmitter', () => {
         }
       })
       const calls: number[] = []
-      root.ticker.on('each', value => calls.push(value))
-      root.ticker.events.emit('each', 3)
+      ticker.on('each', value => calls.push(value))
+      ticker.events.emit('each', 3)
       expect(calls).to.deep.equal([1, 2, 3])
     })
 
@@ -800,12 +800,12 @@ describe('EventEmitter', () => {
     it('replaces the default registration without calling next()', async () => {
       const root = new Context()
       const disposer = () => {}
-      await root.use(Ticker, {
+      const ticker = await root.use(Ticker, {
         register: () => disposer,
       })
       const calls: number[] = []
-      expect(root.ticker.on('tick', value => calls.push(value))).to.equal(disposer)
-      root.ticker.tick(1)
+      expect(ticker.on('tick', value => calls.push(value))).to.equal(disposer)
+      ticker.tick(1)
       expect(calls).to.deep.equal([])
     })
   })

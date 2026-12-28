@@ -246,7 +246,7 @@ export class Include implements SpecHost {
   static inject = ['std:fs']
 
   /** The host context, whose `std:fs` resolves against the directory of the file. */
-  ctx: Context
+  ctx: Context.Inject<'std:fs'>
   /** Resolved URL of the included configuration file. */
   readonly url: URL
   private filename: string
@@ -277,7 +277,7 @@ export class Include implements SpecHost {
   private _dying = new Set<Promise<void>>()
 
   constructor(
-    ctx: Context,
+    ctx: Context.Inject<'std:fs'>,
     /** Configuration options for this include instance. */
     protected config: Include.Config,
   ) {

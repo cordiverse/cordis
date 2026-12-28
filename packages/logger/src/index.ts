@@ -2,7 +2,7 @@ import { Context, Fiber, Service, symbols } from 'cordis'
 import { hyphenate } from 'cosmokit'
 
 declare module 'cordis' {
-  interface Context {
+  interface Services {
     /**
      * Logging service, callable to create a named `Logger`.
      * @rename std.logger
@@ -353,7 +353,9 @@ export interface LoggerService extends Record<LoggerType, LoggerMethod> {
  * - Logs the errors that the component registry reports for the fibers in its isolation realm.
  * @instance logger
  */
-export class LoggerService extends Service<LoggerService.Intercept> {
+export class LoggerService extends Service.define({
+  provide: 'std:logger',
+})<LoggerService.Intercept> {
   private bufferSize = 1000
   private buffer: Message[] = []
 
@@ -365,10 +367,7 @@ export class LoggerService extends Service<LoggerService.Intercept> {
   _states = new WeakMap<Exporter, { success: number; reported?: number }>()
   private exporters = new Map<number, Exporter>()
 
-  /** Component constructor of the `std:logger` service. */
-  constructor(ctx: Context) {
-    super(ctx, 'std:logger')
-
+  ;[Service.init]() {
     this.exporter({
       colors: 3,
       export: (message) => {
@@ -383,8 +382,8 @@ export class LoggerService extends Service<LoggerService.Intercept> {
       },
     })
 
-    ctx[Context.components].on('error', (fiber, error) => {
-      if (fiber.ctx[Context.isolate]['std:logger'] !== ctx[Context.isolate]['std:logger']) return
+    this.ctx[Context.components].on('error', (fiber, error) => {
+      if (fiber.ctx[Context.isolate]['std:logger'] !== this.ctx[Context.isolate]['std:logger']) return
       fiber.ctx.get('std:logger')?.error(error)
     })
   }

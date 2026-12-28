@@ -12,13 +12,16 @@ export { getImporter, importModule, setImporter, unwrapExports } from './import.
 export type { Importer } from './import.ts'
 
 declare module 'cordis' {
-  interface Context {
+  interface Services {
     /**
      * The nearest `Spec` instance of this context.
      * `Spec` is a thenable, so awaiting it or returning it from an async function settles with its declaration.
      * @experimental
      */
     spec: Spec
+  }
+
+  interface Context {
     /**
      * Active `Spec` instance bound to this context, if any.
      * @experimental
@@ -38,7 +41,7 @@ export interface SpecConfig {
   config?: any
   disabled?: boolean | JsExpr | null
   intercept?: Dict | null
-  inject?: Inject | JsExpr | null
+  inject?: Inject<Dict> | JsExpr | null
   isolate?: Dict<true | string> | null
 }
 
@@ -48,7 +51,7 @@ export interface SpecConfig {
  */
 export interface SpecHost {
   /** Host context whose `std:fs` resolves relative `name` values and whose `std:logger` reports errors. */
-  ctx: Context
+  ctx: Context.Inject<'std:fs'>
   /** Locate a value (or an offset inside a JS expression) of the declaration of `spec` in its source. */
   locate?(spec: Spec, path: readonly PropertyKey[], offset?: number): SourceLocation | undefined
   /** Report a lifecycle step of the inner fiber of `spec`. */
@@ -147,7 +150,7 @@ export class Spec {
   static readonly hostKey: unique symbol = Symbol.for('cordis.spec.host')
 
   /** {@link https://standardschema.dev/ | Standard Schema} validator for `SpecConfig`. */
-  static Config: StandardSchemaV1<SpecConfig> = {
+  static schema: StandardSchemaV1<SpecConfig> = {
     '~standard': {
       version: 1,
       vendor: 'cordis',

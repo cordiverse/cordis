@@ -7,15 +7,15 @@ describe('Isolation', () => {
   it('does not expose own provisions across isolation boundaries', async () => {
     const root = new Context()
     await root.use(async (ctx) => {
-      const isolated = ctx.isolate('foo')
+      const isolated = ctx.isolate('foo') as Context.Inject<'foo'>
       isolated.provide('foo', {})
       expect(isolated.foo).to.be.ok
-      expect(() => ctx.foo).to.throw('cannot get property "foo" without inject')
+      expect(() => (ctx as Context.Inject<'foo'>).foo).to.throw('cannot get property "foo" without inject')
       await isolated.use((ctx) => {
         expect(ctx.foo).to.be.ok
       })
       await ctx.use((ctx) => {
-        expect(() => ctx.foo).to.throw('cannot get property "foo" without inject')
+        expect(() => (ctx as Context.Inject<'foo'>).foo).to.throw('cannot get property "foo" without inject')
       })
     })
     await root.fiber.dispose()
@@ -26,7 +26,7 @@ describe('Isolation', () => {
     root.provide('foo', { value: 'outer' })
     const access = (ctx: Context) => {
       try {
-        return ctx.foo.value
+        return (ctx as Context.Inject<'foo'>).foo.value
       } catch (error: any) {
         return error.message
       }
@@ -53,7 +53,7 @@ describe('Isolation', () => {
   })
 
   it('isolated context', async () => {
-    const root = new Context()
+    const root = new Context() as Context.Inject<'foo'>
     const callback = mock.fn(() => {})
     const dispose = mock.fn(() => {})
     const component = {
@@ -65,9 +65,9 @@ describe('Isolation', () => {
     }
 
     await root.use(component).settle()
-    const ctx1 = root.isolate('foo')
+    const ctx1 = root.isolate('foo') as Context.Inject<'foo'>
     await ctx1.use(component).settle()
-    const ctx2 = root.isolate('foo')
+    const ctx2 = root.isolate('foo') as Context.Inject<'foo'>
     await ctx2.use(component).settle()
 
     const dispose0 = root.provide('foo', { bar: 100 })
@@ -104,7 +104,7 @@ describe('Isolation', () => {
   })
 
   it('shared label', async () => {
-    const root = new Context()
+    const root = new Context() as Context.Inject<'foo'>
     const callback = mock.fn(() => {})
     const dispose = mock.fn(() => {})
     const component = {
@@ -117,9 +117,9 @@ describe('Isolation', () => {
 
     const label = Symbol('test')
     await root.use(component).settle()
-    const ctx1 = root.isolate('foo', label)
+    const ctx1 = root.isolate('foo', label) as Context.Inject<'foo'>
     await ctx1.use(component).settle()
-    const ctx2 = root.isolate('foo', label)
+    const ctx2 = root.isolate('foo', label) as Context.Inject<'foo'>
     await ctx2.use(component).settle()
     await sleep()
     expect(callback.mock.calls).to.have.length(0)
@@ -150,16 +150,16 @@ describe('Isolation', () => {
   })
 
   it('isolated event', async () => {
-    class Foo extends Service {
+    class Foo extends Service<Context.Inject<'events'>> {
       static inject = ['events']
 
-      constructor(ctx: Context) {
+      constructor(ctx: Context.Inject<'events'>) {
         super(ctx, 'foo')
         this.ctx.events.emit(this, event)
       }
     }
 
-    const root = new Context()
+    const root = new Context() as Context.Inject<'events'>
     await root.use(EventService)
     const ctx = root.isolate('foo')
     const outer = mock.fn()
@@ -177,8 +177,8 @@ describe('Isolation', () => {
     const errors = captureErrors(root)
     root.provide('foo', { value: 'outer' })
     const fiber = root.inject(['foo'], async (ctx) => {
-      const first = ctx.isolate('foo')
-      const second = ctx.isolate('foo')
+      const first = ctx.isolate('foo') as Context.Inject<'foo'>
+      const second = ctx.isolate('foo') as Context.Inject<'foo'>
       const withdraw = first.provide('foo', { value: 'first' })
       second.provide('foo', { value: 'second' })
 

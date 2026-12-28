@@ -4,13 +4,13 @@ import { ConsoleExporter } from '@cordisjs/logger-console'
 import { expect, describe, it, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 
 describe('logger-console', () => {
-  let ctx: Context
+  let ctx: Context.Inject<'std:logger'>
   let exporter: ConsoleExporter
   let data: string
 
   beforeAll(async () => {
     vi.useFakeTimers({ now: Date.now() })
-    ctx = new Context()
+    ctx = new Context() as Context.Inject<'std:logger'>
     await ctx.use(LoggerService)
     exporter = new ConsoleExporter(ctx, { colors: 0, showDiff: true, showTime: '' })
     exporter.export = (msg: Message) => {

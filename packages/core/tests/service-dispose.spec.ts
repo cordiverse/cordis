@@ -131,7 +131,7 @@ describe('Service disposal', () => {
       expect(timeline).toEqual(['consumer read: open', 'provider closed'])
       if (action === 'restart') {
         await consumer
-        expect(consumer.ctx.foo).toBeDefined()
+        expect(consumer.ctx.get('foo')).toBeDefined()
       }
       await root.fiber.dispose()
     },
@@ -379,7 +379,7 @@ describe('Service disposal', () => {
     oldCleanup.resolve()
     await setImmediate()
     const withdrawnBeforeSetup = withdrawn
-    const currentVersion = provider.ctx.foo?.version
+    const currentVersion = provider.ctx.get('foo')?.version
     newSetup.resolve()
     await task
     await consumer
@@ -440,7 +440,7 @@ describe('Service disposal', () => {
     await consumer
     await setImmediate()
     const withdrawnAfterSetup = withdrawn
-    const currentVersion = consumer.ctx.foo.version
+    const currentVersion = consumer.ctx.get('foo')!.version
     await consumer.dispose()
     await task
     expect(withdrawnAfterSetup).toBe(true)

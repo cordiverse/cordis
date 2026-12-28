@@ -29,7 +29,7 @@ namespace Static {
   }
 }
 
-const Config: z<Static.Config> = z.object({
+const schema: z<Static.Config> = z.object({
   root: z.string().required().description('The directory to serve, resolved against `ctx.std.fs.baseUrl`.'),
   disposition: z.union(['attachment', 'inline']).description('The `Content-Disposition` of the files: `attachment` for a download, and `inline` for display. Without it, none is sent.'),
   fallthrough: z.boolean().description('Pass a request for a missing file to the next route, instead of responding with 404.'),
@@ -66,7 +66,7 @@ function getStatus(error?: FsError): [status: number, statusText: string] {
 const Static = Component.define({
   name: 'server:static',
   inject: ['std:server', 'std:fs'],
-  Config,
+  schema,
   apply(ctx, config: Static.Config) {
     // the root as a base URL of `ctx.std.fs`, which names the directory that contains every location served
     // set by the intercept, which fails on a path without an outer base URL

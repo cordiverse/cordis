@@ -3,16 +3,48 @@ import { StandardSchemaV1 } from '@standard-schema/spec'
 import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
 import { Fiber, FiberState } from './fiber.ts'
+import type { ServiceKeys, Services } from './reflect.ts'
 import { buildStack, isObject, symbols, withProps } from './utils.ts'
 
 function isApplicable(object: Component) {
   return object && typeof object === 'object' && typeof object.apply === 'function'
 }
 
-export type Inject<M = Dict> = readonly (keyof M)[] | { readonly [K in keyof M]?: M[K] }
+export type InjectMap<M = Services> = {
+  readonly [K in keyof M & string]?: (M[K] extends { [symbols.metadata]: infer T } ? T : any) | null
+}
+
+export type Inject<M = Services> = readonly (keyof M & string)[] | InjectMap<M>
+
+export type InjectKeys<T> =
+  | T extends readonly (infer K)[]
+  ? string extends K ? never : K & ServiceKeys
+  : string extends keyof T ? never : keyof T & ServiceKeys
+
+export type Provide<M = Services> = (keyof M & string) | readonly (keyof M & string)[]
+
+export type ProvideKeys<T> =
+  | T extends readonly (infer K)[]
+  ? string extends K ? never : K & ServiceKeys
+  : string extends T ? never : T & ServiceKeys
+
+export type ExactInject<T, M = Services> =
+  | T extends readonly any[]
+  ? unknown
+  : Record<Exclude<keyof T, keyof M & string>, never>
+
+type ConfigArgs<T> =
+  | undefined extends T ? [config?: T]
+  // Retained for schemastery object schemas whose input type omits undefined; may be removed in the future.
+  : {} extends T ? [config?: T]
+  : [config: T]
+
+type UseArgs<T> = [...ConfigArgs<T>, options?: Fiber.Options]
+
+type ThisContext<C> = C extends Context ? C : Context
 
 export type InjectKey = keyof {
-  [K in keyof Context & string as Context[K] extends { [symbols.metadata]: any } ? K : never]: any
+  [K in ServiceKeys as Services[K] extends { [symbols.metadata]: any } ? K : never]: any
 }
 
 /**
@@ -22,7 +54,7 @@ export type InjectKey = keyof {
  * - On a method: defers execution through `ctx.inject()` during component initialization until the declared services are available.
  * @experimental
  */
-export function Inject<K extends InjectKey>(name: K, config?: Context[K] extends { [symbols.metadata]: infer T } ? T : never) {
+export function Inject<K extends InjectKey>(name: K, config?: Services[K] extends { [symbols.metadata]: infer T } ? T : never) {
   return function (value: any, decorator: ClassDecoratorContext<any> | ClassMethodDecoratorContext<any>) {
     if (decorator.kind === 'class') {
       if (!Object.hasOwn(value, 'inject')) {
@@ -52,7 +84,7 @@ export namespace Inject {
    * Normalize an array, object or decorator-inherited `Inject` declaration into
    * a plain map from service name to intercept metadata (or `null`).
    */
-  export function resolve(inject: Inject | null | undefined, result: Dict = Object.create(null)) {
+  export function resolve(inject: Inject<Dict> | null | undefined, result: Dict = Object.create(null)) {
     if (!inject) return result
     if (Array.isArray(inject)) {
       for (const name of inject) {
@@ -82,40 +114,75 @@ export namespace Inject {
  * @expandType Component.Object code
  * @expandType Component.Base section
  */
-export type Component<T = any> =
-  | Component.Function<T>
-  | Component.Constructor<T>
-  | Component.Object<T>
+export type Component<
+  C extends Context = Context & Services,
+  T = any,
+  U = T,
+  I extends Inject<Dict> = Inject<Dict>,
+  P extends Provide<Dict> = Provide<Dict>,
+  R = any,
+> =
+  | Component.Function<C, T, U, I, P>
+  | Component.Constructor<C, T, U, I, P, R>
+  | Component.Object<C, T, U, I, P>
 
 export namespace Component {
   /**
    * Shared metadata properties accepted on any {@link Component} shape.
    * @instance component
    */
-  export interface Base<T = any> {
+  export interface Base<
+    T = any,
+    U = T,
+    I extends Inject<Dict> = Inject<Dict>,
+    P extends Provide<Dict> = Provide<Dict>,
+  > {
     /** Display name used for fiber diagnostics and default logger names. */
     name?: string
     /** {@link https://standardschema.dev/ | Standard Schema} validator applied to configuration before activation or update. */
-    Config?: StandardSchemaV1<any, T>
+    schema?: StandardSchemaV1<T, U>
+    /**
+     * @deprecated Use {@linkcode schema} instead.
+     * @hidden
+     */
+    Config?: StandardSchemaV1<T, U>
+    /** Services provided by this component, as a service name or an array of service names. */
+    provide?: P
     /** Services required before the component activates, as an array of service names or a map from service name to interception metadata. */
-    inject?: Inject
+    inject?: I
   }
 
-  export interface Transform<S, T> {
-    schema?: true
-    Config: (config: S) => T
+  export interface Function<
+    C extends Context = Context & Services,
+    T = any,
+    U = T,
+    I extends Inject<Dict> = Inject<Dict>,
+    P extends Provide<Dict> = Provide<Dict>,
+    R = any,
+  > extends Base<T, U, I, P> {
+    (ctx: C, config: U): R
   }
 
-  export interface Function<T = any> extends Base<T> {
-    (ctx: Context, config: T): any
+  export interface Constructor<
+    C extends Context = Context & Services,
+    T = any,
+    U = T,
+    I extends Inject<Dict> = Inject<Dict>,
+    P extends Provide<Dict> = Provide<Dict>,
+    R = any,
+  > extends Base<T, U, I, P> {
+    new (ctx: C, config: U): R
   }
 
-  export interface Constructor<T = any> extends Base<T> {
-    new (ctx: Context, config: T): any
-  }
-
-  export interface Object<T = any> extends Base<T> {
-    apply(ctx: Context, config: T): any
+  export interface Object<
+    C extends Context = Context & Services,
+    T = any,
+    U = T,
+    I extends Inject<Dict> = Inject<Dict>,
+    P extends Provide<Dict> = Provide<Dict>,
+    R = any,
+  > extends Base<T, U, I, P> {
+    apply: (this: void, ctx: C, config: U) => R
   }
 
   /**
@@ -131,22 +198,26 @@ export namespace Component {
     /** Executable function identifying this runtime in the registry. */
     callback: globalThis.Function
     /** Standard Schema validator applied to each fiber's configuration. */
-    Config?: StandardSchemaV1
+    schema?: StandardSchemaV1
   }
 
   export type Parameters<P> =
-    | P extends (ctx: Context, ...args: infer R) => any
+    | P extends (ctx: Context & Services, ...args: infer R) => any
     ? R
-    : P extends new (ctx: Context, ...args: infer R) => any
+    : P extends new (ctx: Context & Services, ...args: infer R) => any
     ? R
-    : P extends { apply(ctx: Context, ...args: infer R): any }
+    : P extends { apply(ctx: Context & Services, ...args: infer R): any }
     ? R
     : never
 
-  export type Config<P> =
-    | P extends Transform<infer S, any>
-    ? S
-    : Parameters<P>[0]
+  type SchemaInput<P, K extends string, Fallback> =
+    | P extends { [k in K]?: infer C }
+    ? | [NonNullable<C>] extends [never] ? Fallback
+      : NonNullable<C> extends StandardSchemaV1<infer T, any> ? T
+      : Fallback
+    : Fallback
+
+  export type Config<P> = SchemaInput<P, 'schema', SchemaInput<P, 'Config', Parameters<P>[0]>>
 
   // the value that an awaited fiber of the component resolves to when it is active
   export type Instance<P> =
@@ -156,11 +227,23 @@ export namespace Component {
     ? I
     : void
 
-  export type Args<P> = undefined extends Config<P> ? [config?: Config<P>] : [config: Config<P>]
-
   /** Define an object component with contextual typing and preserved component shape. */
-  export function define<const P extends Component.Object>(component: P): P {
-    return component
+  export function define<
+    const P extends Provide = never,
+    const I extends Inject = never,
+    T = never,
+    U = unknown,
+    R = any,
+  >(component: Omit<Component.Object<
+    Context.Inject<InjectKeys<NoInfer<I>>, ProvideKeys<NoInfer<P>>>,
+    T, U, I & ExactInject<I>, P, R
+  >, 'Config'>): {
+    readonly name?: string
+    apply(ctx: Context.Inject<InjectKeys<I>, ProvideKeys<P>>, ...args: ConfigArgs<U>): R
+  } & ([P] extends [never] ? unknown : { readonly provide: P })
+    & ([I] extends [never] ? unknown : { readonly inject: I })
+    & ([T] extends [never] ? unknown : { readonly schema: StandardSchemaV1<T, U> }) {
+    return component as any
   }
 }
 
@@ -274,7 +357,12 @@ export class ComponentRegistry {
   private _create(callback: Function, component: Component) {
     let name = component.name
     if (name === 'apply') name = undefined
-    const runtime: Component.Runtime = { name, callback, fibers: new Set(), Config: component.Config }
+    const runtime: Component.Runtime = {
+      name,
+      callback,
+      fibers: new Set(),
+      schema: component.schema ?? component.Config,
+    }
     this._internal.set(callback, runtime)
     return runtime
   }
@@ -379,7 +467,12 @@ export class ComponentRegistry {
    * available, unloading and re-running it when a dependency changes.
    * Shorthand for `ctx.use({ inject: deps, apply: callback })`.
    */
-  inject(deps: Inject, callback: Component.Function<void>): Fiber<void> {
+  inject<C extends Context | ComponentRegistry, const T extends Inject>(
+    this: C,
+    deps: T & ExactInject<T>,
+    callback: (ctx: Context.Inject<(keyof ThisContext<C> & ServiceKeys) | InjectKeys<T>>) => any,
+  ): Fiber<void>
+  inject(deps: Inject<Dict>, callback: Component.Function<Context, void>): Fiber<void> {
     return this.use({ inject: deps, apply: callback, name: callback.name })
   }
 
@@ -387,12 +480,7 @@ export class ComponentRegistry {
    * @deprecated Use {@linkcode Context.use} instead.
    * @hidden
    */
-  plugin<P extends Component>(component: P, ...args: Component.Args<P>): Fiber<Component.Instance<P>>
-  /**
-   * @deprecated Use {@linkcode Context.use} instead.
-   * @hidden
-   */
-  plugin<P extends Component>(component: P, config: any, options: Fiber.Options | undefined): Fiber<Component.Instance<P>>
+  plugin<P extends Component>(component: P, ...args: UseArgs<Component.Config<P>>): Fiber<Component.Instance<P>>
   plugin(component: Component, config?: any, options?: Fiber.Options) {
     return this.use(component, config, options)
   }
@@ -402,17 +490,36 @@ export class ComponentRegistry {
    * Awaiting the returned fiber waits until it settles; see {@link Fiber.then}.
    * @hidden
    */
-  use<P extends Component>(component: P, ...args: Component.Args<P>): Fiber<Component.Instance<P>>
-  use<P extends Component>(
-    component: P,
-    config: any,
-    /**
-     * lifecycle hooks and stack-capture options for the fiber.
-     * @experimental
-     * @hidden
-     */
-    options: Fiber.Options | undefined,
-  ): Fiber<Component.Instance<P>>
+  use<
+    C extends Context | ComponentRegistry,
+    const P extends Provide<Dict> = never,
+    const I extends Inject<Dict> = never,
+    T = never,
+    U = unknown,
+  >(
+    this: C,
+    component: Component.Function<
+      Context.Inject<(keyof ThisContext<C> & ServiceKeys) | InjectKeys<NoInfer<I>>, ProvideKeys<NoInfer<P>>>,
+      T, U, I, P
+    >,
+    ...args: UseArgs<[T] extends [never] ? NoInfer<U> : NoInfer<T>>
+  ): Fiber<void>
+  /** @hidden */
+  use<
+    C extends Context | ComponentRegistry,
+    const P extends Provide<Dict> = never,
+    const I extends Inject<Dict> = never,
+    T = never,
+    U = unknown,
+  >(
+    this: C,
+    component: Component.Object<
+      Context.Inject<(keyof ThisContext<C> & ServiceKeys) | InjectKeys<NoInfer<I>>, ProvideKeys<NoInfer<P>>>,
+      T, U, I, P
+    >,
+    ...args: UseArgs<[T] extends [never] ? NoInfer<U> : NoInfer<T>>
+  ): Fiber<void>
+  use<F extends Component>(component: F, ...args: UseArgs<Component.Config<F>>): Fiber<Component.Instance<F>>
   use(component: Component, config?: any, options: Fiber.Options = {}) {
     const getStack = options.getStack ?? buildStack(ComponentRegistry.prototype.use)
     // check if it's a valid component

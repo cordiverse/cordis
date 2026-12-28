@@ -312,7 +312,7 @@ describe('Spec: isolate', () => {
   describe('boundary', () => {
     it('keeps the spec fiber and the host std:fs outside the isolation of std:fs', async () => {
       let read: unknown
-      modules['./worker'] = (ctx: Context) => {
+      modules['./worker'] = (ctx: Context.Inject<'std:fs'>) => {
         try {
           read = ctx.std.fs
         } catch (error) {
@@ -348,7 +348,7 @@ describe('Spec: isolate', () => {
 
       const specs: Spec[] = []
       await root.inject(['env'], (ctx) => {
-        ctx[Spec.hostKey] = { ctx: root }
+        ctx[Spec.hostKey] = { ctx: root as Context.Inject<'std:fs'> }
         for (const isolate of [undefined, { env: true as const }]) {
           const fiber = ctx.use(Spec, {
             name: 'worker',

@@ -4,10 +4,10 @@ import Http from '../src/index.ts'
 
 describe('noProxy', () => {
   const proxy = {} as any
-  let ctx: Context
+  let ctx: Context.Inject<'std:http'>
 
   beforeEach(async () => {
-    ctx = new Context()
+    ctx = new Context() as Context.Inject<'std:http'>
     await ctx.use(Http, { proxyAgent: 'fake://proxy' })
     ctx.std.http.proxy(['fake'], () => proxy)
   })

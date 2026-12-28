@@ -1,4 +1,4 @@
-import { Context, FiberError, FiberState, UpdateSupersededError, ValidationError } from '../src/index.ts'
+import { Component, Context, FiberError, FiberState, UpdateSupersededError, ValidationError } from '../src/index.ts'
 import { describe, expect, it } from 'vitest'
 import { mock } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
@@ -15,13 +15,25 @@ describe('Fiber: config validation', () => {
     },
   }
 
-  it.each([{}, { '~standard': {} }])('rejects an invalid component Config %j before apply', async (config) => {
+  it.each([{}, { '~standard': {} }])('rejects an invalid component schema %j before apply', async (config) => {
     const root = new Context()
     const apply = mock.fn(() => {})
-    const fiber = root.use({ apply, Config: config as any }, {})
+    const fiber = root.use({ apply, schema: config as any }, {})
     await expect(fiber).rejects.toBeInstanceOf(TypeError)
-    await expect(fiber).rejects.toThrow('component Config must implement Standard Schema V1')
+    await expect(fiber).rejects.toThrow('component schema must implement Standard Schema V1')
     expect(apply.mock.calls).toHaveLength(0)
+  })
+
+  it('validates configuration with both schema and deprecated Config', async () => {
+    const root = new Context()
+    const seen: any[] = []
+    await root.use({ schema: Config, apply(_ctx, config) { seen.push(config) } }, { ok: true })
+    await root.use({ Config, apply(_ctx, config) { seen.push(config) } }, { ok: true })
+    expect(seen).to.deep.equal([
+      { ok: true, validated: true },
+      { ok: true, validated: true },
+    ])
+    await root.fiber.dispose()
   })
 
   it('fails on first load', async () => {
@@ -297,7 +309,7 @@ describe('Fiber: concurrent updates', () => {
     const applied: number[] = []
     const fiber = root.use({
       inject: inject ? ['foo'] : [],
-      async apply(ctx: Context, config: { value: number }) {
+      async apply(ctx: Context.Inject<'foo'>, config: { value: number }) {
         applied.push(config.value)
         if (inject) expect(ctx.foo).to.equal(1)
         ctx.fiber.on('update', async (config) => {
@@ -571,13 +583,13 @@ describe('Fiber: concurrent updates', () => {
   it('waits for dependencies and loads only the latest config', async () => {
     const root = new Context()
     const applied: number[] = []
-    const fiber = root.use({
+    const fiber = root.use(Component.define({
       inject: ['foo'],
-      apply(ctx: Context, config: { value: number }) {
+      apply(ctx, config: { value: number }) {
         expect(ctx.foo).to.equal('available')
         applied.push(config.value)
       },
-    }, { value: 0 })
+    }), { value: 0 })
 
     const first = fiber.update({ value: 1 })
     await Promise.all([first, fiber.update({ value: 2 })])

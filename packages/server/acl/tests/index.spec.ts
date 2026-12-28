@@ -47,7 +47,7 @@ async function tryWs(port: number, path: string, hostHeader: string): Promise<'o
 }
 
 async function setup(config?: Acl.Config) {
-  const ctx = new Context()
+  const ctx = new Context() as Context.Inject<'std:server'>
   await ctx.use(Server, { host: '127.0.0.1', port: 0 })
   if (config !== undefined) {
     await ctx.use(Acl, config)
@@ -56,7 +56,7 @@ async function setup(config?: Acl.Config) {
 }
 
 describe('@cordisjs/server-acl', () => {
-  let ctx: Context
+  let ctx: Context.Inject<'std:server'>
 
   afterEach(async () => {
     await ctx?.fiber.dispose()

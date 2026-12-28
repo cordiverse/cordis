@@ -2,6 +2,7 @@ import { Context, Service } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { Awaitable } from 'cosmokit'
 import { pathToFileURL } from 'node:url'
+import z from 'schemastery'
 import {
   CopyOptions, DirEntry, EntryType, MkdirOptions, ReadlinkResult, RealpathResult,
   RemoveOptions, StatOptions, Stats, WriteOptions, WriteResult,
@@ -22,7 +23,7 @@ export type { Path } from './path.ts'
 export * from './watcher.ts'
 
 declare module 'cordis' {
-  interface Context {
+  interface Services {
     /**
      * File system service routing operations by location prefix.
      * @rename std.fs
@@ -259,23 +260,34 @@ async function primed(stream: ReadableStream<Uint8Array>) {
   }, { highWaterMark: 0 })
 }
 
+const schema: z<Fs.Config> = z.object({
+  baseUrl: z.string().description('The directory against which relative paths are resolved.'),
+})
+
+const interceptSchema: z<Fs.Intercept> = z.object({
+  baseUrl: z.string().description('The directory against which relative paths are resolved.'),
+})
+
 /**
  * The file system service, which forwards each operation to the provider
  * mounted at its location.
  */
-export class Fs extends Service<Fs.Intercept> {
+export class Fs extends Service.define({
+  provide: 'std:fs',
+  schema,
+  interceptSchema,
+}) {
   private _mounts = new Map<string, Mount>()
   /** the connection that serves each watch, if any */
   private _watchers = new Map<Watcher, Connection | undefined>()
-  private config: Fs.Config
+  private _baseUrl?: string
 
-  constructor(ctx: Context, config: Fs.Config = {}) {
-    super(ctx, 'std:fs')
+  ;[Service.init]() {
     // the working directory is the default, and the base URL of a path
-    const { baseUrl } = config
+    const { baseUrl } = this.config
     const cwd = baseUrl === undefined || !isUrl(baseUrl) ? getWorkingDirectory() : undefined
     const value = baseUrl ?? cwd?.href
-    this.config = { ...config, baseUrl: value === undefined ? undefined : toBaseUrl(value, cwd) }
+    this._baseUrl = value === undefined ? undefined : toBaseUrl(value, cwd)
   }
 
   /**
@@ -291,7 +303,7 @@ export class Fs extends Service<Fs.Intercept> {
   }
 
   [Service.mergeIntercept](...values: Fs.Intercept[]): Fs.Intercept {
-    let baseUrl = this.config.baseUrl
+    let baseUrl = this._baseUrl
     for (const value of values) {
       if (value?.baseUrl === undefined) continue
       baseUrl = toBaseUrl(value.baseUrl, baseUrl === undefined ? undefined : new URL(baseUrl))
@@ -1042,7 +1054,7 @@ export abstract class BaseFs {
 
   constructor(
     /** Context in which this provider is registered. */
-    protected ctx: Context,
+    protected ctx: Context.Inject<'std:fs'>,
     config: BaseFs.Config,
   ) {
     ctx.std.fs.mount(config.mount, this)

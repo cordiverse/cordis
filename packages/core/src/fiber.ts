@@ -164,13 +164,25 @@ export namespace Fiber {
 
   /** @experimental */
   export interface Options {
-    /** Return outer call-site stack frames spliced into errors from this fiber. */
+    /**
+     * Return outer call-site stack frames spliced into errors from this fiber.
+     * @hidden
+     */
     getStack?: (this: void) => string[]
-    /** Custom configuration validator wrapping the default validation step. Must not change the fiber's state. */
+    /**
+     * Custom configuration validator wrapping the default validation step. Must not change the fiber's state.
+     * @hidden
+     */
     config?: (this: Fiber, config: any, validate: (config: any) => Awaitable<any>) => Awaitable<any>
-    /** Callback invoked synchronously when a validated update is accepted. Must not change the fiber's state. */
+    /**
+     * Callback invoked synchronously when a validated update is accepted. Must not change the fiber's state.
+     * @hidden
+     */
     commit?: (this: Fiber, config: any) => void
-    /** Callback invoked synchronously during fiber disposal. Must not change the fiber's state. */
+    /**
+     * Callback invoked synchronously during fiber disposal. Must not change the fiber's state.
+     * @hidden
+     */
     dispose?: (this: Fiber) => void
   }
 
@@ -612,7 +624,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
    * @experimental
    * @hidden
    */
-  setInject(inject: Inject) {
+  setInject(inject: Inject<Dict>) {
     if (this._disposed) throw new FiberError('DISPOSED')
     this._setInject(Inject.resolve(inject))
     this._advance()
@@ -890,12 +902,12 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
       boundary(() => {
         if (!this.runtime) return raw
         // A custom validator may call validate() after the component has been replaced.
-        const schema = this.runtime.Config
+        const schema = this.runtime.schema
         const validate = (config: any) => {
           if (!schema) return config
           const standard = schema['~standard']
           if (typeof standard?.validate !== 'function') {
-            throw new TypeError('component Config must implement Standard Schema V1')
+            throw new TypeError('component schema must implement Standard Schema V1')
           }
           return tryAwaitable(
             boundary(() => standard.validate(config)),
