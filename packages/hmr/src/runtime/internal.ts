@@ -1,4 +1,4 @@
-import { createRequire, LoadHookContext } from 'node:module'
+import { createRequire, isBuiltin, LoadHookContext } from 'node:module'
 
 export type ModuleFormat = 'builtin' | 'commonjs' | 'json' | 'module' | 'wasm'
 export type ModuleSource = string | ArrayBuffer
@@ -130,7 +130,7 @@ export type ModuleLoader = ModuleLoaderV1 | ModuleLoaderV2
  */
 export function requireInternal(id: string): any {
   const require = createRequire(import.meta.url)
-  if (process.execArgv.includes('--expose-internals')) {
+  if (isBuiltin(id)) {
     try {
       return require(id)
     } catch {}

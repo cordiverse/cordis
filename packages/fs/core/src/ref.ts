@@ -116,7 +116,7 @@ export class FileRef extends EntryRef {
   stream(options: Pick<ReadOptions, 'ifMatch'> = {}): ReadableStream<Uint8Array> {
     const { ifMatch } = options
     checkVersion(ifMatch)
-    return this.fs['_read'](this.url, this._slices ?? [], ifMatch)
+    return this.fs._read(this.url, this._slices ?? [], ifMatch)
   }
 
   /** Reads the current content, with the options of `stream()`. */
@@ -124,11 +124,15 @@ export class FileRef extends EntryRef {
     const chunks: Uint8Array[] = []
     let length = 0
     const reader = this.stream(options).getReader()
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      chunks.push(value)
-      length += value.byteLength
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        chunks.push(value)
+        length += value.byteLength
+      }
+    } finally {
+      reader.releaseLock()
     }
     // a chunk that spans its whole buffer is returned without a copy
     if (chunks.length === 1) {
@@ -192,7 +196,7 @@ export class FileRef extends EntryRef {
     if (this._slices) {
       throw new TypeError(`cannot write a slice of ${this.url.href}`)
     }
-    return this.fs['_write'](this.url, toSource(data), options)
+    return this.fs._write(this.url, toSource(data), options)
   }
 }
 

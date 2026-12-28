@@ -168,7 +168,7 @@ class MemoryFs implements FsProvider {
   private _revision = 0
   private _subscriptions = new Set<Subscription>()
 
-  constructor(private ctx: Context, config: MemoryFs.Config = {}) {
+  constructor(private ctx: Context.Inject<'std:fs'>, config: MemoryFs.Config = {}) {
     const mount = config.mount ?? 'memory:'
     const scope = toScope(mount)
     this._populate(config.files ?? {}, scope, scope.base)

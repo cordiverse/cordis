@@ -1,11 +1,5 @@
 import { Context } from 'cordis'
 
-declare module 'cordis' {
-  interface Events {
-    'hmr-test/get-multi'(label: string): string | undefined
-  }
-}
-
 const stats: any = ((globalThis as any).__hmrTest ??= {})
 
 export const name = 'component-multi'
@@ -19,7 +13,7 @@ export let version = 'multi-v1'
  */
 export function apply(ctx: Context, config: { label: string }) {
   ;(stats.multiApplies ??= []).push(`${config.label}:${version}`)
-  ctx.on('hmr-test/get-multi', (label: string) => {
+  ctx.get('events')!.on('hmr-test/get-multi', (label: string) => {
     return label === config.label ? version : undefined
   })
 }

@@ -3,7 +3,7 @@ import { expect, describe, it } from 'vitest'
 
 describe('Association', () => {
   it('service injection', async () => {
-    const root = new Context()
+    const root = new Context() as Context.Inject<'foo' | 'bar' | 'baz' | 'qux'>
 
     class Foo extends Service {
       qux = 1
@@ -29,7 +29,7 @@ describe('Association', () => {
   })
 
   it('property injection', async () => {
-    const root = new Context()
+    const root = new Context() as Context.Inject<'foo' | 'bar' | 'baz' | 'qux'>
 
     class Foo extends Service {
       constructor(ctx: Context) {
@@ -40,10 +40,11 @@ describe('Association', () => {
     root.provide('foo:bar')
     root.provide('foo:baz')
     await root.use(Foo)
-    expect(root.foo).to.be.instanceof(Foo)
-    root.foo.qux = 2
-    root.foo.bar = 3
-    root.foo.baz = function () {
+    const rootFoo = root as Context.Inject<'foo'>
+    expect(rootFoo.foo).to.be.instanceof(Foo)
+    rootFoo.foo.qux = 2
+    rootFoo.foo.bar = 3
+    rootFoo.foo.baz = function () {
       return this
     }
 
@@ -85,7 +86,7 @@ describe('Association', () => {
 
       constructor(ctx: Context) {
         super(ctx, 'bar')
-        ctx.reflect.mixin('bar', {
+        ctx[Context.services].mixin('bar', {
           answer: 'session:answer',
         })
       }
@@ -142,7 +143,8 @@ describe('Association', () => {
 
     class Bar {
       constructor(ctx: Context) {
-        ctx.reflect.mixin(this, {
+        ctx.provide('bar', this)
+        ctx[Context.services].mixin('bar', {
           bar: 'session:bar',
         })
       }
@@ -191,10 +193,10 @@ describe('Association', () => {
       }
     }
 
-    class Baz extends Service {
+    class Baz extends Service<Context.Inject<'foo' | 'foo:bar'>> {
       static inject = ['foo', 'foo:bar']
 
-      constructor(ctx: Context) {
+      constructor(ctx: Context.Inject<'foo' | 'foo:bar'>) {
         super(ctx, 'baz')
       }
 
@@ -203,11 +205,11 @@ describe('Association', () => {
       }
     }
 
-    class Qux extends Service {
+    class Qux extends Service<Context.Inject<'foo'>> {
       // injects `foo` but not `foo:bar`
       static inject = ['foo']
 
-      constructor(ctx: Context) {
+      constructor(ctx: Context.Inject<'foo'>) {
         super(ctx, 'qux')
       }
 
@@ -224,8 +226,8 @@ describe('Association', () => {
 
     // `ctx.foo.bar` must be governed by the same fiber as `ctx['foo:bar']`,
     // i.e. the service that runs the access, not whoever called it
-    expect(root.baz.probe()).to.equal('bar')
-    expect(() => root.qux.probe()).to.throw('cannot get property "foo:bar" without inject')
+    expect(root.get('baz')!.probe()).to.equal('bar')
+    expect(() => root.get('qux')!.probe()).to.throw('cannot get property "foo:bar" without inject')
     await root.inject(['baz', 'qux'], (ctx) => {
       expect(ctx.baz.probe()).to.equal('bar')
       expect(() => ctx.qux.probe()).to.throw('cannot get property "foo:bar" without inject')
@@ -252,6 +254,6 @@ describe('Association', () => {
     const root = new Context()
     await root.use(Foo)
     class X {}
-    root.foo.bar(X)
+    root.get('foo')!.bar(X)
   })
 })

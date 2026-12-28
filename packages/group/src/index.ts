@@ -3,10 +3,12 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { deepEqual } from 'cosmokit'
 import { isRawValue, Spec, SpecConfig, validateSpecConfig } from '@cordisjs/spec'
 
+const kGroup = Symbol.for('cordis.group')
+
 declare module 'cordis' {
   interface Context {
     /** @internal */
-    [Group.key]?: Group
+    [kGroup]?: Group
   }
 }
 
@@ -36,23 +38,21 @@ function validateGroupConfig(value: unknown): StandardSchemaV1.Issue[] {
  * under the spec host provided by the context.
  */
 export class Group {
-  /** @internal */
-  static readonly key: unique symbol = Symbol.for('cordis.group')
-
-  /** Standard Schema validator for a group's `SpecConfig[]` declarations. */
+  /** {@link https://standardschema.dev/ | Standard Schema} validator for a group's `SpecConfig[]` declarations. */
   static Config: StandardSchemaV1<SpecConfig[]> = {
     '~standard': {
       version: 1,
       vendor: 'cordis',
       validate(value) {
         const issues = validateGroupConfig(value)
-        return issues.length ? { issues } : { value: value as SpecConfig[] }
+        // Write-back replaces members in place, but never in the input array.
+        return issues.length ? { issues } : { value: (value as SpecConfig[]).slice() }
       },
     },
   }
 
   /** The spec fiber of each child, by `id`. */
-  private _children = new Map<string, Fiber>()
+  private _children = new Map<string, Fiber<Spec>>()
   /** The unloading of the spec fibers of the removed children. */
   private _dying = new Set<Promise<unknown>>()
   /** Incremented on every reconciliation and write-back. */
@@ -65,15 +65,15 @@ export class Group {
     protected config: SpecConfig[],
   ) {
     if (!ctx[Spec.hostKey]) throw new TypeError('spec host is not available on the context')
-    // on the context of the group fiber, so that `fiber.ctx[Group.key]` reads it
-    ctx[Group.key] = this
+    // on the context of the group fiber, so that `fiber.ctx[kGroup]` reads it
+    ctx[kGroup] = this
     // the fiber of a removed child no longer belongs to the group fiber, which waits for it here
     ctx.effect(() => async () => {
-      if (ctx[Group.key] === this) delete ctx[Group.key]
+      if (ctx[kGroup] === this) delete ctx[kGroup]
       await Promise.allSettled(this._dying)
     }, 'group')
     this.config = []
-    ctx.on('internal/update', (next: SpecConfig[]) => {
+    ctx.fiber.on('update', (next: SpecConfig[]) => {
       this._update(next)
     })
     this._update(config)
@@ -108,19 +108,22 @@ export class Group {
   private _create(decl: SpecConfig) {
     const group = this
     const id = decl.id!
-    return this.ctx.registry.use(Spec, decl, {
+    return this.ctx[Context.components].use(Spec, decl, {
       getStack: this.ctx.fiber.options.getStack,
       commit(next: SpecConfig) {
         // a child that has been removed or replaced is not written back
         if (group._children.get(id) !== this) return
         // the declaration, applied by `_update()`
-        if (group.config.find(item => item.id === id) === next) return
-        group.config = group.config.map(item => item.id === id ? next : item)
+        const index = group.config.findIndex(item => item.id === id)
+        if (index < 0 || group.config[index] === next) return
+        group.config[index] = next
         group._revision++
-        // the raw config of the group fiber, read again when it restarts,
-        // keeps the form in which it was declared (see `SpecRuntime`)
         const fiber = group.ctx.fiber
-        fiber.config = isRawValue(fiber.config) ? { __rawValue: group.config } : group.config
+        const raw = fiber.config
+        // Interpolation preserves array positions. Keep other members' unevaluated expressions.
+        if (Array.isArray(raw)) fiber.config = raw.with(index, next)
+        else if (isRawValue(raw)) fiber.config = { __rawValue: group.config.slice() }
+        else fiber.config = group.config.slice()
       },
     })
   }
@@ -142,11 +145,7 @@ export class Group {
       }
       const revision = this._revision
       const children = [...this._children.values()]
-      const results = await Promise.allSettled(children.map(async (fiber) => {
-        // the spec fiber constructs the `Spec` when it loads
-        await fiber
-        await fiber.ctx[Spec.key]!.settle()
-      }))
+      const results = await Promise.allSettled(children)
       // the group changed while waiting
       if (fiber.inertia || this._revision !== revision) continue
       const errors = results.flatMap(result => result.status === 'rejected' ? [result.reason] : [])

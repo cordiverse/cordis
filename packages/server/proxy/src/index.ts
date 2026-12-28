@@ -1,4 +1,5 @@
-import { defineComponent, Service } from 'cordis'
+import { Component, Service } from 'cordis'
+import type {} from '@cordisjs/logger'
 import type {} from '@cordisjs/http'
 import type { Request } from '@cordisjs/server'
 import z from 'schemastery'
@@ -16,7 +17,7 @@ namespace Proxy {
 
 const headerName = z.string().pattern(/^[!#$%&'*+.^_`|~\w-]+$/).required()
 
-const Config: z<Proxy.Config> = z.object({
+const schema: z<Proxy.Config> = z.object({
   target: z.string()
     .pattern(/^(?:https?:(?:\/\/[^/?#]+(?:\/[^?#]*)?\/)?)?$/i)
     .required()
@@ -97,13 +98,13 @@ function createPolicy({ target, isolateOrigin = false, requestHeaders }: Proxy.C
 }
 
 /** Reverse-proxy HTTP and WebSocket requests from `std:server` to an upstream target. */
-const Proxy = defineComponent({
+const Proxy = Component.define({
   name: 'server:proxy',
   inject: ['std:http', 'std:server'],
-  Config,
+  schema,
   apply(ctx, config: Proxy.Config) {
     let currentPolicy = createPolicy(config)
-    ctx.on('internal/update', (next: Proxy.Config) => {
+    ctx.fiber.on('update', (next: Proxy.Config) => {
       currentPolicy = createPolicy(next)
     })
 
@@ -147,11 +148,13 @@ const Proxy = defineComponent({
       const policy = currentPolicy
       const url = locate(req, ['http:', 'https:'], policy)
       if (!url) return new Response(null, { status: 400, statusText: 'Bad Request' })
-      ctx.logger?.debug('%s %s -> %s', req.method, req.url, url.href)
+      ctx.get('std:logger')?.debug('%s %s -> %s', req.method, req.url, url.href)
       const response = await ctx.std.http(url.href, {
         method: req.method as any,
         headers: forwardRequestHeaders(req.headers, policy),
         data: bodyMethods.has(req.method) ? req.body : undefined,
+        // a redirect is the upstream's answer, which the caller follows by itself
+        redirect: 'manual',
       }) as unknown as Response
       const blocked = blockedHeaders(response.headers, reservedResponseHeaders)
       const headers = new Headers()
@@ -176,11 +179,11 @@ const Proxy = defineComponent({
       const policy = currentPolicy
       const wsUrl = locate(req, ['http:', 'https:', 'ws:', 'wss:'], policy)
       if (!wsUrl) {
-        ctx.logger?.debug('WS %s is outside the target', req.url)
+        ctx.get('std:logger')?.debug('WS %s is outside the target', req.url)
         return
       }
       wsUrl.protocol = wsUrl.protocol.replace(/^http/, 'ws')
-      ctx.logger?.debug('WS %s -> %s', req.url, wsUrl.href)
+      ctx.get('std:logger')?.debug('WS %s -> %s', req.url, wsUrl.href)
 
       const headers = forwardRequestHeaders(req.headers, policy, wsHandshakeHeaders)
       const upstream = ctx.std.http.ws(wsUrl.href, { headers })
@@ -208,7 +211,7 @@ const Proxy = defineComponent({
           upstream.addEventListener('close', onClose)
         })
       } catch (error) {
-        ctx.logger?.warn(error)
+        ctx.get('std:logger')?.warn(error)
         return
       }
 
@@ -226,7 +229,7 @@ const Proxy = defineComponent({
       })
 
       downstream.addEventListener('error', ({ error }) => {
-        ctx.logger?.warn(error)
+        ctx.get('std:logger')?.warn(error)
       })
 
       upstream.addEventListener('message', ({ data }) => {

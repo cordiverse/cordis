@@ -1,5 +1,6 @@
 import { Context, Service, symbols } from '../src/index.ts'
 import { describe, expect, it } from 'vitest'
+import { captureErrors } from './utils.ts'
 
 describe('Traceable caller', () => {
   it('keeps caller metadata separate from the service shadow', async () => {
@@ -55,6 +56,41 @@ describe('Traceable caller', () => {
     expect(direct.caller).toBe(outerOrigin!)
     expect(direct.shadow).toBe(innerOrigin!)
     expect(direct.outerShadow).toBe(outerOrigin!)
+  })
+
+  it('keeps the def site of a service read through ctx.get()', async () => {
+    let outerOrigin: Context
+
+    class Inner extends Service {
+      constructor(ctx: Context) {
+        super(ctx, 'inner')
+      }
+
+      inspect() {
+        return (this as any)[symbols.caller] as Context
+      }
+    }
+
+    class Outer extends Service {
+      constructor(ctx: Context) {
+        super(ctx, 'outer')
+        outerOrigin = ctx
+      }
+
+      inspect() {
+        return (this.ctx.get('inner') as Inner).inspect()
+      }
+    }
+
+    const root = new Context()
+    await root.use(Inner)
+    await root.use(Outer)
+
+    let caller!: Context
+    await root.inject(['outer'], (ctx) => {
+      caller = ctx['outer'].inspect()
+    })
+    expect(caller).toBe(outerOrigin!)
   })
 
   it('applies the service inject when entered from root', async () => {
@@ -157,9 +193,9 @@ describe('Traceable caller', () => {
   it('resolves same-name own provisions at their definition sites', async () => {
     const first = Symbol('first')
     const second = Symbol('second')
-    class Probe extends Service {
+    class Probe extends Service<Context.Inject<'foo'>> {
       constructor(ctx: Context, public tag: string) {
-        super(ctx, 'foo')
+        super(ctx as Context.Inject<'foo'>, 'foo')
       }
 
       inspect() {
@@ -167,10 +203,10 @@ describe('Traceable caller', () => {
       }
     }
 
-    class Relay extends Service {
+    class Relay extends Service<Context.Inject<'foo'>> {
       static inject = ['foo']
 
-      constructor(ctx: Context) {
+      constructor(ctx: Context.Inject<'foo'>) {
         super(ctx, 'relay')
       }
 
@@ -188,7 +224,7 @@ describe('Traceable caller', () => {
     // The use site changes, while the definition sites of the relay and the
     // probe it injects stay in the first realm.
     expect((root.isolate('foo', second)['relay'] as Relay).inspect()).toEqual(['first', second])
-    expect(root.isolate('foo', second).foo.inspect()).toEqual(['second', second])
+    expect(root.isolate('foo', second).get('foo')!.inspect()).toEqual(['second', second])
     await root.fiber.dispose()
   })
 
@@ -335,6 +371,7 @@ describe('Traceable caller', () => {
     }
 
     const root = new Context()
+    const errors = captureErrors(root)
     await root.use(Loader)
     await root.inject(['loader'], async (ctx) => {
       const loader = ctx['loader'] as any
@@ -343,7 +380,7 @@ describe('Traceable caller', () => {
     })
 
     expect(injected).toBe(true)
-    expect(root.logger['buffer'].filter(message => message.type === 'error')).toHaveLength(0)
+    expect(errors).toHaveLength(0)
   })
 
   it('keeps the def site when a service derives from its own ctx', async () => {

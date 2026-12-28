@@ -73,7 +73,31 @@ jobs:
         run: npm install -g --force corepack@latest
       - name: Enable Corepack
         run: corepack enable
+      # No file declares every version that Corepack fetches, so the key is
+      # computed after the tests from the versions in the store.
+      - name: Restore Corepack
+        id: restore-corepack
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/node/corepack
+            ~/AppData/Local/node/corepack
+          key: corepack-${{ runner.os }}
+          restore-keys: corepack-${{ runner.os }}-
       - name: Install
         run: yarn
       - name: Unit Test
         run: yarn test:json
+      # the cache of a pull request is visible to that pull request alone
+      - name: Compute Corepack key
+        id: corepack-key
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: node .github/scripts/corepack-key.mjs
+      - name: Save Corepack
+        if: steps.corepack-key.outputs.key && steps.corepack-key.outputs.key != steps.restore-corepack.outputs.cache-matched-key
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cache/node/corepack
+            ~/AppData/Local/node/corepack
+          key: ${{ steps.corepack-key.outputs.key }}

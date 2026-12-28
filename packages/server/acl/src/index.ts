@@ -1,4 +1,5 @@
-import { defineComponent } from 'cordis'
+import { Component } from 'cordis'
+import type {} from '@cordisjs/logger'
 import type {} from '@cordisjs/server'
 import z from 'schemastery'
 
@@ -46,7 +47,7 @@ namespace Acl {
   }
 }
 
-const Config: z<Acl.Config> = z.object({
+const schema: z<Acl.Config> = z.object({
   allowedHosts: z.union([
     z.boolean(),
     z.array(String),
@@ -54,16 +55,16 @@ const Config: z<Acl.Config> = z.object({
 })
 
 /** Enforce `Host` header access control lists on `std:server` routes. */
-const Acl = defineComponent({
+const Acl = Component.define({
   name: 'server:acl',
   inject: ['std:server'],
-  Config,
+  schema,
   apply(ctx, config: Acl.Config) {
-    ctx.on('server/route-check', (req, route) => {
+    ctx.std.server.on('route-check', (req, route) => {
       const allowed = route.options.allowedHosts ?? config.allowedHosts
       const host = req.headers.get('host')
       if (!isAllowed(allowed, host)) {
-        ctx.logger?.debug('skip %s (host=%s)', req.url, host)
+        ctx.get('std:logger')?.debug('skip %s (host=%s)', req.url, host)
         return true
       }
     })

@@ -15,25 +15,25 @@ describe('Include reload', () => {
         { id: 'inner', disabled: true },
       ],
     })
-    expect(app.ctx.bail('test/get-value')).to.be.undefined
+    expect(app.ctx.events.bail('test/get-value')).to.be.undefined
 
     await app.write(INNER_EXTRA)
     await app.settle()
 
     // the new entry loads, and the overlay is applied to the new parse too
-    expect(app.ctx.bail('test/get-extra')).to.equal('extra')
-    expect(app.ctx.bail('test/get-value')).to.be.undefined
+    expect(app.ctx.events.bail('test/get-extra')).to.equal('extra')
+    expect(app.ctx.events.bail('test/get-value')).to.be.undefined
   }, 10000)
 
   it('rebuilds an entry whose name changes in the file', async () => {
     const app = await setup('tmp-reload-rename.yml', INNER)
-    expect(app.ctx.bail('test/get-value')).to.equal('default')
+    expect(app.ctx.events.bail('test/get-value')).to.equal('default')
 
     await app.write('- id: inner\n  name: ./extra-component\n')
     await app.settle()
 
-    expect(app.ctx.bail('test/get-extra')).to.equal('extra')
-    expect(app.ctx.bail('test/get-value')).to.be.undefined
+    expect(app.ctx.events.bail('test/get-extra')).to.equal('extra')
+    expect(app.ctx.events.bail('test/get-value')).to.be.undefined
     // the old component is not taken for a self-dispose
     expect(await app.text()).to.equal('- id: inner\n  name: ./extra-component\n')
   }, 10000)
@@ -44,31 +44,31 @@ describe('Include reload', () => {
         { id: 'inner', disabled: true },
       ],
     })
-    expect(app.ctx.bail('test/get-value')).to.be.undefined
+    expect(app.ctx.events.bail('test/get-value')).to.be.undefined
 
     // patches apply to a clone of the cached parse, so dropping one reverts the entry
     await app.fiber.update({ path: './fixtures/tmp-reload-revert.yml' })
     await app.settle()
 
-    expect(app.ctx.bail('test/get-value')).to.equal('default')
+    expect(app.ctx.events.bail('test/get-value')).to.equal('default')
   }, 10000)
 
   it('keeps the tree reloadable after an invalid file', async () => {
     const app = await setup('tmp-reload-invalid.yml', INNER)
-    expect(app.ctx.bail('test/get-value')).to.equal('default')
+    expect(app.ctx.events.bail('test/get-value')).to.equal('default')
 
     await app.write(NOT_AN_ARRAY)
     // refresh resolves on a bad file; the include reports it itself
     await app.settle()
     expect(app.logs('warn').some(line => line.includes('failed to validate config file'))).to.be.true
-    expect(app.ctx.bail('test/get-value')).to.equal('default')
+    expect(app.ctx.events.bail('test/get-value')).to.equal('default')
 
     // the cache still holds the last good file, so the next good file reads
     // as a change and reconciles against an intact tree
     await app.write(INNER_EXTRA)
     await app.settle()
-    expect(app.ctx.bail('test/get-extra')).to.equal('extra')
-    expect(app.ctx.bail('test/get-value')).to.equal('default')
+    expect(app.ctx.events.bail('test/get-extra')).to.equal('extra')
+    expect(app.ctx.events.bail('test/get-value')).to.equal('default')
   }, 10000)
 
   it('never overwrites an existing but unparsable file with initial', async () => {
@@ -81,6 +81,6 @@ describe('Include reload', () => {
     // only a missing file falls back to `initial`; a file we failed to parse
     // belongs to the user and must survive
     expect(await app.text()).to.equal(UNPARSABLE)
-    expect(app.ctx.bail('test/get-extra')).to.be.undefined
+    expect(app.ctx.events.bail('test/get-extra')).to.be.undefined
   }, 10000)
 })

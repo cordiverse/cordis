@@ -34,7 +34,7 @@ let instance: MemoryFs
 class ReadWriteVersionedFs extends MemoryFs {
   readonly capabilities: FsProvider.Capabilities = { range: 'signed', exclusive: true, conditional: { read: true, write: true } }
 
-  constructor(ctx: Context, config?: MemoryFs.Config) {
+  constructor(ctx: Context.Inject<'std:fs'>, config?: MemoryFs.Config) {
     super(ctx, config)
     instance = this
   }
@@ -73,7 +73,7 @@ describe('MemoryFs', () => {
 
   // a context with `std:fs` and no provider
   async function context() {
-    const ctx = new Context()
+    const ctx = new Context() as Context.Inject<'std:fs'>
     await settle(ctx.use(Fs, { baseUrl: 'memory:///' }))
     return ctx
   }
@@ -330,7 +330,7 @@ describe('MemoryFs', () => {
   })
 
   describe('watch', () => {
-    function watch(ctx: Context, path: string, options?: WatchOptions) {
+    function watch(ctx: Context.Inject<'std:fs'>, path: string, options?: WatchOptions) {
       const seen: string[] = []
       ctx.std.fs.watch(path, options).on('change', (url) => { seen.push(url.href) })
       return seen

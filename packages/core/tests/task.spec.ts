@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Context, FiberError, FiberState } from '../src/index.ts'
-import { event, sleep } from './utils.ts'
+import { captureErrors, sleep } from './utils.ts'
 
 describe('Fiber tasks', () => {
   it('runs the disposers after the tasks settle', async () => {
@@ -14,7 +14,7 @@ describe('Fiber tasks', () => {
     await fiber
     const task = fiber.task(async () => {
       await gate.promise
-      timeline.push(`task: ${fiber.ctx.foo.value}`)
+      timeline.push(`task: ${fiber.ctx.get('foo')!.value}`)
     })
     const disposing = fiber.dispose()
     await sleep()
@@ -40,7 +40,7 @@ describe('Fiber tasks', () => {
     await provider
     const consumer = root.inject(['foo'], () => {})
     await consumer
-    const task = consumer.task(() => consumer.ctx.foo.run())
+    const task = consumer.task(() => consumer.ctx.get('foo')!.run())
     const disposing = provider.dispose()
     await sleep()
     expect(timeline).toEqual([])
@@ -49,7 +49,7 @@ describe('Fiber tasks', () => {
     expect(timeline).toEqual(['run', 'provider disposed'])
   })
 
-  it('aborts the signal after the fiber stops running', async () => {
+  it('aborts the signal synchronously when unloading starts', async () => {
     const root = new Context()
     const timeline: string[] = []
     const fiber = root.plugin((ctx) => {
@@ -58,12 +58,12 @@ describe('Fiber tasks', () => {
     await fiber
     const signal = fiber.signal
     expect(signal.aborted).toBe(false)
-    let running: boolean | undefined
+    let live: boolean | undefined
     let error: unknown
     let called = false
     signal.addEventListener('abort', () => {
       timeline.push('aborted')
-      running = fiber.isRunning
+      live = fiber.isLive
       try {
         fiber.task(() => called = true)
       } catch (reason) {
@@ -71,46 +71,67 @@ describe('Fiber tasks', () => {
       }
     })
     fiber.restart()
-    await fiber
     expect(signal.aborted).toBe(true)
+    expect(live).toBe(false)
+    await fiber
     expect(timeline).toEqual(['aborted', 'disposed'])
-    expect(running).toBe(false)
-    expect(error).toBeInstanceOf(FiberError)
+    expect(error).to.be.instanceOf(FiberError).with.property('code', 'NOT_LIVE')
     expect(called).toBe(false)
     const next = fiber.signal
     expect(next).not.toBe(signal)
     expect(next.aborted).toBe(false)
   })
 
-  it('allows abort listeners to restart the fiber', async () => {
+  it('aborts a load on disposal and waits for it to finish before cleanup', async () => {
     const root = new Context()
-    let count = 0
-    const fiber = root.plugin(() => {
-      count++
+    const errors = captureErrors(root)
+    const started = Promise.withResolvers<void>()
+    const gate = Promise.withResolvers<void>()
+    const timeline: string[] = []
+    const fiber = root.plugin(async (ctx) => {
+      const { signal } = ctx.fiber
+      ctx.effect(() => () => timeline.push('disposed'))
+      signal.addEventListener('abort', () => timeline.push('aborted'))
+      started.resolve()
+      await gate.promise
+      signal.throwIfAborted()
+      timeline.push('loaded')
     })
-    await fiber
-    fiber.signal.addEventListener('abort', () => fiber.restart())
-    fiber.restart()
-    await fiber
-    expect(fiber.state).toBe(FiberState.ACTIVE)
-    expect(count).toBe(2)
+    await started.promise
+    const disposing = fiber.dispose()
+    expect(timeline).toEqual(['aborted'])
+    expect(fiber.state).toBe(FiberState.LOADING)
+    gate.resolve()
+    await disposing
+    expect(timeline).toEqual(['aborted', 'disposed'])
+    expect(errors).toEqual([])
   })
 
-  it('allows abort listeners to dispose the fiber', async () => {
+  it('exposes cancellation on the first signal read after a restart during an update', async () => {
     const root = new Context()
-    const fiber = root.plugin(() => {})
+    const errors = captureErrors(root)
+    const gate = Promise.withResolvers<void>()
+    const fiber = root.plugin((ctx) => {
+      ctx.fiber.on('update', async () => {
+        await gate.promise
+        ctx.fiber.signal.throwIfAborted()
+      })
+    })
     await fiber
-    fiber.signal.addEventListener('abort', () => fiber.dispose())
+    await fiber.update({})
     fiber.restart()
-    await sleep()
+    expect(fiber.state).toBe(FiberState.UPDATING)
+    expect(fiber.signal.aborted).toBe(true)
+    gate.resolve()
     await fiber
-    expect(fiber.state).toBe(FiberState.DISPOSED)
+    expect(fiber.signal.aborted).toBe(false)
+    expect(errors).toEqual([])
   })
 
   it('keeps the signal during an in-place update', async () => {
     const root = new Context()
     const fiber = root.plugin((ctx, _config: { value: number }) => {
-      ctx.on('internal/update', () => {})
+      ctx.fiber.on('update', () => {})
     }, { value: 1 })
     await fiber
     const signal = fiber.signal
@@ -119,32 +140,33 @@ describe('Fiber tasks', () => {
     expect(signal.aborted).toBe(false)
   })
 
-  it('rejects tasks once the fiber stops running', async () => {
+  it('rejects tasks once the fiber starts unloading', async () => {
     const root = new Context()
     const gate = Promise.withResolvers<void>()
     const errors: unknown[] = []
     let called = false
+    let callback!: () => void
     const fiber = root.plugin((ctx) => {
-      ctx.on(event, () => {
+      callback = () => {
         try {
           ctx.fiber.task(() => called = true)
         } catch (error) {
           errors.push(error)
         }
-      })
+      }
     })
     await fiber
     fiber.task(() => gate.promise)
     const disposing = fiber.dispose()
-    // the listener is still registered while unloading waits for the task
-    root.emit(event)
+    // an asynchronous entry point, such as an event listener, may still be reached while unloading waits for the task
+    callback()
     expect(errors).toHaveLength(1)
-    expect((errors[0] as FiberError).code).toBe('NOT_RUNNING')
+    expect(errors[0]).to.be.instanceOf(FiberError).with.property('code', 'NOT_LIVE')
     expect(called).toBe(false)
     expect(fiber.signal.aborted).toBe(true)
     gate.resolve()
     await disposing
-    expect(() => fiber.task(() => {})).toThrow(FiberError)
+    expect(() => fiber.task(() => {})).to.throw(FiberError).with.property('code', 'NOT_LIVE')
     expect(fiber.signal.aborted).toBe(true)
   })
 

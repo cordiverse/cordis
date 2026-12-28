@@ -1,7 +1,6 @@
 import { defineProperty } from 'cosmokit'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { Context } from './context.ts'
-import type { Component } from './registry.ts'
 import type { Service } from './service.ts'
 
 const kValidationError = Symbol.for('ValidationError')
@@ -10,12 +9,18 @@ function formatPath(path: StandardSchemaV1.Issue['path']) {
   return ValidationError.normalizePath(path).map(String).join('.')
 }
 
-/** Error thrown when a value fails Standard Schema validation. */
+/**
+ * Error thrown when a value fails {@link https://standardschema.dev/ | Standard Schema} validation.
+ * @experimental
+ * @instance error
+ */
 export class ValidationError extends TypeError {
-  name = 'ValidationError'
-
+  /**
+   * Create a `ValidationError` from {@link https://standardschema.dev/ | Standard Schema} validation issues.
+   * @param message - summary prefix prepended to the formatted issue list (defaults to `'invalid config'`).
+   */
   constructor(
-    /** Standard Schema validation issues reported for the value. */
+    /** {@link https://standardschema.dev/ | Standard Schema} validation issues reported for the value. */
     public issues: readonly StandardSchemaV1.Issue[],
     message = 'invalid config',
   ) {
@@ -28,105 +33,24 @@ export class ValidationError extends TypeError {
     }).join('\n'))
   }
 
-  /** Test whether `error` is a `ValidationError`, including across separate copies of `cordis`. */
+  /** Test whether `error` is a `ValidationError`. */
   static is(error: unknown): error is ValidationError {
     return !!error?.[kValidationError]
   }
 
   /**
    * Extract plain property keys from a Standard Schema issue path.
-   * @experimental
+   * @hidden
    */
   static normalizePath(path: StandardSchemaV1.Issue['path'] = []) {
     return path.map(segment => typeof segment === 'object' ? segment.key : segment)
   }
 }
 
-Object.defineProperty(ValidationError.prototype, kValidationError, {
-  value: true,
+Object.defineProperties(ValidationError.prototype, {
+  name: { value: 'ValidationError', writable: true, configurable: true },
+  [kValidationError]: { value: true },
 })
-
-/**
- * Validate and normalize `config` synchronously against `runtime.Config`.
- *
- * - Returns `config` unchanged when `runtime.Config` is absent.
- * - Throws `ValidationError` when validation reports issues.
- * - Throws `TypeError` if the schema returns a promise.
- * @internal
- */
-export function resolveConfig(runtime: Component.Runtime, config: any) {
-  if (!runtime.Config) return config
-  // TODO: async validation
-  const result = runtime.Config['~standard'].validate(config)
-  if ('then' in result) {
-    throw new TypeError('Async config validation is not supported')
-  }
-  if (result.issues) {
-    throw new ValidationError(result.issues)
-  } else {
-    return result.value
-  }
-}
-
-/**
- * An ordered list whose entries are removed through the disposers returned on insertion.
- * @experimental
- */
-export class DisposableList<T extends WeakKey> {
-  private sn = 0
-  private head = new Map<number, T>()
-  private tail = new Map<number, T>()
-  private weak = new WeakMap<T, number>()
-
-  /** Number of entries currently in the list. */
-  get length() {
-    return this.head.size + this.tail.size
-  }
-
-  /** Append `value` to the end of the list and return a disposer that removes this insertion. */
-  push(value: T) {
-    const sn = ++this.sn
-    this.tail.set(sn, value)
-    this.weak.set(value, sn)
-    return () => {
-      this.tail.delete(sn)
-    }
-  }
-
-  /** Prepend `value` to the start of the list and return a disposer that removes this insertion. */
-  unshift(value: T) {
-    const sn = -++this.sn
-    this.head.set(sn, value)
-    this.weak.set(value, sn)
-    return () => {
-      this.head.delete(sn)
-    }
-  }
-
-  /** Remove the most recent insertion of `value` from the list. */
-  delete(value: T) {
-    const sn = this.weak.get(value)
-    if (!sn) return
-    ;(sn < 0 ? this.head : this.tail).delete(sn)
-  }
-
-  /** Remove all entries and return them in iteration order. */
-  drain() {
-    const values = [...this]
-    this.head.clear()
-    this.tail.clear()
-    return values
-  }
-
-  [Symbol.iterator](): IterableIterator<T> {
-    if (!this.head.size) return this.tail.values()
-    return [...this.head.values()].reverse().concat([...this.tail.values()]).values()
-  }
-
-  [Symbol.for('nodejs.util.inspect.custom')]() {
-    return [...this]
-  }
-}
 
 export interface Tracker {
   associate?: string
@@ -150,11 +74,12 @@ export const symbols = {
 
   // context symbols
   root: Symbol.for('cordis.root') as typeof Context.root,
-  /** @deprecated No longer used. */
-  effect: Symbol.for('cordis.effect') as typeof Context.effect,
   filter: Symbol.for('cordis.filter') as typeof Context.filter,
   isolate: Symbol.for('cordis.isolate') as typeof Context.isolate,
   intercept: Symbol.for('cordis.intercept') as typeof Context.intercept,
+  events: Symbol.for('cordis.events') as typeof Context.events,
+  services: Symbol.for('cordis.services') as typeof Context.services,
+  components: Symbol.for('cordis.components') as typeof Context.components,
 
   // service symbols
   init: Symbol.for('cordis.init') as typeof Service.init,
@@ -181,6 +106,29 @@ export function isConstructor(func: any): func is new (...args: any) => any {
   // polyfilled AsyncGeneratorFunction === Function
   if (AsyncGeneratorFunction !== Function && func instanceof AsyncGeneratorFunction) return false
   return true
+}
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return isObject(value) && typeof (value as PromiseLike<unknown>).then === 'function'
+}
+
+/** @internal */
+export function tryAwaitable<T, U>(
+  callback: () => T | PromiseLike<T>,
+  resolve: (value: T) => U,
+  reject?: (reason: unknown) => U,
+): U | Promise<U> {
+  let value: T | PromiseLike<T>
+  try {
+    value = callback()
+    if (isThenable(value)) {
+      return Promise.resolve(value).then(resolve, reject)
+    }
+  } catch (error) {
+    if (!reject) throw error
+    return reject(error)
+  }
+  return resolve(value)
 }
 
 /** @internal */
@@ -241,6 +189,14 @@ function withProp(target: any, prop: string | symbol, value: any) {
   }))
 }
 
+/**
+ * Resolve the use site of `ctx`, which is the prototype of `ctx` if `ctx` is a shadow.
+ * @internal
+ */
+export function getUseSite(ctx: Context): Context {
+  return ctx[symbols.shadow] ? Object.getPrototypeOf(ctx) : ctx
+}
+
 function createShadow(useSite: Context, target: any, property: string | undefined, receiver: any) {
   if (!property) return receiver
   const value = getPropertyDescriptor(target, property)?.value
@@ -263,7 +219,7 @@ function createShadowMethod(ctx: Context, value: any, outer: any, shadow: {}) {
 // - use site: where the service is consumed, governs intercept, isolate and effects
 function createTraceable(ctx: Context, value: any, tracker: Tracker) {
   const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
-  const useSite = ctx[symbols.shadow] ? Object.getPrototypeOf(ctx) as Context : ctx
+  const useSite = getUseSite(ctx)
   const proxy = new Proxy(value, {
     get: (target, prop, receiver) => {
       if (prop === symbols.original) return target
@@ -274,7 +230,7 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       }
       // `ctx` rather than `useSite`, so that `ctx.foo.bar` and `ctx['foo:bar']` are
       // governed by the same def site
-      if (tracker.associate && useSite.reflect['props'][`${tracker.associate}:${prop}`]) {
+      if (tracker.associate && useSite[symbols.services]['props'][`${tracker.associate}:${prop}`]) {
         return Reflect.get(ctx, `${tracker.associate}:${prop}`, withProp(ctx, symbols.receiver, receiver))
       }
       let shadow: any, innerValue: any
@@ -302,7 +258,7 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       if (typeof prop === 'symbol') {
         return Reflect.set(target, prop, value, receiver)
       }
-      if (tracker.associate && useSite.reflect['props'][`${tracker.associate}:${prop}`]) {
+      if (tracker.associate && useSite[symbols.services]['props'][`${tracker.associate}:${prop}`]) {
         return Reflect.set(ctx, `${tracker.associate}:${prop}`, value, withProp(ctx, symbols.receiver, receiver))
       }
       const shadow = createShadow(useSite, target, tracker.property, receiver)
@@ -333,61 +289,30 @@ export function createCallable(name: string, proto: {}, tracker: Tracker) {
   return Object.setPrototypeOf(self, proto)
 }
 
-/** @experimental */
-export interface StackInfo {
-  offset: number
-  error: Error
+// V8 may qualify a method with its receiver and append an alias.
+const BOUNDARY = '__cordis_boundary__'
+const BOUNDARY_FRAME = new RegExp(`^ +at (?:async )?(?:\\S+\\.)?${BOUNDARY} (?:\\[as .+?\\] )?\\(`)
+
+// Prefer `function` for callbacks with parameters: tsx may label an arrow's frame with a parameter name.
+/** @internal */
+export function boundary<T extends Function>(fn: T, enabled = true): T {
+  if (enabled) Object.defineProperty(fn, 'name', { value: BOUNDARY })
+  return fn
 }
 
-function handleError(info: StackInfo, reason: any, getStack: () => string[]): never {
-  // a value without a stack is thrown as it is, and wrapped by `formatError()` when reported
-  if (typeof reason?.stack !== 'string') throw reason
-
-  // long stack trace
-  const innerLines = info.error.stack!.split('\n')
-  const lines: string[] = reason.stack.split('\n')
-  let index = lines.indexOf(innerLines[2])
-  if (index === -1) throw reason
-
-  index -= info.offset
-  while (index > 0) {
-    if (!lines[index - 1].endsWith(' (<anonymous>)')) break
-    index -= 1
-  }
-  lines.splice(index, Infinity, ...getStack())
-  reason.stack = lines.join('\n')
-  throw reason
-}
-
-/**
- * Run `callback` and splice outer stack frames from `getStack` into any
- * synchronous or asynchronous error carrying a `stack` property.
- * @experimental
- */
-export function composeError<T>(callback: (info: StackInfo) => T, getStack = buildStack()): T {
-  const info: StackInfo = { offset: 1, error: new Error() }
-
-  try {
-    const result: any = callback(info)
-    if (isObject(result) && 'then' in result) {
-      return (result as any).then(undefined, (reason) => handleError(info, reason, getStack)) as T
-    } else {
-      return result
-    }
-  } catch (reason: any) {
-    handleError(info, reason, getStack)
-  }
+function trimStack(lines: string[], getStack?: () => string[]) {
+  const index = lines.findIndex(line => BOUNDARY_FRAME.test(line))
+  if (index < 0) return lines
+  return [...lines.slice(0, index), ...getStack?.() ?? []]
 }
 
 /** @internal */
-export function formatError(reason: unknown, getStack: () => string[]) {
-  if (typeof (reason as any)?.stack === 'string') return reason
-  // `new Error()` cannot convert a symbol
-  const error = new Error(typeof reason === 'symbol' ? reason.toString() : reason as any)
-  const lines = error.stack!.split('\n')
-  lines.splice(1, Infinity, ...getStack())
-  error.stack = lines.join('\n')
-  return error
+export function enhanceStack(reason: any, getStack?: () => string[]): unknown {
+  try {
+    const stack = reason?.stack
+    if (typeof stack === 'string') reason.stack = trimStack(stack.split('\n'), getStack).join('\n')
+  } catch {}
+  return reason
 }
 
 /** @internal */
@@ -431,7 +356,10 @@ function createSuppressedError(): SuppressedErrorConstructor {
 export const SuppressedError: SuppressedErrorConstructor = (globalThis as any).SuppressedError ?? createSuppressedError()
 
 /** @internal */
-export function buildStack(offset = 0) {
-  const outerError = new Error()
-  return () => outerError.stack!.split('\n').slice(3 + offset)
+export function buildStack(skipUntil: Function) {
+  const target: { stack?: string } = {}
+  Error.captureStackTrace(target, skipUntil)
+  // Read the stack eagerly so V8 can release the captured frame receivers.
+  const stack = target.stack!
+  return () => trimStack(stack.split('\n').slice(1))
 }

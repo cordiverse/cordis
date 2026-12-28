@@ -8,9 +8,9 @@ describe('expression evaluation', () => {
     getStack: () => ['    at a (/app/components.yml:1:1)'],
   }
 
-  function thrown(ctx: object, expr: string) {
+  function thrown(ctx: object, expr: string, source = trace) {
     try {
-      evaluate(ctx, expr, trace)
+      evaluate(ctx, expr, source)
     } catch (error) {
       return error
     }
@@ -46,6 +46,38 @@ describe('expression evaluation', () => {
     const error = thrown({}, '1 +') as Error
     expect(error).toBeInstanceOf(SyntaxError)
     expect(error.stack).toContain('    at disabled (/app/components.yml:1:1)')
+  })
+
+  it('keeps function names and the field path without coordinates', () => {
+    const error = thrown({}, 'function check() { (() => missing)() }; check()', {
+      ...trace, label: 'intercept.http.proxy', locate: () => undefined,
+    }) as Error
+    expect(error.stack).toContain('    at <anonymous>\n    at check\n    at intercept.http.proxy\n    at a (')
+    expect(error.stack).not.toContain('<cordis:')
+  })
+
+  it.each([0, 1])('uses the expression start when truncated to %i frames and exact lookup fails', limit => {
+    const previous = Error.stackTraceLimit
+    try {
+      Error.stackTraceLimit = limit
+      const error = thrown({}, '1 + missing', {
+        ...trace, locate: offset => offset ? undefined : trace.locate(0),
+      }) as Error
+      expect(error.stack).toBe([
+        'ReferenceError: missing is not defined',
+        '    at disabled (/app/components.yml:1:1)',
+        ...trace.getStack(),
+      ].join('\n'))
+    } finally {
+      Error.stackTraceLimit = previous
+    }
+  })
+
+  it('keeps the thrown value when stack access or source lookup fails', () => {
+    const fail = () => { throw new Error('diagnostic failed') }
+    for (const error of [{ get stack() { return fail() } }, { get stack() { return 'title' }, set stack(_) { fail() } }]) {
+      expect(thrown({ error }, 'throw error', { ...trace, locate: fail, getStack: fail })).toBe(error)
+    }
   })
 
   it('interpolates nested values and unwraps raw values by reference without evaluating them', () => {

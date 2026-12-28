@@ -1,7 +1,7 @@
 import { Context, Inject, type Namespace, Service, symbols } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 
-class Foo extends Service<Foo.Config> {
+class Foo extends Service<Context, Foo.Config> {
   constructor(ctx: Context) {
     super(ctx, 'std:foo')
   }
@@ -22,21 +22,25 @@ namespace Foo {
 }
 
 declare module '../src/index.ts' {
-  interface Context {
+  interface Services {
     'std:foo': Foo
     'std:bar': number
     'std:receiver': () => unknown
-    tools: Namespace<this, 'tools'>
+    'std:foo:qux': number
     'tools:counter': { value: number, read(): number }
     'tools:read': () => number
+  }
+
+  interface Context {
+    tools: Namespace<this, 'tools'>
   }
 }
 
 describe('Standard namespace', () => {
   it('retains the accessing context for each view of the namespace', () => {
-    const root = new Context()
-    const left = root.isolate('std:bar')
-    const right = root.isolate('std:bar')
+    const root = new Context() as Context.Inject<'std:bar'>
+    const left = root.isolate('std:bar') as Context.Inject<'std:bar'>
+    const right = root.isolate('std:bar') as Context.Inject<'std:bar'>
     left.provide('std:bar', 1)
     right.provide('std:bar', 2)
     const a = left.std
@@ -49,7 +53,7 @@ describe('Standard namespace', () => {
   })
 
   it('forwards a function value with its ordinary call receiver', () => {
-    const root = new Context()
+    const root = new Context() as Context.Inject<'std:receiver'>
     function receiver(this: unknown) { return this }
     root.provide('std:receiver', receiver)
     const std = root.std
@@ -61,18 +65,18 @@ describe('Standard namespace', () => {
   it('exposes services and mixins in a plugin namespace', async () => {
     const root = new Context()
     const plugin = root.use(ctx => {
-      ctx.reflect.namespace('tools')
-      ctx.reflect.mixin('tools:counter', { read: 'tools:read' })
+      ctx[Context.services].namespace('tools')
+      ctx[Context.services].mixin('tools:counter', { read: 'tools:read' })
     })
     await plugin
     const counter = { value: 42, read() { return this.value } }
     await root.use(ctx => { ctx.provide('tools:counter', counter) })
     await root.inject(['tools:counter'], ctx => {
       expect(ctx.tools.counter).to.equal(counter)
-      expect(ctx.tools.read()).to.equal(42)
+      expect((ctx as Context.Inject<'tools:counter' | 'tools:read'>).tools.read()).to.equal(42)
     })
     await root.use(ctx => {
-      expect(() => ctx.tools.read()).to.throw('cannot get property "tools:counter" without inject')
+      expect(() => (ctx as Context.Inject<'tools:read'>).tools.read()).to.throw('cannot get property "tools:counter" without inject')
     })
     await plugin.dispose()
     expect('tools' in root).to.equal(false)
@@ -90,28 +94,28 @@ describe('Standard namespace', () => {
     })
 
     await root.use((ctx) => {
-      expect(() => ctx.std.foo).to.throw('cannot get property "std:foo" without inject')
+      expect(() => (ctx as Context.Inject<'std:foo'>).std.foo).to.throw('cannot get property "std:foo" without inject')
       expect(() => (ctx.std as any).qux).to.throw('cannot get property "std:qux" without inject')
       expect('qux' in ctx.std).to.equal(false)
     })
   })
 
   it('property injection', async () => {
-    const root = new Context()
+    const root = new Context() as Context.Inject<never, 'std:bar'>
     root.provide('std:bar')
     root.std.bar = 1
     expect(root.get('std:bar')).to.equal(1)
     await root.inject(['std:bar'], (ctx) => {
       expect(ctx.std.bar).to.equal(1)
-      expect(() => ctx.std.bar = 2).to.throw('cannot set property "std:bar" in multiple fibers')
+      expect(() => (ctx as Context.Inject<never, 'std:bar'>).std.bar = 2).to.throw('cannot set property "std:bar" in multiple fibers')
     })
   })
 
   it('access follows the def site', async () => {
-    class Baz extends Service {
+    class Baz extends Service<Context.Inject<'std:foo'>> {
       static inject = ['std:foo']
 
-      constructor(ctx: Context) {
+      constructor(ctx: Context.Inject<'std:foo'>) {
         super(ctx, 'baz')
       }
 
@@ -120,8 +124,8 @@ describe('Standard namespace', () => {
       }
     }
 
-    class Qux extends Service {
-      constructor(ctx: Context) {
+    class Qux extends Service<Context.Inject<'std:foo'>> {
+      constructor(ctx: Context.Inject<'std:foo'>) {
         super(ctx, 'qux')
       }
 
@@ -159,14 +163,14 @@ describe('Standard namespace', () => {
   it('intercept', async () => {
     const root = new Context()
     await root.use(Foo)
-    expect(root.intercept('std:foo', { value: 1 }).std.foo.config()).to.deep.equal({ value: 1 })
+    expect(root.intercept('std:foo', { value: 1 }).get('std:foo')!.config()).to.deep.equal({ value: 1 })
     // @ts-expect-error
     root.intercept<'std:foo'>('std:foo', { value: '1' })
 
     let config: any
     @Inject('std:foo', { value: 2 })
     class Consumer {
-      constructor(ctx: Context) {
+      constructor(ctx: Context.Inject<'std:foo'>) {
         config = ctx.std.foo.config()
       }
     }

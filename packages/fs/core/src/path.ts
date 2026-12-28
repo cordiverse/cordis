@@ -4,7 +4,8 @@ import { FsError } from './error.ts'
  * A location given to `@cordisjs/fs`. A `URL` is taken as it is. A string
  * with a scheme of at least two characters, such as `memory:`, is an absolute
  * URL. Any other string is a path, and an array is a list of names; both are
- * resolved against a base URL, which names a directory.
+ * resolved against a base URL, which names a directory. Any string containing
+ * an unpaired surrogate fails with `InvalidPath`.
  *
  * In a path, `/` and `\` separate the names, `.` and `..` name the directory
  * and its parent, a leading separator starts at the root of the base URL, and
@@ -96,6 +97,10 @@ export function isUrl(path: string) {
 // A path or an array requires `base`.
 export function resolvePath(path: Path, base: URL | undefined): URL {
   if (path instanceof URL) return path
+  // The URL parser replaces unpaired surrogates with U+FFFD, which can name another entry.
+  if (typeof path === 'string' && !path.isWellFormed()) {
+    throw invalid(path, 'expected a well-formed string')
+  }
   if (typeof path === 'string' && isUrl(path)) {
     try {
       return new URL(path)
@@ -106,7 +111,7 @@ export function resolvePath(path: Path, base: URL | undefined): URL {
   if (!base) throw invalid(path, 'expected an absolute URL without a base URL')
   if (typeof path !== 'string') {
     for (const name of path) {
-      if (!name || name === '.' || name === '..' || name.includes('/')) {
+      if (!name || name === '.' || name === '..' || name.includes('/') || !name.isWellFormed()) {
         throw invalid(path, 'expected names of entries')
       }
     }

@@ -103,7 +103,7 @@ dispose()
 
 Disposal runs at most once even if `dispose()` is called multiple times. When setup or teardown is asynchronous, `dispose()` returns a [`Promise`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise) that settles once disposal finishes, and subsequent calls return the same promise so every caller can await the ongoing disposal.
 
-If a teardown function fails, calling `dispose()` propagates the error to the caller, throwing synchronously when both setup and teardown are synchronous or rejecting the returned promise when either is asynchronous. During automatic component disposal, Cordis logs teardown errors through `ctx.logger.error()` instead, so other effects on the component still revert.
+If a teardown function fails, calling `dispose()` propagates the error to the caller, throwing synchronously when both setup and teardown are synchronous or rejecting the returned promise when either is asynchronous. During automatic component disposal, Cordis reports teardown errors through the `error` event of the component registry instead, so other effects on the component still revert.
 
 ### Observing Setup
 

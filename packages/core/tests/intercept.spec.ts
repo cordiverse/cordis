@@ -8,7 +8,7 @@ interface Config {
   tags?: string[]
 }
 
-class Foo extends Service<Config> {
+class Foo extends Service<Context, Config> {
   constructor(ctx: Context) {
     super(ctx, 'foo')
   }
@@ -18,10 +18,10 @@ class Foo extends Service<Config> {
   }
 }
 
-class Bar extends Service {
+class Bar extends Service<Context.Inject<'foo'>> {
   static inject = { foo: { a: 2 } }
 
-  constructor(ctx: Context) {
+  constructor(ctx: Context.Inject<'foo'>) {
     super(ctx, 'bar')
   }
 
@@ -34,9 +34,9 @@ describe('Intercept', () => {
   it('merge context intercepts from outer to inner', async () => {
     const root = new Context()
     await root.use(Foo)
-    expect(root.foo.config()).to.deep.equal({})
+    expect(root.get('foo')!.config()).to.deep.equal({})
     const ctx = root.intercept('foo', { a: 1, b: 1 }).intercept('foo', { b: 2 })
-    expect(ctx.foo.config()).to.deep.equal({ a: 1, b: 2 })
+    expect(ctx.get('foo')!.config()).to.deep.equal({ a: 1, b: 2 })
   })
 
   it('merge injected config under context intercepts', async () => {
@@ -85,7 +85,7 @@ describe('Intercept', () => {
     await root.use(Foo)
     let configs!: Config[]
     await root.inject({ foo: { a: 1 } }, (ctx) => {
-      const isolated = ctx.isolate('foo')
+      const isolated = ctx.isolate('foo') as Context.Inject<'foo'>
       new Foo(isolated)
       // the injected config belongs to the dependency, not to the service the fiber provides itself
       configs = [ctx.foo.config(), isolated.foo.config(), isolated.intercept('foo', { b: 2 }).foo.config()]
@@ -97,7 +97,7 @@ describe('Intercept', () => {
     const root = new Context()
     await root.use(Foo)
     await root.use(Bar)
-    expect(root.intercept('foo', { b: 1 }).bar.config()).to.deep.equal({ a: 2, b: 1 })
+    expect(root.intercept('foo', { b: 1 }).get('bar')!.config()).to.deep.equal({ a: 2, b: 1 })
   })
 
   it('custom merge', async () => {

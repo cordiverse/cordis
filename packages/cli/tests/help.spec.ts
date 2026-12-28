@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import { Context } from 'cordis'
 import { Cli, Input } from '@cordisjs/cli'
 
-const ctx = new Context()
+const ctx = new Context() as Context.Inject<'std:cli'>
 
 beforeAll(async () => {
   await ctx.use(Cli)

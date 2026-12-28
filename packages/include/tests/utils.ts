@@ -1,4 +1,5 @@
-import { Context, Fiber, Message } from 'cordis'
+import { Context, EventEmitter, Fiber, Service } from 'cordis'
+import Logger, { Message } from '@cordisjs/logger'
 import Fs from '@cordisjs/fs'
 import MemoryFs from '@cordisjs/fs-memory'
 import { afterEach } from 'vitest'
@@ -8,6 +9,31 @@ import { Group } from '@cordisjs/group'
 import Include from '../src/index.ts'
 import { GROUP_NAME } from '../src/journal.ts'
 import { dumpYaml, parseSyntax } from '../src/yaml.ts'
+
+// the events of the test service `ctx.events`, unrelated to the deprecated global `Events`
+export type Events = Record<string, (...args: any[]) => any>
+
+declare module 'cordis' {
+  interface Services {
+    events: EventService
+  }
+}
+
+export interface EventService extends Pick<EventEmitter<Events>, EventEmitter.Method> {}
+
+/** Test service through which components expose their state to the tests. */
+export class EventService extends Service {
+  private _events: EventEmitter<Events>
+
+  static {
+    EventEmitter.mixin(this.prototype, '_events', ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade'])
+  }
+
+  constructor(ctx: Context) {
+    super(ctx, 'events')
+    this._events = new EventEmitter(ctx)
+  }
+}
 
 /**
  * The directory of the config files and of the components they load. The
@@ -45,6 +71,12 @@ export const parse = (text: string) => parseSyntax(text).document.toJS()
 /** The include of the declaration `id`, created by `host`. */
 export const nested = (host: Include, id: string) => {
   return host.resolve(id)?.['_innerFiber']?.ctx[Spec.hostKey] as Include
+}
+
+/** Wait for the root group to forward an update and its entry to settle without flushing writes. */
+export async function settleEntry(host: Include, id: string) {
+  await host['_rootFiber']
+  await host.resolve(id)
 }
 
 /** Wait for the declarations of `host` and of the includes nested in it, ignoring their failures. */
@@ -118,9 +150,12 @@ export function harness(defaults: Options = {}) {
       if (specifier === '@cordisjs/include') return { default: Include }
       return initialImporter!(specifier, parent, attributes)
     })
-    const ctx = new Context()
+    const ctx = new Context() as Context.Inject<'events' | 'std:fs' | 'std:logger'>
+    // installed before the components, which expose their state through it
+    await ctx.use(EventService)
     const messages: Message[] = []
-    ctx.logger.exporter({ export: message => messages.push(message) })
+    await ctx.use(Logger)
+    ctx.get('std:logger')!.exporter({ export: message => messages.push(message) })
     await ctx.use(Fs, { baseUrl: new URL('.', import.meta.url).href })
     await ctx.use(Provider, {
       mount: fixtures.href,
@@ -128,7 +163,7 @@ export function harness(defaults: Options = {}) {
     })
     // a failure to load is asserted by the tests through the file and the components
     // without the frames of this call, which would follow the frames of every declaration
-    const current = fiber = ctx.registry.use(Include, { path: `./fixtures/${name}`, ...config }, { getStack: () => [] })
+    const current = fiber = ctx[Context.components].use(Include, { path: `./fixtures/${name}`, ...config }, { getStack: () => [] })
     await current.then(() => {}, () => {})
 
     const include = () => current.ctx[Spec.hostKey] as Include
@@ -156,7 +191,7 @@ export function harness(defaults: Options = {}) {
       text,
       read: async (path?: string) => parse(await text(path)) as any[],
       write: (content: string, path?: string) => file(path).write(content),
-      config: (tag: string) => ctx.bail('test/config', tag),
+      config: (tag: string) => ctx.events.bail('test/config', tag),
       logs: (type: Message['type']) => messages.filter(m => m.type === type).map(m => m.args.join(' ')),
       update: (id: string, patch: any, parent?: string | null) => include().update(id, patch, parent),
     }

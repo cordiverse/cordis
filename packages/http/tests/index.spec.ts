@@ -85,7 +85,7 @@ describe('parseEventStream()', () => {
 })
 
 describe('responseType: event-stream', () => {
-  let ctx: Context
+  let ctx: Context.Inject<'std:http'>
   let server: Server
   let url: string
   let closed: Promise<void>
@@ -100,7 +100,7 @@ describe('responseType: event-stream', () => {
     })
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-    ctx = new Context()
+    ctx = new Context() as Context.Inject<'std:http'>
     await ctx.use(Http)
   })
 
@@ -136,7 +136,7 @@ describe('responseType: event-stream', () => {
 })
 
 describe('method', () => {
-  let ctx: Context
+  let ctx: Context.Inject<'std:http'>
   let server: Server
   let url: string
   let methods: string[]
@@ -149,7 +149,7 @@ describe('method', () => {
     })
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-    ctx = new Context()
+    ctx = new Context() as Context.Inject<'std:http'>
     await ctx.use(Http)
   })
 
@@ -168,15 +168,15 @@ describe('method', () => {
     expect(methods).to.deep.equal(['GET', 'DELETE', 'PATCH', 'POST', 'PUT'])
   })
 
-  it('normalizes a standard method before the http/fetch listeners', async () => {
+  it('normalizes a standard method before the fetch listeners', async () => {
     expect(await ctx.std.http.get('data:text/plain,hello')).to.equal('hello')
     const response = await ctx.std.http('data:text/plain,hello', { method: 'get' })
     expect(response.status).to.equal(200)
   })
 
-  it('rejects ws() on a non-running fiber before opening a connection', async () => {
+  it('rejects ws() during unloading before opening a connection', async () => {
     let created = 0
-    ctx.on('http/websocket', () => {
+    ctx.std.http.on('websocket', () => {
       created++
       return { close() {}, addEventListener() {} } as any
     })
@@ -192,6 +192,6 @@ describe('method', () => {
     fiber.restart()
     await fiber
     expect(created).to.equal(0)
-    expect(error).to.be.instanceOf(FiberError).with.property('code', 'NOT_RUNNING')
+    expect(error).to.be.instanceOf(FiberError).with.property('code', 'NOT_LIVE')
   })
 })

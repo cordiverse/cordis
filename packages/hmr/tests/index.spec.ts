@@ -2,13 +2,15 @@ import { Context, Fiber, FiberState } from 'cordis'
 import Fs from '@cordisjs/fs'
 import NodeFs from '@cordisjs/fs-node'
 import Include from '@cordisjs/include'
-import Logger from '@cordisjs/logger-console'
+import Logger from '@cordisjs/logger'
+import LoggerConsole from '@cordisjs/logger-console'
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { expect, describe, it, beforeAll, afterAll, afterEach, beforeEach } from 'vitest'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import Hmr from '../src/index.ts'
 import { ModuleLoader } from '../src/runtime/index.ts'
+import { EventService } from './utils.ts'
 
 const testDir = dirname(fileURLToPath(import.meta.url))
 const templateDir = resolve(testDir, 'fixtures')
@@ -58,10 +60,12 @@ function waitFor(condFn: () => boolean | any, timeout = 8000, interval = 100): P
   })
 }
 
-async function createContext(group: string, configFile: string): Promise<{ ctx: Context; fiber: Fiber; include: Include }> {
+async function createContext(group: string, configFile: string): Promise<{ ctx: Context.Inject<'events' | 'std:fs' | 'std:hmr'>; fiber: Fiber; include: Include }> {
   const dir = copyFixtures(group)
-  const ctx = new Context()
+  const ctx = new Context() as Context.Inject<'events' | 'std:fs' | 'std:hmr'>
+  await ctx.use(EventService)
   await ctx.use(Logger)
+  await ctx.use(LoggerConsole)
   await ctx.use(Fs)
   await ctx.use(NodeFs)
   const fiber = ctx.use(Include, {
@@ -122,8 +126,8 @@ function liveNested(stats: any) {
   return (stats.nestedApplied ?? 0) - (stats.nestedDisposed ?? 0)
 }
 
-function liveUids(gate: Gate) {
-  return gate.fibers.filter(fiber => fiber.uid !== null).map(fiber => fiber.uid)
+function liveIds(gate: Gate) {
+  return gate.fibers.filter(fiber => fiber.runtime!.fibers.has(fiber)).map(fiber => fiber.id)
 }
 
 function dropCached(name: string) {
@@ -144,7 +148,7 @@ describe('HMR', () => {
   })
 
   describe('nested entry tree', () => {
-    let ctx: Context
+    let ctx: Context.Inject<'events' | 'std:fs' | 'std:hmr'>
     let fiber: Fiber
     const treeDep = fixture('nested', 'tree-dep.ts')
 
@@ -166,7 +170,7 @@ describe('HMR', () => {
 
     it('should keep a single nested entry when its host reloads too', async () => {
       const stats = (globalThis as any).__hmrTest
-      await waitFor(() => ctx.bail('hmr-test/get-nested') === 'tree-v1')
+      await waitFor(() => ctx.events.bail('hmr-test/get-nested') === 'tree-v1')
 
       // one change, two entries in the batch: the tree host and the entry
       // nested two fiber levels below it
@@ -174,8 +178,8 @@ describe('HMR', () => {
       const result = await ctx.std.hmr.reconcile(() => [treeDep.path])
       expect(result.settled.map(fiber => fiber.state)).to.not.include(FiberState.FAILED)
 
-      expect(ctx.bail('hmr-test/get-tree')).to.equal('tree-v2')
-      expect(ctx.bail('hmr-test/get-nested')).to.equal('tree-v2')
+      expect(ctx.events.bail('hmr-test/get-tree')).to.equal('tree-v2')
+      expect(ctx.events.bail('hmr-test/get-nested')).to.equal('tree-v2')
       // the host rebuilds its subtree, which disposes the nested entry, even
       // if the nested entry has been restarted in place before
       expect(liveNested(stats)).to.equal(1)
@@ -183,14 +187,14 @@ describe('HMR', () => {
 
     it('should keep a single nested entry across a batch queued behind a stalled host', async () => {
       const stats = (globalThis as any).__hmrTest
-      await waitFor(() => ctx.bail('hmr-test/get-nested') === 'tree-v1')
+      await waitFor(() => ctx.events.bail('hmr-test/get-nested') === 'tree-v1')
 
       // batch 1: the host registers its subtree and then stalls inside init,
       // which defers its own unload and keeps the intermediate fiber active
       stats.stallTreeInit = 3000
       treeDep.modify(c => c.replace("version = 'tree-v1'", "version = 'tree-v2'"))
       const first = ctx.std.hmr.reconcile(() => [treeDep.path])
-      await waitFor(() => ctx.bail('hmr-test/get-nested') === 'tree-v2')
+      await waitFor(() => ctx.events.bail('hmr-test/get-nested') === 'tree-v2')
 
       // Batch 2 arrives while the host is still stalled. Batch 1 waits for the
       // host to finish initializing, so batch 2 is queued behind it; this pins
@@ -200,15 +204,15 @@ describe('HMR', () => {
       const results = await Promise.all([first, ctx.std.hmr.reconcile(() => [treeDep.path])])
       expect(results.flatMap(result => result.settled).map(fiber => fiber.state)).to.not.include(FiberState.FAILED)
 
-      expect(ctx.bail('hmr-test/get-tree')).to.equal('tree-v3')
+      expect(ctx.events.bail('hmr-test/get-tree')).to.equal('tree-v3')
 
-      expect(ctx.bail('hmr-test/get-nested')).to.equal('tree-v3')
+      expect(ctx.events.bail('hmr-test/get-nested')).to.equal('tree-v3')
       expect(liveNested(stats)).to.equal(1)
     }, 30000)
   })
 
   describe('resource handoff on reload', () => {
-    let ctx: Context
+    let ctx: Context.Inject<'events' | 'std:fs' | 'std:hmr'>
     let fiber: Fiber
     const drainDep = fixture('drain', 'drain-dep.ts')
 
@@ -230,23 +234,23 @@ describe('HMR', () => {
 
     it('should not start the new instance before the old one released', async () => {
       const stats = (globalThis as any).__hmrTest
-      await waitFor(() => ctx.bail('hmr-test/get-slow') === 'drain-v1')
+      await waitFor(() => ctx.events.bail('hmr-test/get-slow') === 'drain-v1')
       const overlaps = stats.slowOverlaps ?? 0
 
       drainDep.modify(c => c.replace("version = 'drain-v1'", "version = 'drain-v2'"))
       await ctx.std.hmr.reconcile(() => [drainDep.path])
-      expect(ctx.bail('hmr-test/get-slow')).to.equal('drain-v2')
+      expect(ctx.events.bail('hmr-test/get-slow')).to.equal('drain-v2')
 
       expect((stats.slowOverlaps ?? 0) - overlaps).to.equal(0)
     }, 15000)
 
     it('should not delay an unrelated component behind a slow one', async () => {
       const stats = (globalThis as any).__hmrTest
-      await waitFor(() => ctx.bail('hmr-test/get-fast') === 'drain-v1')
+      await waitFor(() => ctx.events.bail('hmr-test/get-fast') === 'drain-v1')
 
       drainDep.modify(c => c.replace("version = 'drain-v1'", "version = 'drain-v3'"))
       const reloaded = ctx.std.hmr.reconcile(() => [drainDep.path])
-      await waitFor(() => ctx.bail('hmr-test/get-fast') === 'drain-v3')
+      await waitFor(() => ctx.events.bail('hmr-test/get-fast') === 'drain-v3')
       const fastAppliedAt = stats.fastAppliedAt
       await reloaded
 
@@ -259,7 +263,7 @@ describe('HMR', () => {
   })
 
   describe('component with multiple entries', () => {
-    let ctx: Context
+    let ctx: Context.Inject<'events' | 'std:fs' | 'std:hmr'>
     let fiber: Fiber
     const componentMulti = fixture('multi', 'component-multi.ts')
 
@@ -282,8 +286,8 @@ describe('HMR', () => {
     it('should rebuild every fiber, each keeping its own config', async () => {
       const stats = (globalThis as any).__hmrTest
       // both entries resolve to the same file, so one runtime holds two fibers
-      await waitFor(() => ctx.bail('hmr-test/get-multi', 'a') === 'multi-v1')
-      expect(ctx.bail('hmr-test/get-multi', 'b')).to.equal('multi-v1')
+      await waitFor(() => ctx.events.bail('hmr-test/get-multi', 'a') === 'multi-v1')
+      expect(ctx.events.bail('hmr-test/get-multi', 'b')).to.equal('multi-v1')
 
       stats.multiApplies = []
       componentMulti.modify(c => c.replace("version = 'multi-v1'", "version = 'multi-v2'"))
@@ -297,7 +301,7 @@ describe('HMR', () => {
 
   describe('entry changed during unload', () => {
     const component = fixture('disabled', 'component-disabled-hmr.ts')
-    let ctx: Context
+    let ctx: Context.Inject<'events' | 'std:fs' | 'std:hmr'>
     let root: Fiber
     let include: Include
     let gate: Gate
@@ -308,12 +312,13 @@ describe('HMR', () => {
       ctx = started.ctx
       root = started.fiber
       include = started.include
-      await waitFor(() => gate.acquired === 1 && ctx.bail('hmr-test/get-value') === 'initial')
+      await waitFor(() => gate.acquired === 1 && ctx.events.bail('hmr-test/get-value') === 'initial')
     }, 20000)
 
     beforeEach(() => {
       for (let i = gate.fibers.length - 1; i >= 0; i--) {
-        if (gate.fibers[i].uid === null) gate.fibers.splice(i, 1)
+        const fiber = gate.fibers[i]
+        if (!fiber.runtime!.fibers.has(fiber)) gate.fibers.splice(i, 1)
       }
       gate.acquired = gate.fibers.length
       gate.applies = 0
@@ -334,7 +339,7 @@ describe('HMR', () => {
         include.update('live', { disabled: false })
       }
       await include.settle()
-      await waitFor(() => ctx.bail('hmr-test/get-value') === 'initial')
+      await waitFor(() => ctx.events.bail('hmr-test/get-value') === 'initial')
     }, 20000)
 
     afterAll(async () => {
@@ -357,10 +362,10 @@ describe('HMR', () => {
       await include.settle()
 
       expect(spec.config.disabled).to.equal(true)
-      expect(previous.uid).to.equal(null)
-      expect(ctx.bail('hmr-test/get-value')).to.equal(undefined)
+      expect(previous.state).to.equal(FiberState.DISPOSED)
+      expect(ctx.events.bail('hmr-test/get-value')).to.equal(undefined)
       expect(gate.applies).to.equal(0)
-      expect(liveUids(gate)).to.deep.equal([])
+      expect(liveIds(gate)).to.deep.equal([])
     }, 15000)
 
     it('does not rebuild an entry removed during unload', async () => {
@@ -376,10 +381,10 @@ describe('HMR', () => {
       await reloaded
       await include.settle()
 
-      expect(previous.uid).to.equal(null)
-      expect(ctx.bail('hmr-test/get-value')).to.equal(undefined)
+      expect(previous.state).to.equal(FiberState.DISPOSED)
+      expect(ctx.events.bail('hmr-test/get-value')).to.equal(undefined)
       expect(gate.applies).to.equal(0)
-      expect(liveUids(gate)).to.deep.equal([])
+      expect(liveIds(gate)).to.deep.equal([])
     }, 15000)
 
     it('does not duplicate an entry disabled and re-enabled during unload', async () => {
@@ -391,15 +396,16 @@ describe('HMR', () => {
       await inside
 
       include.update('live', { disabled: true })
+      await waitFor(() => spec.config.disabled === true)
       include.update('live', { disabled: false })
       gate.release?.()
       await reloaded
       await include.settle()
 
-      expect(previous.uid).to.equal(null)
-      expect(ctx.bail('hmr-test/get-value')).to.equal('second-init')
+      expect(previous.state).to.equal(FiberState.DISPOSED)
+      expect(ctx.events.bail('hmr-test/get-value')).to.equal('second-init')
       expect(gate.applies).to.equal(1)
-      expect(liveUids(gate)).to.deep.equal([spec['_innerFiber']!.uid])
+      expect(liveIds(gate)).to.deep.equal([spec['_innerFiber']!.id])
     }, 15000)
 
     it('rebuilds a child of an active host that reused the component', async () => {
@@ -410,7 +416,7 @@ describe('HMR', () => {
       const host = include.resolve('host')!
       const hostRoot = host['_innerFiber']!
       try {
-        await waitFor(() => liveUids(gate).length === 2)
+        await waitFor(() => liveIds(gate).length === 2)
         const appliesBefore = gate.applies
 
         const inside = arm(gate)
@@ -420,19 +426,19 @@ describe('HMR', () => {
         await waitFor(() => gate.acquired === 0)
         gate.release?.()
         await reloaded
-        await waitFor(() => ctx.bail('hmr-test/get-value') === 'from-host')
+        await waitFor(() => ctx.events.bail('hmr-test/get-value') === 'from-host')
 
         // both the spec root and the child of the host are rebuilt in place
         expect(gate.applies - appliesBefore).to.equal(2)
         expect(spec['_innerFiber']).to.equal(previous)
-        expect(liveUids(gate)).to.have.length(2)
+        expect(liveIds(gate)).to.have.length(2)
         // rebuilding the child does not take over the host's spec root
         expect(host['_innerFiber']).to.equal(hostRoot)
 
         include.update('host', { disabled: true })
         await include.settle()
-        expect(hostRoot.uid).to.equal(null)
-        expect(liveUids(gate)).to.deep.equal([spec['_innerFiber']!.uid])
+        expect(hostRoot.state).to.equal(FiberState.DISPOSED)
+        expect(liveIds(gate)).to.deep.equal([spec['_innerFiber']!.id])
       } finally {
         include.remove('host')
         await include.settle()
@@ -441,7 +447,7 @@ describe('HMR', () => {
 
     it('skips a child whose host is replaced during unload', async () => {
       const warnings: string[] = []
-      const dispose = ctx.logger.exporter({
+      const dispose = ctx.get('std:logger')!.exporter({
         export(message) {
           if (message.type === 'warn') warnings.push(message.args[0])
         },
@@ -451,7 +457,7 @@ describe('HMR', () => {
         await include.settle()
         const host = include.resolve('host')!
         const hostRoot = host['_innerFiber']!
-        await waitFor(() => liveUids(gate).length === 2)
+        await waitFor(() => liveIds(gate).length === 2)
 
         const inside = arm(gate)
         component.modify(content => content.replace("value = 'initial'", "value = 'host-replaced'"))
@@ -460,7 +466,7 @@ describe('HMR', () => {
         await waitFor(() => gate.acquired === 0)
 
         include.update('host', { disabled: true })
-        await waitFor(() => hostRoot.uid === null)
+        await waitFor(() => !hostRoot.runtime!.fibers.has(hostRoot))
         include.update('host', { disabled: false })
 
         gate.release?.()
@@ -470,7 +476,7 @@ describe('HMR', () => {
         // the stale child would be rebuilt under the disposed host and throw
         expect(warnings.filter(w => w.includes('failed to reload'))).to.deep.equal([])
         // the spec root and the child mounted by the new host
-        expect(liveUids(gate).length).to.equal(2)
+        expect(liveIds(gate).length).to.equal(2)
       } finally {
         dispose()
         include.remove('host')
