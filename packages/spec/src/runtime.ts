@@ -1,4 +1,4 @@
-import { Component, Context, Fiber, FiberError, UpdateSupersededError, ValidationError } from 'cordis'
+import { Component, Context, Fiber, FiberError, FiberState, UpdateSupersededError, ValidationError } from 'cordis'
 import { deepEqual, Dict, isNullable, noop } from 'cosmokit'
 import { enhanceStack, formatIssues, formatLocation, interpolate, swap } from './expression.ts'
 import { importModule, ModuleNotFoundError, unwrapExports } from './import.ts'
@@ -224,7 +224,10 @@ export class SpecRuntime {
           spec['_innerFiber']?.settle(),
         ])
         if (cancelled()) return
-        this._start(unwrapExports(exports))
+        const component = unwrapExports(exports)
+        await this._waitForDisposingProviders(component)
+        if (cancelled()) return
+        this._start(component)
       } catch (error) {
         if (cancelled()) return
         this._traceImport(error)
@@ -234,6 +237,26 @@ export class SpecRuntime {
         task.resolve()
       }
     })()
+  }
+
+  /** Wait until declarations that provide the same services have finished disposing. */
+  private async _waitForDisposingProviders(component: Component) {
+    const provide = (component as Component.Base).provide
+    const names = typeof provide === 'string' ? [provide] : provide
+    if (!names?.length) return
+    const services = this.ctx[Context.services]
+    const isolate = this.ctx[Context.isolate]
+    while (true) {
+      const tasks: Promise<unknown>[] = []
+      for (const name of names) {
+        const key = isolate[name]
+        if (!key) continue
+        const fiber = services.store[key]?.ctx.fiber
+        if (fiber?.isDisposed && fiber.state !== FiberState.DISPOSED) tasks.push(fiber.settle())
+      }
+      if (!tasks.length) return
+      await Promise.all(tasks)
+    }
   }
 
   private _start(component: Component) {
