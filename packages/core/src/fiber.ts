@@ -2,15 +2,8 @@ import { Awaitable, Dict, isNullable } from 'cosmokit'
 import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
 import { assertDisjoint, Component, Inject, Provide } from './component.ts'
-import { boundary, buildStack, enhanceStack, getTraceable, isConstructor, isObject, SuppressedError, symbols, tryAwaitable, ValidationError } from './utils.ts'
+import { boundary, buildStack, enhanceStack, getTraceable, isConstructor, isObject, mixin, SuppressedError, symbols, tryAwaitable, ValidationError } from './utils.ts'
 import { Impl } from './reflect.ts'
-
-declare module './context.ts' {
-  export interface Context extends Pick<Fiber, 'effect'> {
-    /** The fiber associated with this context. */
-    fiber: Fiber
-  }
-}
 
 export interface AsyncDisposable<T extends Awaitable<void> = Awaitable<void>> extends PromiseLike<() => T> {
   (): T
@@ -278,7 +271,7 @@ export interface Fiber<T = unknown> extends Pick<EventEmitter<Fiber.Events>, 'on
  */
 export class Fiber<T = unknown> implements PromiseLike<T> {
   static {
-    EventEmitter.mixin(this.prototype, '_events', ['on'])
+    mixin<EventEmitter>(this.prototype, '_events', ['on'])
     boundary(this.prototype._load)
     boundary(this.prototype._validate)
   }

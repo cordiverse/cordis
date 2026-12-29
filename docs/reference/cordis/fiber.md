@@ -6,14 +6,6 @@ Represents an instantiation of a component, managing its lifecycle, effects, con
 [Fiber](../../guide/advanced/fiber.md)
 :::
 
-## Context
-
-::: api cordis:Context#fiber
-:::
-
-::: api cordis:Context#effect
-:::
-
 ::: api flat cordis:Fiber
 :::
 

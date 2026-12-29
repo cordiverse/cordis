@@ -1,7 +1,7 @@
 import { Awaitable, defineProperty, isNullable, Promisify } from 'cosmokit'
 import type { Context } from './context.ts'
 import type { Disposable, Fiber, FiberState } from './fiber.ts'
-import { getUseSite, isObject, symbols } from './utils.ts'
+import { getUseSite, isObject, mixin, symbols } from './utils.ts'
 
 function aggregate(name: string | symbol, errors: any[]) {
   if (!errors.length) return
@@ -17,61 +17,61 @@ declare module './context.ts' {
   export interface Context {
     /**
      * Register a listener of a global event, forwarding to `ctx[Context.events].on()`.
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`.
      */
     on<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): Disposable<void>
     /**
      * Register a listener of a global event that unregisters itself upon its first invocation, forwarding to `ctx[Context.events].once()`.
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`.
      */
     once<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): Disposable<void>
     /**
      * Dispatch a global event synchronously, forwarding to `ctx[Context.events].emit()`.
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`.
      */
     emit<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): void
     /**
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`.
      * @hidden
      */
     emit<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): void
     /**
      * Dispatch a global event asynchronously to all listeners concurrently, forwarding to `ctx[Context.events].emitAsync()`.
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `emitAsync()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`, and dispatch them with `emitAsync()`.
      */
     parallel<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): Promise<void>
     /**
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `emitAsync()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`, and dispatch them with `emitAsync()`.
      * @hidden
      */
     parallel<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): Promise<void>
     /**
      * Dispatch a global event synchronously until a listener returns a non-nullish value, forwarding to `ctx[Context.events].bail()`.
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`.
      */
     bail<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
     /**
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`.
      * @hidden
      */
     bail<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
     /**
      * Dispatch a global event asynchronously in order until a listener returns a non-nullish value, forwarding to `ctx[Context.events].bailAsync()`.
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `bailAsync()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`, and dispatch them with `bailAsync()`.
      */
     serial<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): Promisify<ReturnType<Events[K]>>
     /**
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `bailAsync()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`, and dispatch them with `bailAsync()`.
      * @hidden
      */
     serial<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): Promisify<ReturnType<Events[K]>>
     /**
      * Dispatch a global event whose final argument is a `next` continuation, forwarding to `ctx[Context.events].cascade()`.
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `cascade()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`, and dispatch them with `cascade()`.
      */
     waterfall<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
     /**
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `cascade()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`, and dispatch them with `cascade()`.
      * @hidden
      */
     waterfall<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
@@ -153,20 +153,11 @@ export class EventEmitter<E = Events> {
   }
 
   /**
-   * Define `methods` on `proto`, each forwarding to the emitter held in `property` of the receiver.
-   * Throws if `proto` already defines one of `methods`.
+   * @deprecated Use `mixin<EventEmitter>(proto, property, methods)` instead.
    * @experimental
-   * @expandType EventEmitter.Method
+   * @hidden
    */
-  static mixin(proto: {}, property: string, methods: readonly EventEmitter.Method[]) {
-    for (const key of methods) {
-      if (key in proto) throw new Error(`property "${key}" is already defined on the prototype`)
-      // reading the emitter through a traced receiver traces it with the use site
-      defineProperty(proto, key, function (this: any, ...args: any[]) {
-        return this[property][key](...args)
-      })
-    }
-  }
+  static mixin = mixin<EventEmitter>
 
   private _resolve(args: any[]) {
     const thisArg = typeof args[0] === 'object' || typeof args[0] === 'function' ? args.shift() : null

@@ -1,7 +1,7 @@
 import { defineProperty, Dict } from 'cosmokit'
 import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
-import { getTraceable, isSpecialProperty, symbols } from './utils.ts'
+import { getTraceable, isSpecialProperty, mixin, symbols } from './utils.ts'
 import type { Fiber } from './fiber.ts'
 
 /**
@@ -210,7 +210,7 @@ export class ServiceRegistry {
   private _events: EventEmitter<ServiceRegistry.Events>
 
   static {
-    EventEmitter.mixin(this.prototype, '_events', ['on'])
+    mixin<EventEmitter>(this.prototype, '_events', ['on'])
   }
 
   /** @internal */

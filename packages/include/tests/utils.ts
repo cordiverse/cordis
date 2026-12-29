@@ -1,4 +1,4 @@
-import { Context, EventEmitter, Fiber, Service } from 'cordis'
+import { Context, EventEmitter, Fiber, mixin, Service } from 'cordis'
 import Logger, { Message } from '@cordisjs/logger'
 import Fs from '@cordisjs/fs'
 import MemoryFs from '@cordisjs/fs-memory'
@@ -26,7 +26,7 @@ export class EventService extends Service {
   private _events: EventEmitter<Events>
 
   static {
-    EventEmitter.mixin(this.prototype, '_events', ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade'])
+    mixin<EventEmitter>(this.prototype, '_events', ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade'])
   }
 
   constructor(ctx: Context) {

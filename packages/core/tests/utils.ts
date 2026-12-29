@@ -1,6 +1,6 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { vi } from 'vitest'
-import { Context, EventEmitter, Fiber, Service } from '../src/index.ts'
+import { Context, EventEmitter, Fiber, mixin, Service } from '../src/index.ts'
 import { Awaitable } from 'cosmokit'
 
 export function schema(validate: StandardSchemaV1['~standard']['validate']): StandardSchemaV1 {
@@ -70,7 +70,7 @@ export class EventService extends Service {
   private _events: EventEmitter<Events>
 
   static {
-    EventEmitter.mixin(this.prototype, '_events', ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade'])
+    mixin<EventEmitter>(this.prototype, '_events', ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade'])
   }
 
   constructor(ctx: Context) {

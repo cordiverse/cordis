@@ -2,7 +2,7 @@ import { Dict } from 'cosmokit'
 import { EventEmitter, Events, forwardInternal } from './events.ts'
 import { locate, ServiceKeys, ServiceRegistry, Services } from './reflect.ts'
 import { Component, ComponentRegistry, ExactInject, Inject, InjectKey, InjectKeys, Provide, ProvideKeys } from './component.ts'
-import { buildStack, getTraceable, symbols } from './utils.ts'
+import { buildStack, getTraceable, mixin, symbols } from './utils.ts'
 import { Fiber } from './fiber.ts'
 
 /**
@@ -21,7 +21,9 @@ export namespace Context {
     Context & Readonly<Pick<Services, I>> & Pick<Services, P>
 }
 
-export interface Context {
+export interface Context extends Pick<Fiber, 'effect'> {
+  /** The fiber associated with this context. */
+  fiber: Fiber
   /**
    * The root context of the application, shared by all child contexts.
    * @experimental
@@ -100,18 +102,8 @@ export class Context {
     std[symbols.tracker] = { associate: 'std' }
     Object.defineProperty(this.prototype, 'std', { value: Object.freeze(std) })
 
-    for (const [source, methods] of [
-      ['fiber', ['effect']],
-      [symbols.events, ['on', 'once', 'emit', 'parallel', 'bail', 'serial', 'waterfall']],
-    ] as const) {
-      for (const method of methods) {
-        Object.defineProperty(this.prototype, method, {
-          value(this: Context, ...args: any[]) {
-            return this[source][method](...args)
-          },
-        })
-      }
-    }
+    mixin<Fiber>(this.prototype, 'fiber', ['effect'])
+    mixin<EventEmitter>(this.prototype, symbols.events, ['on', 'once', 'emit', 'parallel', 'bail', 'serial', 'waterfall'])
   }
 
   /** Create a root context. */

@@ -4,7 +4,7 @@ import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
 import { Fiber, FiberState } from './fiber.ts'
 import type { ServiceKeys, Services } from './reflect.ts'
-import { isObject, symbols, withProps } from './utils.ts'
+import { isObject, mixin, symbols, withProps } from './utils.ts'
 
 function isApplicable(object: Component) {
   return object && typeof object === 'object' && typeof object.apply === 'function'
@@ -68,14 +68,14 @@ export function Inject<K extends InjectKey>(name: K, config?: Services[K] extend
 
 function assertServiceName(name: string) {
   // Every context has a fiber, but the root and its children define it on instances.
-  if (name === 'fiber' || name in Context.prototype) throw new TypeError(`reserved service name "${name}"`)
+  if (name === 'fiber' || name in Context.prototype) throw new TypeError(`service name "${name}" is reserved`)
 }
 
 export namespace Inject {
   /**
    * Normalize an array, object or decorator-inherited `Inject` declaration into
    * a plain map from service name to intercept metadata (or `null`).
-   * Throws a `TypeError` for an invalid declaration or a reserved name (`fiber` or a property of `Context.prototype`).
+   * Throws a `TypeError` for an invalid declaration or a reserved name.
    */
   export function resolve(inject: Inject<Dict> | null | undefined, result: Dict = Object.create(null)) {
     if (isNullable(inject)) return result
@@ -103,7 +103,7 @@ export namespace Inject {
 export namespace Provide {
   /**
    * Normalize a `Provide` declaration into an array of distinct service names in declaration order.
-   * Throws a `TypeError` for an invalid declaration or a reserved name (`fiber` or a property of `Context.prototype`).
+   * Throws a `TypeError` for an invalid declaration or a reserved name.
    * @experimental
    */
   export function resolve(provide: Provide<Dict> | null | undefined): readonly string[] {
@@ -327,7 +327,7 @@ export class ComponentRegistry {
   private _events: EventEmitter<ComponentRegistry.Events>
 
   static {
-    EventEmitter.mixin(this.prototype, '_events', ['on'])
+    mixin<EventEmitter>(this.prototype, '_events', ['on'])
   }
 
   /** @internal */

@@ -1,4 +1,4 @@
-import { EventEmitter, Fiber, Service, ValidationError } from 'cordis'
+import { EventEmitter, Fiber, mixin, Service, ValidationError } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { Awaitable, defineProperty, Dict, trimSlash } from 'cosmokit'
 import * as http from 'node:http'
@@ -207,7 +207,7 @@ class Server extends Service.define({
   static readonly methods = ['all', 'get', 'delete', 'head', 'post', 'put', 'patch'] as const
 
   static {
-    EventEmitter.mixin(this.prototype, '_events', ['on'])
+    mixin<EventEmitter>(this.prototype, '_events', ['on'])
     for (const method of Server.methods) {
       defineProperty(Server.prototype, method, function (this: Server, path: string | RegExp, middleware: Middleware, options?: Route.Options) {
         return new HttpRoute(this, method, path, middleware, options)

@@ -3,6 +3,25 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { Context } from './context.ts'
 import type { Service } from './service.ts'
 
+type MethodKey<T> = {
+  [K in keyof T]-?: T[K] extends (...args: any[]) => any ? K : never
+}[keyof T]
+
+/**
+ * Define methods on `proto` that forward calls to `this[property]` of type `T`.
+ * For example, `mixin<EventEmitter>(proto, '_events', ['on'])` forwards `on` to the emitter.
+ * Throws if a method already exists on the prototype or its prototype chain.
+ * @experimental
+ */
+export function mixin<T>(proto: object, property: PropertyKey, methods: readonly NoInfer<MethodKey<T>>[]) {
+  for (const key of methods) {
+    if (key in proto) throw new Error(`property "${String(key)}" is already defined on the prototype`)
+    defineProperty(proto, key, function (this: any, ...args: any[]) {
+      return this[property][key](...args)
+    })
+  }
+}
+
 const kValidationError = Symbol.for('ValidationError')
 
 function formatPath(path: StandardSchemaV1.Issue['path']) {

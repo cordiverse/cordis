@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { afterAll, beforeAll } from 'vitest'
-import { Context, EventEmitter, Service } from 'cordis'
+import { Context, EventEmitter, mixin, Service } from 'cordis'
 
 // the events of the test service `ctx.events`, unrelated to the deprecated global `Events`
 export type Events = Record<string, (...args: any[]) => any>
@@ -23,7 +23,7 @@ export class EventService extends Service {
   private _events: EventEmitter<Events>
 
   static {
-    EventEmitter.mixin(this.prototype, '_events', ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade'])
+    mixin<EventEmitter>(this.prototype, '_events', ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade'])
   }
 
   constructor(ctx: Context) {

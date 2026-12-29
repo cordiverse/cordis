@@ -1,4 +1,4 @@
-import { Context, EventEmitter, FiberError, Service } from '../src/index.ts'
+import { Context, EventEmitter, FiberError, mixin, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { captureErrors, event, Events, EventService, Filter, Session } from './utils.ts'
@@ -23,7 +23,7 @@ class Ticker extends Service {
   events: EventEmitter<TickEvents>
 
   static {
-    EventEmitter.mixin(this.prototype, 'events', ['on'])
+    mixin<EventEmitter>(this.prototype, 'events', ['on'])
   }
 
   constructor(ctx: Context, options?: EventEmitter.Options) {
@@ -52,7 +52,7 @@ class Plain {
   events: EventEmitter<TickEvents>
 
   static {
-    EventEmitter.mixin(this.prototype, 'events', ['on', 'once'])
+    mixin<EventEmitter>(this.prototype, 'events', ['on', 'once'])
   }
 
   constructor(ctx: Context, options?: EventEmitter.Options) {
@@ -657,7 +657,19 @@ describe('EventEmitter', () => {
     })
 
     it('rejects a method that the prototype already defines', () => {
-      expect(() => EventEmitter.mixin({ on() {} }, 'events', ['on'])).to.throw()
+      expect(() => mixin<EventEmitter>(Ticker.prototype, 'events', ['on'])).to.throw()
+    })
+
+    it('keeps the static EventEmitter entry point for existing hosts', () => {
+      const proto = {}
+      EventEmitter.mixin(proto, '_events', ['on'])
+      const host = Object.create(proto)
+      host._events = new EventEmitter<TickEvents>(new Context())
+      const listener = mock.fn()
+      const off = host.on('tick', listener)
+      host._events.emit('tick', 1)
+      off()
+      expect(listener.mock.callCount()).to.equal(1)
     })
   })
 
