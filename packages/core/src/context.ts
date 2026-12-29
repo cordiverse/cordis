@@ -21,37 +21,7 @@ export namespace Context {
     Context & Readonly<Pick<Services, I>> & Pick<Services, P>
 }
 
-export interface Context extends Pick<Fiber, 'effect'> {
-  /** The fiber associated with this context. */
-  fiber: Fiber
-  /**
-   * The root context of the application, shared by all child contexts.
-   * @experimental
-   */
-  [symbols.root]: Context
-  /** Isolation map from service name to realm symbol. */
-  [symbols.isolate]: Dict<symbol>
-  /** Interception map from service name to interception metadata. */
-  [symbols.intercept]: Dict
-  /**
-   * Event bus for context dispatch and subscription methods.
-   * @experimental
-   * @hidden
-   */
-  [symbols.events]: EventEmitter<Events>
-  /**
-   * Service registry.
-   * @experimental
-   */
-  [symbols.services]: ServiceRegistry
-  /**
-   * Component registry.
-   * @experimental
-   */
-  [symbols.components]: ComponentRegistry
-  /** Standard services available to the accessing context. */
-  readonly std: Namespace<this, 'std'>
-}
+export interface Context extends Pick<Fiber, 'effect'> {}
 
 /**
  * The context through which a component interacts with its environment.
@@ -105,6 +75,37 @@ export class Context {
     mixin<Fiber>(this.prototype, 'fiber', ['effect'])
     mixin<EventEmitter>(this.prototype, symbols.events, ['on', 'once', 'emit', 'parallel', 'bail', 'serial', 'waterfall'])
   }
+
+  /** The fiber associated with this context. */
+  declare readonly fiber: Fiber
+  /** Standard services available to the accessing context. */
+  declare readonly std: Namespace<this, 'std'>
+
+  /**
+   * The root context of the application, shared by all child contexts.
+   * @experimental
+   */
+  declare readonly [symbols.root]: Context
+  /** Isolation map from service name to realm symbol. */
+  declare readonly [symbols.isolate]: Dict<symbol>
+  /** Interception map from service name to interception metadata. */
+  declare readonly [symbols.intercept]: Dict
+  /**
+   * Event bus for context dispatch and subscription methods.
+   * @experimental
+   * @hidden
+   */
+  declare readonly [symbols.events]: EventEmitter<Events>
+  /**
+   * Service registry.
+   * @experimental
+   */
+  declare readonly [symbols.services]: ServiceRegistry
+  /**
+   * Component registry.
+   * @experimental
+   */
+  declare readonly [symbols.components]: ComponentRegistry
 
   /** Create a root context. */
   constructor() {
@@ -170,9 +171,9 @@ export class Context {
    * available, unloading and re-running it when a dependency changes.
    * Shorthand for `ctx.use({ inject: names, apply: callback })`.
    */
-  inject<const T extends Inject>(
-    names: T & ExactInject<T>,
-    callback: (ctx: Context.Inject<(keyof this & ServiceKeys) | InjectKeys<T>>) => any,
+  inject<const I extends Inject>(
+    names: I & ExactInject<I>,
+    callback: (ctx: Context.Inject<(keyof this & ServiceKeys) | InjectKeys<I>>) => any,
   ): Fiber<void>
   inject(names: Inject<Dict>, callback: Component.Function<Context, void>): Fiber<void> {
     return this.use({ inject: names, apply: callback, name: callback.name })
@@ -195,7 +196,7 @@ export class Context {
    * @deprecated Use {@linkcode Context.use} instead.
    * @hidden
    */
-  plugin<P extends Component>(component: P, ...args: UseArgs<Component.Config<P>>): Fiber<Component.Instance<P>>
+  plugin<F extends Component>(component: F, ...args: UseArgs<Component.Config<F>>): Fiber<Component.Instance<F>>
   plugin(component: Component, config?: any, options?: Fiber.Options) {
     return this.use(component, config, options)
   }
