@@ -90,7 +90,7 @@ describe('fiber.dispose()', () => {
   it.each(['sync', 'async'])('completes the unload when the dispose option fails (%s)', async (mode) => {
     const root = new Context()
     const errors = captureErrors(root)
-    const fiber = root[Context.components].use(() => {}, {}, {
+    const fiber = root.use(() => {}, {}, {
       dispose() {
         if (mode === 'sync') throw new Error('dispose')
         return Promise.reject(new Error('dispose'))
@@ -329,7 +329,7 @@ describe('Fiber: lifecycle states', () => {
     expect(pending.isLive).to.equal(false)
     expect(pending.isReady).to.equal(false)
 
-    const fiber = root[Context.components].use({
+    const fiber = root.use({
       provide: ['svc'],
       async apply(ctx) {
         ctx.svc = { value: 1 }

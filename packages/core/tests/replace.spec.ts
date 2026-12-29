@@ -104,7 +104,7 @@ describe('registry.replace()', () => {
     const old = { Config: schema(async value => ({ value })), apply() {} }
     const calls: unknown[] = []
     const applied: number[] = []
-    const fiber = root[Context.components].use(old, 0, {
+    const fiber = root.use(old, 0, {
       async config(raw, validate) {
         if (this.runtime?.callback !== old.apply || raw !== 1) return validate(raw)
         await gate.promise

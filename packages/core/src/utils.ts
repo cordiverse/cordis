@@ -52,7 +52,17 @@ Object.defineProperties(ValidationError.prototype, {
   [kValidationError]: { value: true },
 })
 
+const RESERVED_WORDS = ['prototype', 'then']
+
+/** @internal */
+export function isSpecialProperty(prop: string) {
+  return RESERVED_WORDS.includes(prop)
+    || prop.startsWith('_')
+    || parseInt(prop).toString() === prop
+}
+
 export interface Tracker {
+  /** Resolve missing ordinary properties as services under this prefix. */
   associate?: string
   property?: string
   noShadow?: boolean
@@ -66,7 +76,6 @@ export const symbols = {
   // internal symbols
   shadow: Symbol.for('cordis.shadow'),
   caller: Symbol.for('cordis.caller'),
-  receiver: Symbol.for('cordis.receiver'),
   original: Symbol.for('cordis.original'),
   decorator: Symbol.for('cordis.decorator'),
   initHooks: Symbol.for('cordis.initHooks'),
@@ -230,8 +239,8 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       }
       // `ctx` rather than `useSite`, so that `ctx.foo.bar` and `ctx['foo:bar']` are
       // governed by the same def site
-      if (tracker.associate && useSite[symbols.services]['props'][`${tracker.associate}:${prop}`]) {
-        return Reflect.get(ctx, `${tracker.associate}:${prop}`, withProp(ctx, symbols.receiver, receiver))
+      if (tracker.associate && !Reflect.has(target, prop) && !isSpecialProperty(prop)) {
+        return Reflect.get(ctx, `${tracker.associate}:${prop}`)
       }
       let shadow: any, innerValue: any
       const desc = getPropertyDescriptor(target, prop)
@@ -258,11 +267,15 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       if (typeof prop === 'symbol') {
         return Reflect.set(target, prop, value, receiver)
       }
-      if (tracker.associate && useSite[symbols.services]['props'][`${tracker.associate}:${prop}`]) {
-        return Reflect.set(ctx, `${tracker.associate}:${prop}`, value, withProp(ctx, symbols.receiver, receiver))
+      if (tracker.associate && !Reflect.has(target, prop) && !isSpecialProperty(prop)) {
+        return Reflect.set(ctx, `${tracker.associate}:${prop}`, value)
       }
       const shadow = createShadow(useSite, target, tracker.property, receiver)
       return Reflect.set(target, prop, value, shadow)
+    },
+    has: (target, prop) => {
+      if (Reflect.has(target, prop)) return true
+      return !!tracker.associate && typeof prop === 'string' && !isSpecialProperty(prop) && `${tracker.associate}:${prop}` in ctx
     },
     apply: (target, thisArg, args) => {
       const receiver = tracker.noShadow

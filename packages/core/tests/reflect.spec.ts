@@ -26,22 +26,17 @@ describe('Reflect', () => {
     })
   })
 
-  it('service injection', async () => {
+  it('distinguishes services from context properties', async () => {
     const root = new Context()
-    root[Context.services].mixin('foo', ['bar'])
     await root.provide(['foo'], (ctx) => { ctx.set('foo', { bar: 1 }) })
 
-    // foo is a service
     expect(root.get('foo')).to.be.ok
-    // bar is a mixin
-    expect(root.get('bar')).to.be.undefined
-    // baz is a property
-    expect(root.extend({ baz: 1 }).get('baz')).to.be.undefined
-
-    await root.inject(['foo'], async (ctx) => {
-      await ctx.extend({ baz: 2 }).use((ctx) => {
-        expect((ctx as any).baz).to.equal(2)
-      })
+    await root.extend({ baz: 2 }).use((ctx) => {
+      const child = ctx as Context & { baz: number }
+      expect(child.baz).to.equal(2)
+      child.baz = 3
+      expect(child.baz).to.equal(3)
+      expect(ctx.get('baz')).to.be.undefined
     })
   })
 

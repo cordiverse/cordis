@@ -422,7 +422,7 @@ export class Spec {
       new SpecRuntime(this.ctx)
       return
     }
-    this._outerFiber = this.ctx[Context.components].use({
+    this._outerFiber = this.ctx.use({
       name: 'spec:inner',
       inject: this._inject,
       apply: (ctx: Context) => {

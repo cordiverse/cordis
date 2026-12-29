@@ -132,6 +132,7 @@ declare module '../src/reflect.ts' {
     counter: Counter
     events: EventService
     session: any
+    'session:answer': number
   }
 }
 

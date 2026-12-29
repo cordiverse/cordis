@@ -1087,7 +1087,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   }
 
   private _resolveImpl(name: string) {
-    const impl = this.ctx[symbols.services]['_getImpl'](name, true)
+    const impl = this.ctx[symbols.services]._getImpl(name)
     if (!impl) return
     try {
       if (impl.check && !impl.check.call(getTraceable(this.ctx, impl.value))) return
