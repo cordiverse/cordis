@@ -36,12 +36,15 @@ describe('Spec: isolate', () => {
       return dispose
     }), { inject: ['bar'] })
     modules.foo = foo
-    modules.bar = (ctx: Context, config: any = {}) => {
-      ctx.provide('bar', config)
+    modules.bar = {
+      provide: ['bar'],
+      apply(ctx: Context.Inject<never, 'bar'>, config: any = {}) {
+        ctx.bar = config
+      },
     }
     // a component that hosts the specs of its config, as a group does
     modules.group = (ctx: Context, config: SpecConfig[]) => {
-      for (const decl of config) ctx.plugin(Spec, decl)
+      for (const decl of config) ctx.isolate('spec').use(Spec, decl)
     }
   })
 
@@ -51,7 +54,7 @@ describe('Spec: isolate', () => {
   })
 
   async function mount(config: SpecConfig) {
-    const fiber = hosted.use(Spec, config)
+    const fiber = hosted.isolate('spec').use(Spec, config)
     // settle only the spec fiber without unwrapping the `Spec`
     await fiber.then(() => {})
     const spec = fiber.ctx[Spec.key]!
@@ -252,11 +255,14 @@ describe('Spec: isolate', () => {
       const gate = Promise.withResolvers<void>()
       const timeline: string[] = []
       const provided: any[] = []
-      modules.provider = (ctx: Context, config: any) => {
-        const value = { tag: config.tag }
-        provided.push(value)
-        ctx.provide('svc', value)
-        return () => { timeline.push(`closed: ${config.tag}`) }
+      modules.provider = {
+        provide: ['svc'],
+        apply(ctx: Context.Inject<never, 'svc'>, config: any) {
+          const value = { tag: config.tag }
+          provided.push(value)
+          ctx.svc = value
+          return () => { timeline.push(`closed: ${config.tag}`) }
+        },
       }
       const seen: any[] = []
       modules.consumer = Object.assign((ctx: Context) => {
@@ -287,8 +293,9 @@ describe('Spec: isolate', () => {
     })
 
     it('reports the service of each side when a provider moves to another realm', async () => {
-      modules.provider = (ctx: Context) => {
-        ctx.provide('svc', { tag: 'p' })
+      modules.provider = {
+        provide: ['svc'],
+        apply(ctx: Context.Inject<never, 'svc'>) { ctx.svc = { tag: 'p' } },
       }
       const { spec: provider } = await mount({ name: 'provider' })
       await sleep()
@@ -319,7 +326,7 @@ describe('Spec: isolate', () => {
           read = error
         }
       }
-      const fiber = hosted.use(Spec, { name: './worker', isolate: { 'std:fs': true } })
+      const fiber = hosted.isolate('spec').use(Spec, { name: './worker', isolate: { 'std:fs': true } })
       await fiber
       const spec = fiber.ctx[Spec.key]!
       await spec
@@ -335,12 +342,8 @@ describe('Spec: isolate', () => {
       modules.worker = (ctx: Context) => {
         seen.push((ctx as any).dep.read())
       }
-      root.provide('env', { ns: 'n1' })
-      await root.use(class Dep extends Service {
-        constructor(ctx: Context) {
-          super(ctx, 'dep')
-        }
-
+      await root.provide(['env'], (ctx) => { ctx.env = { ns: 'n1' } })
+      await root.use(class Dep extends Service.define({ provide: 'dep' }) {
         read() {
           return this[Service.resolveIntercept]()
         }
@@ -350,7 +353,7 @@ describe('Spec: isolate', () => {
       await root.inject(['env'], (ctx) => {
         ctx[Spec.hostKey] = { ctx: root as Context.Inject<'std:fs'> }
         for (const isolate of [undefined, { env: true as const }]) {
-          const fiber = ctx.use(Spec, {
+          const fiber = ctx.isolate('spec').use(Spec, {
             name: 'worker',
             inject: { dep: { ns: { __jsExpr: 'env.ns' } } },
             isolate,
@@ -367,9 +370,7 @@ describe('Spec: isolate', () => {
     })
 
     it('reloads the outer fiber with the implementation selected by a change of isolate', async () => {
-      modules.provider = (ctx: Context, config: any) => {
-        ctx.provide('bar', config)
-      }
+      modules.provider = modules.bar
       await mount({ name: 'provider', isolate: { bar: 'alpha' }, config: { value: 'alpha', off: false } })
       await mount({ name: 'provider', isolate: { bar: 'beta' }, config: { value: 'beta', off: true } })
       const worker = mock.fn()

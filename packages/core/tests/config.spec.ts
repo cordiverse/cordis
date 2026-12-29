@@ -268,7 +268,7 @@ describe('Fiber: validation and settlement', () => {
   it.each(['initial', 'update'])('releases dependencies without waiting for %s validation', async (phase) => {
     const active = phase === 'update'
     const root = new Context()
-    const provider = root.use(ctx => { ctx.provide('dep', {}) })
+    const provider = root.provide(['dep'], (ctx) => { ctx.dep = {} })
     await provider
     const gate = Promise.withResolvers<void>()
     const calls: unknown[] = []
@@ -286,10 +286,10 @@ describe('Fiber: validation and settlement', () => {
     expect(fiber.state).toBe(active ? FiberState.UPDATING : FiberState.VALIDATING)
     const waiter = fiber.settle()
     await provider.dispose()
-    expect(await waiter).toEqual({ state: FiberState.PENDING, missing: ['dep'] })
+    expect(await waiter).toEqual({ state: FiberState.PENDING, inject: ['dep'], provide: [] })
     expect(fiber.inertia).toBeUndefined()
     await expect(fiber).rejects.toMatchObject({ code: 'PENDING' })
-    root.provide('dep', {})
+    await root.provide(['dep'], (ctx) => { ctx.dep = {} })
     expect(fiber.state).toBe(FiberState.VALIDATING)
     gate.resolve()
     await fiber
@@ -303,7 +303,7 @@ describe('Fiber: validation and settlement', () => {
 describe('Fiber: concurrent updates', () => {
   it.each([false, true])('applies the latest config on the running instance (inject: %s)', async (inject) => {
     const root = new Context()
-    root.provide('foo', 1)
+    await root.provide(['foo'], (ctx) => { ctx.foo = 1 })
     const started = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
     const applied: number[] = []
@@ -595,7 +595,7 @@ describe('Fiber: concurrent updates', () => {
     await Promise.all([first, fiber.update({ value: 2 })])
     expect(fiber.state).to.equal(FiberState.PENDING)
     expect(applied).to.deep.equal([])
-    root.provide('foo', 'available')
+    await root.provide(['foo'], (ctx) => { ctx.foo = 'available' })
     await fiber
 
     expect(applied).to.deep.equal([2])
@@ -694,7 +694,7 @@ describe('Fiber: update failures and recovery', () => {
       apply(_ctx: Context, _value: number) {},
     }, 0)
     const pending = fiber.update(1)
-    expect(await fiber.settle()).toEqual({ state: FiberState.PENDING, missing: ['foo'] })
+    expect(await fiber.settle()).toEqual({ state: FiberState.PENDING, inject: ['foo'], provide: [] })
     gate.resolve()
     await setImmediate()
     // The failure is visible even before another update triggers a lifecycle decision.
@@ -704,7 +704,7 @@ describe('Fiber: update failures and recovery', () => {
     await expect(later).rejects.toBeInstanceOf(ValidationError)
     proposal.resolve()
     await expect(pending).rejects.toBeInstanceOf(ValidationError)
-    root.provide('foo', 1)
+    await root.provide(['foo'], (ctx) => { ctx.foo = 1 })
     await expect(fiber).rejects.toBe(failure)
     fiber.restart()
     await expect(fiber).rejects.toBe(failure)
@@ -752,12 +752,16 @@ describe('Fiber: update failures and recovery', () => {
     const entered = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
     let runs = 0
-    root.provide('dep', {})
-    const fiber = root.inject(['dep'], async (ctx) => {
-      if (runs++ === 0) throw new Error('initial failure')
-      ctx.provide('foo', { value: 1 })
-      entered.resolve()
-      await release.promise
+    await root.provide(['dep'], (ctx) => { ctx.dep = {} })
+    const fiber = root.use({
+      inject: ['dep'],
+      provide: ['foo'],
+      async apply(ctx) {
+        if (runs++ === 0) throw new Error('initial failure')
+        ctx.foo = { value: 1 }
+        entered.resolve()
+        await release.promise
+      },
     })
     await fiber.settle()
     expect(fiber.state).to.equal(FiberState.FAILED)
@@ -836,8 +840,8 @@ describe('Fiber: update listener errors', () => {
     const root = new Context()
     const errors = captureErrors(root)
     const release = Promise.withResolvers<void>()
-    const fiber = root.use(async (ctx) => {
-      ctx.provide('foo', { value: 1 })
+    const fiber = root.provide(['foo'], async (ctx) => {
+      ctx.foo = { value: 1 }
       await release.promise
     })
     const updating = Promise.resolve(fiber.update({}))

@@ -7,9 +7,6 @@
 ::: api cordis:Context#get
 :::
 
-::: api cordis:Context#provide
-:::
-
 ::: api cordis:Context#set
 :::
 

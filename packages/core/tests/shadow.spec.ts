@@ -216,10 +216,8 @@ describe('Traceable caller', () => {
     }
 
     const root = new Context()
-    await root.use((ctx) => {
-      new Probe(ctx.isolate('foo', first), 'first')
-      new Probe(ctx.isolate('foo', second), 'second')
-    })
+    await root.isolate('foo', first).use(Probe, 'first')
+    await root.isolate('foo', second).use(Probe, 'second')
     await root.isolate('foo', first).use(Relay)
     // The use site changes, while the definition sites of the relay and the
     // probe it injects stay in the first realm.
@@ -228,7 +226,7 @@ describe('Traceable caller', () => {
     await root.fiber.dispose()
   })
 
-  it('keeps unchecked access for services provided on the root ctx', async () => {
+  it('keeps unchecked access for objects created with the root ctx', async () => {
     class Inner extends Service {
       constructor(ctx: Context) {
         super(ctx, 'inner')
@@ -239,7 +237,7 @@ describe('Traceable caller', () => {
       }
     }
 
-    // provided outside the fiber system, so it can never declare `inject`
+    // The definition site is the root, which cannot declare `inject`.
     class Rooted {
       [Service.tracker] = {
         property: 'ctx',
@@ -254,7 +252,7 @@ describe('Traceable caller', () => {
 
     const root = new Context()
     await root.use(Inner)
-    root.provide('rooted', new Rooted(root))
+    await root.provide(['rooted'], (ctx) => { ctx.rooted = new Rooted(root) })
 
     expect((root['rooted'] as Rooted).probe()).toBe('hello')
   })
@@ -292,7 +290,7 @@ describe('Traceable caller', () => {
     }
 
     const root = new Context()
-    root.provide('probe', new Probe(root))
+    await root.provide(['probe'], (ctx) => { ctx.probe = new Probe(root) })
     await root.use(Outer)
 
     let result!: ReturnType<Outer['inspect']>

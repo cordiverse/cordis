@@ -836,8 +836,8 @@ describe('EventEmitter', () => {
       const root = new Context()
       const names: string[] = []
       root.on('internal/service', (name) => { names.push(name) }, { global: true })
-      await root.isolate('foo').use((ctx) => {
-        ctx.provide('foo', {})
+      await root.isolate('foo').provide(['foo'], (ctx) => {
+        ctx.foo = {}
       })
       expect(names).to.include('foo')
     })

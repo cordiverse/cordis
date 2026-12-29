@@ -138,6 +138,9 @@ function within(table: Dict<symbol> | null, boundary: Dict<symbol>, name: string
  * exposing `update()` to reconcile it and `then()` to await its settlement.
  */
 export class Spec {
+  /** Services provided by a `Spec` fiber. */
+  static readonly provide = ['spec'] as const
+
   /**
    * Context property symbol binding a `Spec` instance to its fiber context.
    * @experimental
@@ -174,8 +177,6 @@ export class Spec {
   private _baseUrl?: string
   /** The local realm: the symbol of each service isolated with `true`. */
   private _realm: Dict<symbol> = Object.create(null)
-  /** The realm in which this spec provides itself as the `spec` service. */
-  private _specRealm: symbol
   /** The resolved `inject`. */
   private _inject?: Dict
   /**
@@ -196,7 +197,7 @@ export class Spec {
   private _locate?: (path: PropertyKey[], offset?: number) => SourceLocation | undefined
 
   constructor(
-    ctx: Context,
+    ctx: Context.Inject<never, 'spec'>,
     /** Current declaration configuration managed by this spec. */
     public config: SpecConfig,
   ) {
@@ -208,26 +209,19 @@ export class Spec {
       this._locate = (path, offset) => host.locate!(this, path, offset)
     }
 
-    this._specRealm = Symbol('spec')
-    const isolate = Object.create(ctx[Context.isolate])
-    isolate.spec = this._specRealm
-    this.ctx = ctx.extend({ [Context.isolate]: isolate })
-
-    const self = this
-    // The disposers of an effect iterator are drained serially in reverse order,
-    // so the `spec` service is withdrawn after the inner fiber has unloaded.
-    ctx.effect(function* () {
-      yield self.ctx[Context.services].provide('spec', self)
+    this.ctx = ctx.extend({ [Context.isolate]: Object.create(ctx[Context.isolate]) })
+    ctx.spec = this
+    ctx.effect(() => {
       // on the context of the spec fiber, so that `fiber.ctx[Spec.key]` reads it
-      ctx[Spec.key] = self
+      ctx[Spec.key] = this
       // before the first evaluation, whose errors the host may locate
-      callHost(host, host.attach, self)
-      yield () => {
-        if (ctx[Spec.key] === self) delete ctx[Spec.key]
-        self._failure = undefined
-        self._stop()
-        const task = self._innerFiber?.settle().then(noop) ?? Promise.resolve()
-        callHost(host, host.detach, self, task)
+      callHost(host, host.attach, this)
+      return () => {
+        if (ctx[Spec.key] === this) delete ctx[Spec.key]
+        this._failure = undefined
+        this._stop()
+        const task = this._innerFiber?.settle().then(noop) ?? Promise.resolve()
+        callHost(host, host.detach, this, task)
         return task
       }
     }, 'spec')
@@ -459,12 +453,11 @@ export class Spec {
     // step 1: generate new isolate map
     const newMap: Dict<symbol> = Object.create(parent[Context.isolate])
     for (const [name, label] of Object.entries(this.config.isolate ?? {})) {
+      if (name === 'spec') continue
       newMap[name] = label === true
         ? this._realm[name] ??= Symbol(`${name}#${this.config.id ?? this.config.name}`)
         : accessGlobal(name, label)
     }
-    // the realm of the `spec` service is fixed, so it never takes part in the diff
-    newMap.spec = this._specRealm
 
     // step 2: generate service diff
     // `inside`: whether the provider resolves the name through the boundary
@@ -483,7 +476,6 @@ export class Spec {
           this.host.ctx.get('std:logger')?.warn(new Error(`expected service ${name} to be implemented`))
           continue
         }
-        // the provision context, which may isolate the name apart from its fiber
         const inside = within(impl.ctx[Context.isolate], oldMap, name)
         diff[name] = [oldMap[name], newMap[name], inside]
         if (!inside) break
@@ -514,7 +506,7 @@ export class Spec {
       for (const [name, symbols] of Object.entries(diff)) {
         if (symbols[side]) notifier = notifier.isolate(name, symbols[side])
       }
-      notifier[Context.services].notify(Object.keys(diff), (ctx, name) => {
+      notifier[Context.services].notifyInjectors(Object.keys(diff), (ctx, name) => {
         const [, , inside] = diff[name]
         const symbol = diff[name][side]
         return !!symbol && ctx[Context.isolate][name] === symbol && within(ctx[Context.isolate], oldMap, name) !== inside

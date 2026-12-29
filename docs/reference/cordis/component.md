@@ -10,6 +10,9 @@ A component is a function, a class or an object with an `apply` method that is i
 ::: api cordis:Context#inject
 :::
 
+::: api cordis:Context#provide
+:::
+
 ::: api code cordis:Component
 :::
 

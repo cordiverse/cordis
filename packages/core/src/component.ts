@@ -1,4 +1,4 @@
-import { defineProperty, Dict } from 'cosmokit'
+import { defineProperty, Dict, isNullable } from 'cosmokit'
 import { StandardSchemaV1 } from '@standard-schema/spec'
 import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
@@ -21,12 +21,9 @@ export type InjectKeys<T> =
   ? string extends K ? never : K & ServiceKeys
   : string extends keyof T ? never : keyof T & ServiceKeys
 
-export type Provide<M = Services> = (keyof M & string) | readonly (keyof M & string)[]
+export type Provide<M = Services> = readonly (keyof M & string)[]
 
-export type ProvideKeys<T> =
-  | T extends readonly (infer K)[]
-  ? string extends K ? never : K & ServiceKeys
-  : string extends T ? never : T & ServiceKeys
+export type ProvideKeys<T extends readonly string[]> = string extends T[number] ? never : T[number] & ServiceKeys
 
 export type ExactInject<T, M = Services> =
   | T extends readonly any[]
@@ -104,6 +101,33 @@ export namespace Inject {
   }
 }
 
+export namespace Provide {
+  /**
+   * Normalize a `Provide` declaration into an array of distinct service names in declaration order.
+   * Throws a `TypeError` for an invalid declaration.
+   * @experimental
+   */
+  export function resolve(provide: Provide<Dict> | null | undefined): readonly string[] {
+    if (isNullable(provide)) return []
+    if (!Array.isArray(provide)) throw new TypeError('provide must be an array of service names')
+    return [...new Set(provide)]
+  }
+}
+
+/** @internal */
+export function assertDisjoint(inject: Dict, provide: readonly string[]) {
+  for (const name of provide) {
+    if (name in inject) throw new TypeError(`cannot inject and provide the same service "${name}"`)
+  }
+}
+
+function resolveServices(component: Component) {
+  const inject = Inject.resolve(component.inject)
+  const provide = Provide.resolve(component.provide)
+  assertDisjoint(inject, provide)
+  return { inject, provide }
+}
+
 /**
  * A component definition passed to {@link Context.use}: a function, a class or an object with an `apply` method.
  *
@@ -146,9 +170,9 @@ export namespace Component {
      * @hidden
      */
     Config?: StandardSchemaV1<T, U>
-    /** Services provided by this component, as a service name or an array of service names. */
+    /** Services provided by this component; must be disjoint from `inject`. */
     provide?: P
-    /** Services required before the component activates, as an array of service names or a map from service name to interception metadata. */
+    /** Services required before the component activates, as an array of service names or a map from service name to interception metadata; must be disjoint from `provide`. */
     inject?: I
   }
 
@@ -230,17 +254,17 @@ export namespace Component {
   /** Define an object component with contextual typing and preserved component shape. */
   export function define<
     const P extends Provide = never,
-    const I extends Inject = never,
+    const I extends Inject<Omit<Services, ProvideKeys<P>>> = never,
     T = never,
     U = unknown,
     R = any,
   >(component: Omit<Component.Object<
     Context.Inject<InjectKeys<NoInfer<I>>, ProvideKeys<NoInfer<P>>>,
-    T, U, I & ExactInject<I>, P, R
+    T, U, I & ExactInject<I, Omit<Services, ProvideKeys<P>>>, P, R
   >, 'Config'>): {
     readonly name?: string
-    apply(ctx: Context.Inject<InjectKeys<I>, ProvideKeys<P>>, ...args: ConfigArgs<U>): R
-  } & ([P] extends [never] ? unknown : { readonly provide: P })
+    readonly apply: (this: void, ctx: Context.Inject<InjectKeys<I>, ProvideKeys<P>>, ...args: ConfigArgs<U>) => R
+  } & ([P] extends [never] ? unknown : { readonly provide: NoInfer<P> })
     & ([I] extends [never] ? unknown : { readonly inject: I })
     & ([T] extends [never] ? unknown : { readonly schema: StandardSchemaV1<T, U> }) {
     return component as any
@@ -248,7 +272,7 @@ export namespace Component {
 }
 
 declare module './context.ts' {
-  interface Context extends Pick<ComponentRegistry, 'inject' | 'use' | 'plugin'> {}
+  interface Context extends Pick<ComponentRegistry, 'inject' | 'provide' | 'use' | 'plugin'> {}
 }
 
 export namespace ComponentRegistry {
@@ -405,6 +429,7 @@ export class ComponentRegistry {
     if (!source) throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof oldComponent)
     const key = this.resolve(newComponent)
     if (!key) throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof newComponent)
+    const { inject, provide } = resolveServices(newComponent)
 
     // `next` is an implementation of its own again
     this._aliases.delete(key)
@@ -421,7 +446,7 @@ export class ComponentRegistry {
     target ??= this._create(key, newComponent)
 
     for (const fiber of fibers) {
-      fiber._replace(target, Inject.resolve(newComponent.inject))
+      fiber._replace(target, inject, provide)
     }
     return fibers
   }
@@ -463,17 +488,31 @@ export class ComponentRegistry {
   }
 
   /**
-   * Run `callback` as a child component whenever all services in `deps` are
+   * Run `callback` as a child component whenever all services in `names` are
    * available, unloading and re-running it when a dependency changes.
-   * Shorthand for `ctx.use({ inject: deps, apply: callback })`.
+   * Shorthand for `ctx.use({ inject: names, apply: callback })`.
    */
   inject<C extends Context | ComponentRegistry, const T extends Inject>(
     this: C,
-    deps: T & ExactInject<T>,
+    names: T & ExactInject<T>,
     callback: (ctx: Context.Inject<(keyof ThisContext<C> & ServiceKeys) | InjectKeys<T>>) => any,
   ): Fiber<void>
-  inject(deps: Inject<Dict>, callback: Component.Function<Context, void>): Fiber<void> {
-    return this.use({ inject: deps, apply: callback, name: callback.name })
+  inject(names: Inject<Dict>, callback: Component.Function<Context, void>): Fiber<void> {
+    return this.use({ inject: names, apply: callback, name: callback.name })
+  }
+
+  /**
+   * Run `callback` as a child component providing the services in `names`.
+   * Shorthand for `ctx.use({ provide: names, apply: callback })`.
+   * @experimental
+   */
+  provide<C extends Context | ComponentRegistry, const P extends Provide>(
+    this: C,
+    names: P,
+    callback: (ctx: Context.Inject<keyof ThisContext<C> & ServiceKeys, ProvideKeys<P>>) => any,
+  ): Fiber<void>
+  provide(names: Provide<Dict>, callback: Component.Function<Context, void>) {
+    return this.use({ provide: names, apply: callback, name: callback.name })
   }
 
   /**
@@ -528,7 +567,8 @@ export class ComponentRegistry {
     this.ctx.fiber.assertLive()
 
     const [callback, target] = forwarded
+    const { inject, provide } = resolveServices(target)
     const runtime = this._internal.get(callback) ?? this._create(callback, target)
-    return new Fiber(this.ctx, config, Inject.resolve(target.inject), runtime, { ...options, getStack })
+    return new Fiber(this.ctx, config, inject, provide, runtime, { ...options, getStack })
   }
 }
