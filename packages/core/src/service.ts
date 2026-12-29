@@ -93,7 +93,7 @@ export abstract class Service<C extends Context = Context, out T = never> {
   }
 
   /**
-   * Derive an instance inheriting from this service with `props` assigned, preserving callability when `[Service.invoke]` is defined.
+   * Derive an instance with `props` as own properties, preserving callability when `[Service.invoke]` is defined.
    * @experimental
    */
   protected [symbols.extend](props?: any) {
@@ -103,7 +103,8 @@ export abstract class Service<C extends Context = Context, out T = never> {
     } else {
       self = Object.create(this)
     }
-    return Object.assign(self, props)
+    if (props) Object.defineProperties(self, Object.getOwnPropertyDescriptors({ ...props }))
+    return self
   }
 
   /**

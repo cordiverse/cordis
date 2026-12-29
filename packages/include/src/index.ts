@@ -316,7 +316,7 @@ export class Include implements SpecHost {
     await this._readInitial()
     // the file changed during the initial read
     if (this.dirtyRead) this._drain()
-    const fiber = this.ctx[Context.components].use(Group, [], {
+    const fiber = this.ctx.use(Group, [], {
       getStack: this.ctx.fiber.options.getStack,
     }).ctx.fiber
     // the root group is disposed by `stop()`, after the pending changes are written

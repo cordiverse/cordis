@@ -75,6 +75,17 @@ describe('Service without static provide', () => {
     await root.fiber.dispose()
   })
 
+  it('rejects a reserved name when the constructor declares it', async () => {
+    class Invalid extends Service {
+      constructor(ctx: Context) {
+        super(ctx, 'use')
+      }
+    }
+    const root = new Context()
+    await expect(root.use(Invalid)).rejects.toThrow(TypeError)
+    await root.fiber.dispose()
+  })
+
   it('does not infer a slot for a nested constructor or override an explicit declaration', async () => {
     const root = new Context()
     class Explicit extends Legacy {

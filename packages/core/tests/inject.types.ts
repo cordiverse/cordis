@@ -183,24 +183,6 @@ export function checkInject(
     })
   })
 
-  root[Context.components].inject(['alpha'], (ctx) => {
-    ctx.alpha.ping()
-    // @ts-expect-error injected service via ComponentRegistry is readonly
-    ctx.alpha = both.alpha
-  })
-  root[Context.components].provide(['alpha', 'std:beta'], (ctx) => {
-    ctx.alpha = both.alpha
-    ctx.std.beta = { count: 1 }
-    // @ts-expect-error assigned value must match the provided service
-    ctx.std.beta = { count: '1' }
-    // @ts-expect-error undeclared service is inaccessible
-    void ctx.gamma
-  })
-  root[Context.components].use((ctx) => {
-    // @ts-expect-error ComponentRegistry.use inline fn gets minimal Context
-    void ctx.alpha
-  })
-
   root.inject({ alpha: { prefix: 'x' }, 'std:beta': null }, (ctx) => {
     ctx.alpha.ping()
     ctx.std.beta.count.toFixed()

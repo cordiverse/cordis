@@ -1,8 +1,8 @@
 import { Dict } from 'cosmokit'
 import { EventEmitter, Events, forwardInternal } from './events.ts'
-import { ServiceKeys, ServiceRegistry, Services } from './reflect.ts'
-import { ComponentRegistry, InjectKey } from './component.ts'
-import { getTraceable, symbols } from './utils.ts'
+import { locate, ServiceKeys, ServiceRegistry, Services } from './reflect.ts'
+import { Component, ComponentRegistry, ExactInject, Inject, InjectKey, InjectKeys, Provide, ProvideKeys } from './component.ts'
+import { buildStack, getTraceable, mixin, symbols } from './utils.ts'
 import { Fiber } from './fiber.ts'
 
 /**
@@ -13,41 +13,15 @@ export type Namespace<C, N extends string> = {
   [K in keyof C as K extends `${N}:${infer R}` ? R extends `${string}:${string}` ? never : R : never]: C[K]
 }
 
+type UseArgs<T> = [...Component.ConfigArgs<T>, options?: Fiber.Options]
+
 export namespace Context {
   /** Context narrowed with read-only injected services `I` and writable provided services `P`. */
   export type Inject<I extends ServiceKeys = never, P extends ServiceKeys = never> =
     Context & Readonly<Pick<Services, I>> & Pick<Services, P>
 }
 
-export interface Context {
-  /**
-   * The root context of the application, shared by all child contexts.
-   * @experimental
-   */
-  [symbols.root]: Context
-  /** Isolation map from service name to realm symbol. */
-  [symbols.isolate]: Dict<symbol>
-  /** Interception map from service name to interception metadata. */
-  [symbols.intercept]: Dict
-  /**
-   * Event bus, whose dispatch and subscription methods are mixed onto the context.
-   * @experimental
-   * @hidden
-   */
-  [symbols.events]: EventEmitter<Events>
-  /**
-   * Service registry.
-   * @experimental
-   */
-  [symbols.services]: ServiceRegistry
-  /**
-   * Component registry.
-   * @experimental
-   */
-  [symbols.components]: ComponentRegistry
-  /** Namespace proxy exposing `std:*` services. */
-  std: Namespace<this, 'std'>
-}
+export interface Context extends Pick<Fiber, 'effect'> {}
 
 /**
  * The context through which a component interacts with its environment.
@@ -94,7 +68,44 @@ export class Context {
   static {
     Context.is[Symbol.toPrimitive] = () => Symbol.for('cordis.is')
     Context.prototype[Context.is as any] = true
+    const std = Object.create(null)
+    std[symbols.tracker] = { associate: 'std' }
+    Object.defineProperty(this.prototype, 'std', { value: Object.freeze(std) })
+
+    mixin<Fiber>(this.prototype, 'fiber', ['effect'])
+    mixin<EventEmitter>(this.prototype, symbols.events, ['on', 'once', 'emit', 'parallel', 'bail', 'serial', 'waterfall'])
   }
+
+  /** The fiber associated with this context. */
+  declare readonly fiber: Fiber
+  /** Standard services available to the accessing context. */
+  declare readonly std: Namespace<this, 'std'>
+
+  /**
+   * The root context of the application, shared by all child contexts.
+   * @experimental
+   */
+  declare readonly [symbols.root]: Context
+  /** Isolation map from service name to realm symbol. */
+  declare readonly [symbols.isolate]: Dict<symbol>
+  /** Interception map from service name to interception metadata. */
+  declare readonly [symbols.intercept]: Dict
+  /**
+   * Event bus for context dispatch and subscription methods.
+   * @experimental
+   * @hidden
+   */
+  declare readonly [symbols.events]: EventEmitter<Events>
+  /**
+   * Service registry.
+   * @experimental
+   */
+  declare readonly [symbols.services]: ServiceRegistry
+  /**
+   * Component registry.
+   * @experimental
+   */
+  declare readonly [symbols.components]: ComponentRegistry
 
   /** Create a root context. */
   constructor() {
@@ -106,14 +117,124 @@ export class Context {
     this[symbols.services] = new ServiceRegistry(self)
     this[symbols.components] = new ComponentRegistry(self)
     this[symbols.events] = new EventEmitter(self, { register: forwardInternal })
-    this[symbols.services].namespace('std')
-    this.fiber['_disposables'].clear()
     return self
   }
 
   /** @hidden */
   [Symbol.for('nodejs.util.inspect.custom')]() {
     return `Context <${this.fiber.name}>`
+  }
+
+  /**
+   * Get a service value without requiring `inject`.
+   * - If no fiber provides the service in the current isolation realm, returns `undefined`.
+   * - If the providing fiber is {@link Fiber.isReady | ready}, returns the service.
+   * - If the calling fiber or one of its ancestors provides the service, or the calling code has the service injected,
+   *   returns the service.
+   * - Otherwise, returns `undefined`.
+   */
+  get<K extends string & keyof Services>(name: K): undefined | Services[K]
+  /** @hidden */
+  get(name: string): any
+  get(name: string) {
+    const impl = this[symbols.services]._getImpl(name, false)
+    if (!impl) return
+    if (!impl.ctx.fiber.isReady) {
+      const defSite = this[symbols.shadow] ?? this
+      if (locate(defSite, name)?.impl !== impl) return
+    }
+    return getTraceable(this, impl.value)
+  }
+
+  /**
+   * Replace the value of a service provided by the current fiber.
+   * Throws if `name` is not provided in the current realm or is provided by another fiber.
+   * @experimental
+   */
+  set<K extends string & keyof Services>(name: K, value: undefined | Services[K]): boolean
+  /** @hidden */
+  set(name: string, value: any): boolean
+  set(name: string, value: any) {
+    const impl = this[symbols.services]._getImpl(name, false)
+    if (!impl) {
+      throw new Error(`cannot set property "${name}" without provide`)
+    }
+    if (impl.ctx.fiber !== this.fiber) {
+      throw new Error(`cannot set property "${name}" in multiple fibers`)
+    }
+    impl.value = value
+    return true
+  }
+
+  /**
+   * Run `callback` as a child component whenever all services in `names` are
+   * available, unloading and re-running it when a dependency changes.
+   * Shorthand for `ctx.use({ inject: names, apply: callback })`.
+   */
+  inject<const I extends Inject>(
+    names: I & ExactInject<I>,
+    callback: (ctx: Context.Inject<(keyof this & ServiceKeys) | InjectKeys<I>>) => any,
+  ): Fiber<void>
+  inject(names: Inject<Dict>, callback: Component.Function<Context, void>): Fiber<void> {
+    return this.use({ inject: names, apply: callback, name: callback.name })
+  }
+
+  /**
+   * Run `callback` as a child component providing the services in `names`.
+   * Shorthand for `ctx.use({ provide: names, apply: callback })`.
+   * @experimental
+   */
+  provide<const P extends Provide>(
+    names: P,
+    callback: (ctx: Context.Inject<keyof this & ServiceKeys, ProvideKeys<P>>) => any,
+  ): Fiber<void>
+  provide(names: Provide<Dict>, callback: Component.Function<Context, void>) {
+    return this.use({ provide: names, apply: callback, name: callback.name })
+  }
+
+  /**
+   * @deprecated Use {@linkcode Context.use} instead.
+   * @hidden
+   */
+  plugin<F extends Component>(component: F, ...args: UseArgs<Component.Config<F>>): Fiber<Component.Instance<F>>
+  plugin(component: Component, config?: any, options?: Fiber.Options) {
+    return this.use(component, config, options)
+  }
+
+  /**
+   * Instantiate `component` in the current context and return its {@linkcode Fiber}.
+   * Awaiting the returned fiber waits until it settles; see {@link Fiber.then}.
+   * @hidden
+   */
+  use<
+    const P extends Provide<Dict> = never,
+    const I extends Inject<Dict> = never,
+    T = never,
+    U = unknown,
+  >(
+    component: Component.Function<
+      Context.Inject<(keyof this & ServiceKeys) | InjectKeys<NoInfer<I>>, ProvideKeys<NoInfer<P>>>,
+      T, U, I, P
+    >,
+    ...args: UseArgs<[T] extends [never] ? NoInfer<U> : NoInfer<T>>
+  ): Fiber<void>
+  /** @hidden */
+  use<
+    const P extends Provide<Dict> = never,
+    const I extends Inject<Dict> = never,
+    T = never,
+    U = unknown,
+  >(
+    component: Component.Object<
+      Context.Inject<(keyof this & ServiceKeys) | InjectKeys<NoInfer<I>>, ProvideKeys<NoInfer<P>>>,
+      T, U, I, P
+    >,
+    ...args: UseArgs<[T] extends [never] ? NoInfer<U> : NoInfer<T>>
+  ): Fiber<void>
+  use<F extends Component>(component: F, ...args: UseArgs<Component.Config<F>>): Fiber<Component.Instance<F>>
+  use(component: Component, config?: any, options: Fiber.Options = {}) {
+    const getStack = options.getStack ?? buildStack(Context.prototype.use)
+    return this[symbols.components]._use(component, config, { ...options, getStack })
   }
 
   /**

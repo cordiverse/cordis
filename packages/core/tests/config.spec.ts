@@ -51,7 +51,7 @@ describe('Fiber: config validation', () => {
   it('awaits the custom validator and schema before executing a generator, retaining the raw input', async () => {
     const root = new Context()
     const events: number[] = []
-    const fiber = root[Context.components].use({
+    const fiber = root.use({
       Config: schema(async value => ({ value: Number(value) * 2 })),
       async *apply(_ctx: Context, value: number) {
         events.push(value)
@@ -399,7 +399,7 @@ describe('Fiber: concurrent updates', () => {
     const committed: number[] = []
     const applied: number[] = []
     const calls: unknown[] = []
-    const fiber = root[Context.components].use({
+    const fiber = root.use({
       Config: schema(async value => {
         calls.push(value)
         if (value === 1) await first.promise
@@ -803,7 +803,7 @@ describe('Fiber: update listener errors', () => {
     const errors = captureErrors(root)
     const applied: number[] = []
     const commit = mock.fn()
-    const fiber = root[Context.components].use((ctx: Context, config: { value: number }) => {
+    const fiber = root.use((ctx: Context, config: { value: number }) => {
       applied.push(config.value)
       ctx.fiber.on('update', async (config, next) => {
         if (mode !== 'before next') await next()
@@ -996,7 +996,7 @@ describe('Fiber: update validation and commit', () => {
     const release = Promise.withResolvers<void>()
     const applied: number[] = []
     const commit = mock.fn()
-    const fiber = root[Context.components].use({
+    const fiber = root.use({
       Config,
       apply(_ctx: Context, config: { value: number }) {
         applied.push(config.value)
@@ -1028,7 +1028,7 @@ describe('Fiber: update validation and commit', () => {
     const failure = new Error('initial failure')
     const applied: number[] = []
     const commit = mock.fn()
-    const fiber = root[Context.components].use({
+    const fiber = root.use({
       Config,
       apply(_ctx: Context, config: { value: number }) {
         applied.push(config.value)
@@ -1060,7 +1060,7 @@ describe('Fiber: update validation and commit', () => {
     const root = new Context()
     const received: number[] = []
     const commit = mock.fn()
-    const fiber = root[Context.components].use({
+    const fiber = root.use({
       Config,
       apply(ctx: Context) {
         ctx.fiber.on('update', (config: { value: number }) => { received.push(config.value) })
@@ -1092,7 +1092,7 @@ describe('Fiber: update validation and commit', () => {
     const release = Promise.withResolvers<void>()
     const received: number[] = []
     const commit = mock.fn()
-    const fiber = root[Context.components].use({
+    const fiber = root.use({
       Config,
       apply(ctx: Context) {
         ctx.fiber.on('update', async (config: { value: number }) => {
@@ -1135,7 +1135,7 @@ describe('Fiber: update validation and commit', () => {
     const root = new Context()
     const applied: number[] = []
     const commit = mock.fn()
-    const fiber = root[Context.components].use({
+    const fiber = root.use({
       inject: ['foo'],
       Config,
       apply(_ctx: Context, config: { value: number }) {
@@ -1160,7 +1160,7 @@ describe('Fiber: update validation and commit', () => {
     const commit = mode === 'throws'
       ? () => { throw new Error('commit failed') }
       : async () => { throw new Error('commit failed') }
-    const fiber = root[Context.components].use((ctx: Context) => {
+    const fiber = root.use((ctx: Context) => {
       ctx.fiber.on('update', () => {})
     }, { value: 0 }, { commit })
     await fiber

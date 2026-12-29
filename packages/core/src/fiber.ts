@@ -1,16 +1,9 @@
 import { Awaitable, Dict, isNullable } from 'cosmokit'
 import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
-import { assertDisjoint, Component, Inject } from './component.ts'
-import { boundary, buildStack, enhanceStack, getTraceable, isConstructor, isObject, SuppressedError, symbols, tryAwaitable, ValidationError } from './utils.ts'
+import { assertDisjoint, Component, Inject, Provide } from './component.ts'
+import { boundary, buildStack, enhanceStack, getTraceable, isConstructor, isObject, mixin, SuppressedError, symbols, tryAwaitable, ValidationError } from './utils.ts'
 import { Impl } from './reflect.ts'
-
-declare module './context.ts' {
-  export interface Context extends Pick<Fiber, 'effect'> {
-    /** The fiber associated with this context. */
-    fiber: Fiber
-  }
-}
 
 export interface AsyncDisposable<T extends Awaitable<void> = Awaitable<void>> extends PromiseLike<() => T> {
   (): T
@@ -278,7 +271,7 @@ export interface Fiber<T = unknown> extends Pick<EventEmitter<Fiber.Events>, 'on
  */
 export class Fiber<T = unknown> implements PromiseLike<T> {
   static {
-    EventEmitter.mixin(this.prototype, '_events', ['on'])
+    mixin<EventEmitter>(this.prototype, '_events', ['on'])
     boundary(this.prototype._load)
     boundary(this.prototype._validate)
   }
@@ -745,9 +738,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
       this._failure = undefined
     }
 
-    const released = this._disposed || (this._provideDirty && !this._failure)
-      ? this._syncProvide()
-      : undefined
+    const released = this._disposed || this._provideDirty ? this._syncProvide() : undefined
     const validation = this._validation
     if (this._disposed || !this._provisions || !this._committable()) {
       this._settle()
@@ -998,7 +989,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     this._controller?.signal.throwIfAborted()
     if (this._provide.length) return
 
-    const provide = [name]
+    const provide = Provide.resolve([name])
     assertDisjoint(this._inject, provide)
     const next = this.ctx[symbols.services]._acquire(provide)
     this._setProvide(provide)
@@ -1024,15 +1015,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   private _syncProvide() {
     const services = this.ctx[symbols.services]
     const prev = this._provisions
-    let next: Dict<Impl> | undefined
-    let failure: { reason: unknown } | undefined
-    if (!this._disposed) {
-      try {
-        next = services._acquire(this._provide, prev)
-      } catch (reason) {
-        failure = { reason }
-      }
-    }
+    const next = this._disposed ? undefined : services._acquire(this._provide, prev)
     let released: Map<string, symbol> | undefined
     for (const name in prev) {
       const impl = prev[name]
@@ -1041,8 +1024,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
       }
     }
     this._provisions = next
-    this._provideDirty = !!failure
-    if (failure) this._fail(failure.reason, this._runner.epoch)
+    this._provideDirty = false
     return released
   }
 
@@ -1087,7 +1069,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   }
 
   private _resolveImpl(name: string) {
-    const impl = this.ctx[symbols.services]['_getImpl'](name, true)
+    const impl = this.ctx[symbols.services]._getImpl(name)
     if (!impl) return
     try {
       if (impl.check && !impl.check.call(getTraceable(this.ctx, impl.value))) return

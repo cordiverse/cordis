@@ -1,4 +1,4 @@
-import { EventEmitter, Service } from 'cordis'
+import { EventEmitter, mixin, Service } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { Awaitable, Binary, defineProperty, Dict, isNullable } from 'cosmokit'
 import { createRequire, isBuiltin } from 'node:module'
@@ -302,7 +302,7 @@ export class Http extends Service.define({
   private static _undici: typeof import('undici')
 
   static {
-    EventEmitter.mixin(this.prototype, '_events', ['on'])
+    mixin<EventEmitter>(this.prototype, '_events', ['on'])
 
     const require = createRequire(import.meta.url)
     try {
