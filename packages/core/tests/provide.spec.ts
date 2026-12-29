@@ -225,6 +225,24 @@ describe('fiber-scoped provision', () => {
     await root.fiber.dispose()
   })
 
+  it('rejects reserved names before registering or replacing a component', async () => {
+    const root = new Context()
+    const registry = root[Context.components]
+    const old = { provide: ['foo'], apply() {} }
+    const owner = root.use(old)
+    await owner
+    const invalid = { provide: ['foo', 'std'], apply() {} }
+    expect(() => root.use(invalid)).toThrow(TypeError)
+    expect(() => registry.replace(old, invalid)).toThrow(TypeError)
+    expect(registry.has(invalid)).toBe(false)
+    expect(registry.get(old)).toBe(owner.runtime)
+    expect(owner.provide).toEqual(['foo'])
+    expect(() => owner.setInject(['fiber'])).toThrow(TypeError)
+    expect(owner.inject).toEqual({})
+    expect(owner.state).toBe(FiberState.ACTIVE)
+    await root.fiber.dispose()
+  })
+
   it('validates inject and provide declarations in resolve()', () => {
     expect(Inject.resolve(undefined)).toEqual({})
     expect(Inject.resolve(null)).toEqual({})
@@ -236,6 +254,11 @@ describe('fiber-scoped provision', () => {
     }
     for (const invalid of [false, 0, '', 'foo', {}, () => {}, ['foo', 123]]) {
       expect(() => Provide.resolve(invalid as any)).toThrow(TypeError)
+    }
+    for (const name of ['fiber', 'std', 'get', 'extend', 'effect', 'on', 'toString']) {
+      expect(() => Inject.resolve([name])).toThrow(TypeError)
+      expect(() => Inject.resolve({ [name]: null })).toThrow(TypeError)
+      expect(() => Provide.resolve([name])).toThrow(TypeError)
     }
   })
 

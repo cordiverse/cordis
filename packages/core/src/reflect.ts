@@ -268,10 +268,9 @@ export class ServiceRegistry {
   _acquire(names: readonly string[], existing?: Dict<Impl>): Dict<Impl> | undefined {
     const ctx = this.ctx
     const { store } = this
-    // Check every name before installing any slot, even if one is already occupied.
+    // Declare all names even when the fiber must wait for a slot.
     let occupied = false
     for (const name of names) {
-      if (name === 'std') throw new Error('property "std" is reserved')
       ctx[symbols.root][symbols.isolate][name] ??= Symbol(name)
       const impl = store[ctx[symbols.isolate][name]]
       if (impl && impl !== existing?.[name]) occupied = true

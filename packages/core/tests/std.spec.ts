@@ -147,11 +147,10 @@ describe('Standard namespace', () => {
     expect(config).to.deep.equal({ value: 2 })
   })
 
-  it('reserved name', async () => {
+  it('does not allow replacing the standard namespace', async () => {
     const root = new Context()
     await root.use((ctx) => {
       expect(() => (ctx as any).std = {}).to.throw()
     })
-    await expect(root.use({ provide: ['std'], apply() {} })).rejects.toThrow()
   })
 })

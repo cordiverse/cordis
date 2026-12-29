@@ -66,17 +66,23 @@ export function Inject<K extends InjectKey>(name: K, config?: Services[K] extend
   }
 }
 
+function assertServiceName(name: string) {
+  // Every context has a fiber, but the root and its children define it on instances.
+  if (name === 'fiber' || name in Context.prototype) throw new TypeError(`reserved service name "${name}"`)
+}
+
 export namespace Inject {
   /**
    * Normalize an array, object or decorator-inherited `Inject` declaration into
    * a plain map from service name to intercept metadata (or `null`).
-   * Throws a `TypeError` for an invalid declaration.
+   * Throws a `TypeError` for an invalid declaration or a reserved name (`fiber` or a property of `Context.prototype`).
    */
   export function resolve(inject: Inject<Dict> | null | undefined, result: Dict = Object.create(null)) {
     if (isNullable(inject)) return result
     if (Array.isArray(inject)) {
       for (const name of inject) {
         if (typeof name !== 'string') throw new TypeError('inject must be an array of service names or an object')
+        assertServiceName(name)
         result[name] = null
       }
     } else if (typeof inject === 'object') {
@@ -84,6 +90,7 @@ export namespace Inject {
         resolve(Object.getPrototypeOf(inject), result)
       }
       for (const name of Object.keys(inject)) {
+        assertServiceName(name)
         result[name] = inject[name] ?? null
       }
     } else {
@@ -96,7 +103,7 @@ export namespace Inject {
 export namespace Provide {
   /**
    * Normalize a `Provide` declaration into an array of distinct service names in declaration order.
-   * Throws a `TypeError` for an invalid declaration.
+   * Throws a `TypeError` for an invalid declaration or a reserved name (`fiber` or a property of `Context.prototype`).
    * @experimental
    */
   export function resolve(provide: Provide<Dict> | null | undefined): readonly string[] {
@@ -104,6 +111,7 @@ export namespace Provide {
     if (!Array.isArray(provide)) throw new TypeError('provide must be an array of service names')
     for (const name of provide) {
       if (typeof name !== 'string') throw new TypeError('provide must be an array of service names')
+      assertServiceName(name)
     }
     return [...new Set(provide)]
   }
