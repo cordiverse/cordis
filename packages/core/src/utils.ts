@@ -205,22 +205,52 @@ function createShadow(useSite: Context, target: any, property: string | undefine
   return withProp(receiver, property, useSite.extend({ [symbols.shadow]: defSite }))
 }
 
+const methodCache = new WeakMap<object, WeakMap<Function, Function>>()
+
 function createShadowMethod(ctx: Context, value: any, outer: any, shadow: {}) {
-  return new Proxy(value, {
+  let byFn = methodCache.get(shadow)
+  const cached = byFn?.get(value)
+  if (cached) return cached
+  const wrapped = new Proxy(value, {
     apply: (target, thisArg, args) => {
       if (thisArg === outer) thisArg = shadow
       return getTraceable(ctx, Reflect.apply(target, thisArg, args))
     },
   })
+  if (!byFn) methodCache.set(shadow, byFn = new WeakMap())
+  byFn.set(value, wrapped)
+  return wrapped
 }
+
+const traceableCache = new WeakMap<Context, WeakMap<object, { tracker: Tracker; proxy: any }>>()
 
 // `ctx` may be a shadow, i.e. a pair of:
 // - def site: where the accessing code was defined, governs service resolution
 // - use site: where the service is consumed, governs intercept, isolate and effects
 function createTraceable(ctx: Context, value: any, tracker: Tracker) {
+  let byTarget = traceableCache.get(ctx)
+  const cached = byTarget?.get(value)
+  if (cached && cached.tracker === tracker) return cached.proxy
+
   const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
   const useSite = getUseSite(ctx)
-  const proxy = new Proxy(value, {
+  const serviceProps = tracker.associate ? useSite[symbols.services]?.['props'] : undefined
+  let shadowCache: any, shadowDefProp: any
+  const getShadow = (receiver: any) => {
+    if (receiver !== proxy && (!shadowCache || receiver !== shadowCache)) {
+      return createShadow(useSite, value, tracker.property, receiver)
+    }
+    const defProp = tracker.property && getPropertyDescriptor(value, tracker.property)?.value
+    if (!defProp) {
+      shadowCache = shadowDefProp = undefined
+      return proxy
+    }
+    if (shadowCache && defProp === shadowDefProp) return shadowCache
+    shadowDefProp = defProp
+    return shadowCache = createShadow(useSite, value, tracker.property, proxy)
+  }
+
+  const proxy: any = new Proxy(value, {
     get: (target, prop, receiver) => {
       if (prop === symbols.original) return target
       if (prop === symbols.caller) return defSite
@@ -230,7 +260,7 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       }
       // `ctx` rather than `useSite`, so that `ctx.foo.bar` and `ctx['foo:bar']` are
       // governed by the same def site
-      if (tracker.associate && useSite[symbols.services]['props'][`${tracker.associate}:${prop}`]) {
+      if (serviceProps?.[`${tracker.associate}:${prop}`]) {
         return Reflect.get(ctx, `${tracker.associate}:${prop}`, withProp(ctx, symbols.receiver, receiver))
       }
       let shadow: any, innerValue: any
@@ -238,15 +268,16 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       if (desc && 'value' in desc) {
         innerValue = desc.value
       } else {
-        shadow = createShadow(useSite, target, tracker.property, receiver)
+        shadow = getShadow(receiver)
         innerValue = Reflect.get(target, prop, shadow)
       }
       const innerTracker = innerValue?.[symbols.tracker]
       if (innerTracker) {
         return createTraceable(useSite, innerValue, innerTracker)
       } else if (!tracker.noShadow && typeof innerValue === 'function') {
-        shadow ??= createShadow(useSite, target, tracker.property, receiver)
-        return createShadowMethod(useSite, innerValue, receiver, shadow)
+        shadow ??= getShadow(receiver)
+        const outer = receiver === shadowCache ? proxy : receiver
+        return createShadowMethod(useSite, innerValue, outer, shadow)
       } else {
         return innerValue
       }
@@ -258,19 +289,21 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       if (typeof prop === 'symbol') {
         return Reflect.set(target, prop, value, receiver)
       }
-      if (tracker.associate && useSite[symbols.services]['props'][`${tracker.associate}:${prop}`]) {
+      if (serviceProps?.[`${tracker.associate}:${prop}`]) {
         return Reflect.set(ctx, `${tracker.associate}:${prop}`, value, withProp(ctx, symbols.receiver, receiver))
       }
-      const shadow = createShadow(useSite, target, tracker.property, receiver)
+      const shadow = getShadow(receiver)
       return Reflect.set(target, prop, value, shadow)
     },
     apply: (target, thisArg, args) => {
       const receiver = tracker.noShadow
         ? proxy
-        : createShadow(useSite, target, tracker.property, proxy)
+        : getShadow(proxy)
       return applyTraceable(receiver, target, thisArg, args)
     },
   })
+  if (!byTarget) traceableCache.set(ctx, byTarget = new WeakMap())
+  byTarget.set(value, { tracker, proxy })
   return proxy
 }
 
