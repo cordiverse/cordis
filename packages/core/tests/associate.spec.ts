@@ -129,21 +129,6 @@ describe('Association', () => {
     })
   })
 
-  it('defines extension properties on the derived instance', async () => {
-    class Foo extends Service.define({ provide: 'foo' }) {
-      extend() {
-        return this[Service.extend]({ bar: 1 })
-      }
-    }
-
-    const root = new Context()
-    await root.use(Foo)
-    await root.inject(['foo'], ({ foo }) => {
-      expect(foo.extend().bar).to.equal(1)
-      expect('bar' in foo).to.equal(false)
-    })
-  })
-
   it('associated access follows the service fiber', async () => {
     class Foo extends Service {
       constructor(ctx: Context) {

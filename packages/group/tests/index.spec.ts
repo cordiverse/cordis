@@ -57,7 +57,7 @@ describe('Group', () => {
     })
     modules.group = Group
     for (const name of ['a', 'b', 'c']) modules[name] = record(name)
-    hosted = root.extend({
+    hosted = Context.extend(root, {
       [Spec.hostKey]: {
         ctx: root,
         report(type, fiber, spec) {

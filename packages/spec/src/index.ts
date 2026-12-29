@@ -209,7 +209,7 @@ export class Spec {
       this._locate = (path, offset) => host.locate!(this, path, offset)
     }
 
-    this.ctx = ctx.extend({ [Context.isolate]: Object.create(ctx[Context.isolate]) })
+    this.ctx = Context.extend(ctx, { [Context.isolate]: Object.create(ctx[Context.isolate]) })
     ctx.spec = this
     ctx.effect(() => {
       // on the context of the spec fiber, so that `fiber.ctx[Spec.key]` reads it

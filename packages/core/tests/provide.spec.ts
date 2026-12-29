@@ -255,7 +255,7 @@ describe('fiber-scoped provision', () => {
     for (const invalid of [false, 0, '', 'foo', {}, () => {}, ['foo', 123]]) {
       expect(() => Provide.resolve(invalid as any)).toThrow(TypeError)
     }
-    for (const name of ['fiber', 'std', 'get', 'extend', 'effect', 'on', 'toString']) {
+    for (const name of ['fiber', 'std', 'get', 'effect', 'on', 'toString']) {
       expect(() => Inject.resolve([name])).toThrow(TypeError)
       expect(() => Inject.resolve({ [name]: null })).toThrow(TypeError)
       expect(() => Provide.resolve([name])).toThrow(TypeError)

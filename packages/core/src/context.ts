@@ -65,6 +65,17 @@ export class Context {
     return !!value?.[Context.is as any]
   }
 
+  /**
+   * Create a child context inheriting from `ctx` with the own properties of
+   * `meta` shadowing inherited ones, without mutating the parent.
+   */
+  static extend<C extends Context>(ctx: C, meta = {}): C {
+    const shadow = Reflect.getOwnPropertyDescriptor(ctx, symbols.shadow)?.value
+    const self = Object.create(getTraceable(ctx, ctx), Object.getOwnPropertyDescriptors(meta))
+    if (!shadow) return self
+    return Object.assign(Object.create(self), { [symbols.shadow]: shadow })
+  }
+
   static {
     Context.is[Symbol.toPrimitive] = () => Symbol.for('cordis.is')
     Context.prototype[Context.is as any] = true
@@ -238,20 +249,6 @@ export class Context {
   }
 
   /**
-   * Create a child context inheriting from this context with own properties of
-   * `meta` shadowing inherited ones, without mutating the parent.
-   */
-  extend(meta = {}): this {
-    const shadow = Reflect.getOwnPropertyDescriptor(this, symbols.shadow)?.value
-    const self = Object.create(getTraceable(this, this))
-    for (const prop of Reflect.ownKeys(meta)) {
-      Object.defineProperty(self, prop, Reflect.getOwnPropertyDescriptor(meta, prop)!)
-    }
-    if (!shadow) return self
-    return Object.assign(Object.create(self), { [symbols.shadow]: shadow })
-  }
-
-  /**
    * Create a child context with an isolated realm for service `name`.
    *
    * - Reads, writes and provisions of `name` beneath the returned context resolve against `label` (a fresh unique symbol when omitted).
@@ -261,7 +258,7 @@ export class Context {
   isolate<K extends string>(name: K, label?: symbol): Context & Omit<Pick<this, keyof this & ServiceKeys>, K> {
     const shadow = Object.create(this[symbols.isolate])
     shadow[name] = label ?? Symbol(name)
-    return this.extend({ [symbols.isolate]: shadow }) as any
+    return Context.extend(this, { [symbols.isolate]: shadow }) as any
   }
 
   /**
@@ -274,6 +271,6 @@ export class Context {
   intercept(name: string, config: any) {
     const intercept = Object.create(this[symbols.intercept])
     intercept[name] = config
-    return this.extend({ [symbols.intercept]: intercept })
+    return Context.extend(this, { [symbols.intercept]: intercept })
   }
 }

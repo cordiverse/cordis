@@ -31,7 +31,7 @@ describe('Reflect', () => {
     await root.provide(['foo'], (ctx) => { ctx.set('foo', { bar: 1 }) })
 
     expect(root.get('foo')).to.be.ok
-    await root.extend({ baz: 2 }).use((ctx) => {
+    await Context.extend(root, { baz: 2 }).use((ctx) => {
       const child = ctx as Context & { baz: number }
       expect(child.baz).to.equal(2)
       child.baz = 3

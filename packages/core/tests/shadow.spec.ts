@@ -403,7 +403,7 @@ describe('Traceable caller', () => {
       }
 
       derive() {
-        const derived = this.ctx.extend({ tag: 'derived' })
+        const derived = Context.extend(this.ctx, { tag: 'derived' })
         return {
           tag: (derived as any).tag,
           caller: (derived['inner'] as Inner).inspect(),

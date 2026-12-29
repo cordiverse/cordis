@@ -50,7 +50,7 @@ export async function start(config: Config) {
   await ctx.use(Fs, { baseUrl: config.baseUrl })
   await ctx.use(NodeFs)
   if (config.prelude?.length) {
-    const hosted = ctx.extend({ [Spec.hostKey]: { ctx } })
+    const hosted = Context.extend(ctx, { [Spec.hostKey]: { ctx } })
     for (const item of config.prelude) {
       await hosted.isolate('spec').use(Spec, item)
     }

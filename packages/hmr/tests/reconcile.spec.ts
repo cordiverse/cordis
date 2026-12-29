@@ -89,7 +89,7 @@ describe('Hmr.reconcile', () => {
   }
 
   async function mount(config: { name: string; inject?: string[] }) {
-    const f = ctx.extend({ [Spec.hostKey]: { ctx } }).isolate('spec').use(Spec, config)
+    const f = Context.extend(ctx, { [Spec.hostKey]: { ctx } }).isolate('spec').use(Spec, config)
     specs.push(f)
     await Promise.resolve(f).catch(() => {})
     // wrapped so the async function does not unwrap the thenable `Spec`

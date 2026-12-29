@@ -25,11 +25,6 @@ export abstract class Service<C extends Context = Context, out T = never> {
    */
   static readonly metadata: unique symbol = symbols.metadata
   /**
-   * Symbol key for the protected helper that derives an extended service instance.
-   * @experimental
-   */
-  static readonly extend: unique symbol = symbols.extend
-  /**
    * Symbol key for context-tracing metadata attached to tracked objects.
    * @experimental
    * @hidden
@@ -90,21 +85,6 @@ export abstract class Service<C extends Context = Context, out T = never> {
    */
   protected [symbols.filter](ctx: Context) {
     return ctx[symbols.isolate][this.name] === this.ctx[symbols.isolate][this.name]
-  }
-
-  /**
-   * Derive an instance with `props` as own properties, preserving callability when `[Service.invoke]` is defined.
-   * @experimental
-   */
-  protected [symbols.extend](props?: any) {
-    let self: any
-    if (this[Service.invoke]) {
-      self = createCallable(this.name, this, this[symbols.tracker])
-    } else {
-      self = Object.create(this)
-    }
-    if (props) Object.defineProperties(self, Object.getOwnPropertyDescriptors({ ...props }))
-    return self
   }
 
   /**

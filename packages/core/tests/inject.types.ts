@@ -75,15 +75,15 @@ export function checkInject(
 
   const dynName: string = 'alpha'
   const isoDyn = both.isolate(dynName)
-  isoDyn.extend()
+  Context.extend(isoDyn)
   // @ts-expect-error dynamic isolate strips all injected services
   void isoDyn.alpha
 
   // Read/write capability transitions across child contexts
   const mixed = null as unknown as Context.Inject<'alpha', 'std:beta'>
 
-  // extend() preserves (I, P)
-  const extended = mixed.extend()
+  // Context.extend() preserves (I, P)
+  const extended = Context.extend(mixed)
   extended.alpha.ping()
   extended.std.beta = mixed.std.beta
   // @ts-expect-error extend keeps injected service readonly

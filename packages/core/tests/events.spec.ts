@@ -370,7 +370,7 @@ describe('Events', () => {
     const { root } = await setup()
     await root.events.emitAsync(event)
     const callback = mock.fn()
-    root.extend(new Filter(true)).events.on(event, callback)
+    Context.extend(root, new Filter(true)).events.on(event, callback)
 
     await root.events.emitAsync(event)
     expect(callback.mock.calls).to.have.length(1)
@@ -413,7 +413,7 @@ describe('Events', () => {
     const { root } = await setup()
     root.events.emit(event)
     const callback = mock.fn()
-    root.extend(new Filter(true)).events.on(event, callback)
+    Context.extend(root, new Filter(true)).events.on(event, callback)
 
     root.events.emit(event)
     expect(callback.mock.calls).to.have.length(1)
@@ -502,7 +502,7 @@ describe('Events', () => {
     const { root } = await setup()
     root.events.bailAsync(event)
     const callback = mock.fn<(...args: any[]) => any>()
-    root.extend(new Filter(true)).events.on(event, callback)
+    Context.extend(root, new Filter(true)).events.on(event, callback)
 
     root.events.bailAsync(event)
     expect(callback.mock.calls).to.have.length(1)
@@ -529,7 +529,7 @@ describe('Events', () => {
     const { root } = await setup()
     root.events.bail(event)
     const callback = mock.fn<(...args: any[]) => any>()
-    root.extend(new Filter(true)).events.on(event, callback)
+    Context.extend(root, new Filter(true)).events.on(event, callback)
 
     root.events.bail(event)
     expect(callback.mock.calls).to.have.length(1)
