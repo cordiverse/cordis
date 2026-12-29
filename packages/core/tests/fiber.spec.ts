@@ -107,7 +107,7 @@ describe('fiber.dispose()', () => {
     const root = new Context()
     const fiber = root.inject(['never-provided'], () => {})
     const transitions: [FiberState, FiberState][] = []
-    const off = root[Context.components].on('status', (current, oldState) => {
+    const off = root[Context.events].on('internal/status', (current, oldState) => {
       if (current === fiber) {
         transitions.push([oldState, current.state])
       }
@@ -139,7 +139,7 @@ describe('fiber.dispose()', () => {
     await expect(fiber).rejects.toThrow('boom')
     expect(fiber.state).to.equal(FiberState.FAILED)
 
-    const off = root[Context.components].on('status', (current, oldState) => {
+    const off = root[Context.events].on('internal/status', (current, oldState) => {
       if (current === fiber) {
         transitions.push([oldState, current.state])
       }
@@ -183,7 +183,7 @@ describe('fiber.dispose()', () => {
     await fiber
 
     const transitions: [FiberState, FiberState][] = []
-    const off = root[Context.components].on('status', (current, oldState) => {
+    const off = root[Context.events].on('internal/status', (current, oldState) => {
       if (current === fiber) {
         transitions.push([oldState, current.state])
       }
@@ -410,7 +410,7 @@ describe('Fiber: lifecycle states', () => {
     const expectNotLive = (ctx: Context) => {
       const child = mock.fn()
       const fiberEvents = mock.fn()
-      const off = root[Context.components].on('fiber', fiberEvents)
+      const off = root[Context.events].on('internal/fiber', fiberEvents)
       try {
         expect(() => ctx.fiber.assertLive()).to.throw(FiberError).with.property('code', 'NOT_LIVE')
         expect(() => ctx.effect(() => () => {})).to.throw(FiberError).with.property('code', 'NOT_LIVE')
@@ -488,7 +488,7 @@ describe('Fiber: lifecycle states', () => {
 })
 
 describe('Fiber: registration', () => {
-  it('emits registry fiber events after registry membership changes and before status transitions', async () => {
+  it('emits internal/fiber after registry membership changes and before status transitions', async () => {
     const root = new Context()
     const events: (
       | ['fiber', boolean, boolean, FiberState]
@@ -496,13 +496,13 @@ describe('Fiber: registration', () => {
     )[] = []
     const component = () => {}
 
-    root[Context.components].on('fiber', (fiber) => {
+    root[Context.events].on('internal/fiber', (fiber) => {
       if (fiber.runtime?.callback !== component) return
       const inRegistry = root[Context.components].has(component)
       const inFibers = fiber.runtime.fibers.has(fiber)
       events.push(['fiber', inRegistry, inFibers, fiber.state])
     })
-    root[Context.components].on('status', (fiber, oldState) => {
+    root[Context.events].on('internal/status', (fiber, oldState) => {
       if (fiber.runtime?.callback !== component) return
       events.push(['status', oldState, fiber.state])
     })
@@ -521,13 +521,13 @@ describe('Fiber: registration', () => {
     ])
   })
 
-  it('reports errors from registry fiber listeners without interrupting registration or disposal', async () => {
+  it('reports errors from internal/fiber listeners without interrupting registration or disposal', async () => {
     const root = new Context()
     const errors = captureErrors(root)
     const disposed = mock.fn()
     const component = () => disposed
 
-    root[Context.components].on('fiber', (fiber) => {
+    root[Context.events].on('internal/fiber', (fiber) => {
       if (fiber.runtime?.callback !== component) return
       throw new Error(fiber.runtime.fibers.has(fiber) ? 'add boom' : 'remove boom')
     })
@@ -1107,10 +1107,10 @@ describe('fiber.snapshot', () => {
     await expect(fiber).rejects.toBe(error)
 
     const snapshots: unknown[] = []
-    root[Context.components].on('fiber', (current) => {
+    root[Context.events].on('internal/fiber', (current) => {
       if (current === fiber) snapshots.push(fiber.snapshot)
     })
-    root[Context.components].on('status', (current) => {
+    root[Context.events].on('internal/status', (current) => {
       if (current === fiber) snapshots.push(fiber.snapshot)
     })
     await fiber.dispose()

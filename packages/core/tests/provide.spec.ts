@@ -280,7 +280,7 @@ describe('fiber-scoped provision', () => {
     // Change only the request's realm so it becomes eligible without releasing a slot.
     pending[Context.isolate].bar = scoped[Context.isolate].bar
     const events: string[] = []
-    scoped[Context.services].on('service', name => events.push(name))
+    scoped[Context.events].on('internal/service', name => events.push(name))
     ready = true
     const inScope = (ctx: Context, name: string) => ctx[Context.isolate][name] === scoped[Context.isolate][name]
     root[Context.services].notifyProviders(['bar'], () => false)

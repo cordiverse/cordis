@@ -1,10 +1,9 @@
 import { defineProperty, Dict, isNullable } from 'cosmokit'
 import { StandardSchemaV1 } from '@standard-schema/spec'
 import { Context } from './context.ts'
-import { EventEmitter } from './events.ts'
-import { Fiber, FiberState } from './fiber.ts'
+import { Fiber } from './fiber.ts'
 import type { ServiceKeys, Services } from './reflect.ts'
-import { isObject, mixin, symbols, withProps } from './utils.ts'
+import { symbols, withProps } from './utils.ts'
 
 function isApplicable(object: Component) {
   return object && typeof object === 'object' && typeof object.apply === 'function'
@@ -280,42 +279,6 @@ export namespace Component {
   }
 }
 
-export namespace ComponentRegistry {
-  export interface Events {
-    /**
-     * A component fiber was registered in the registry, or removed on disposal.
-     * Listeners must not change the fiber's state.
-     * @experimental
-     * @dispatch emit
-     */
-    fiber(fiber: Fiber): void
-    /**
-     * A fiber was reassigned to a replacement component by {@link ComponentRegistry.replace},
-     * after its dependencies are re-checked and before the fiber restarts.
-     * Listeners must not change the fiber's state.
-     * @experimental
-     * @dispatch emit
-     */
-    replace(fiber: Fiber): void
-    /**
-     * A fiber transitioned to a new {@linkcode FiberState}.
-     * Listeners must not change the fiber's state.
-     * @experimental
-     * @dispatch emit
-     */
-    status(fiber: Fiber, oldValue: FiberState): void
-    /**
-     * An error that cannot be thrown to a caller occurred in `fiber`, such as a failed disposal or a rejected asynchronous listener.
-     * Errors thrown and promises rejected by the listeners of this event are dropped.
-     * @experimental
-     * @dispatch emit
-     */
-    error(fiber: Fiber, error: unknown): void
-  }
-}
-
-export interface ComponentRegistry extends Pick<EventEmitter<ComponentRegistry.Events>, 'on'> {}
-
 /**
  * Component registry installed as `ctx[Context.components]`, managing registered components and their fibers.
  * @instance components
@@ -324,35 +287,6 @@ export class ComponentRegistry {
   private _counter = 0
   private _internal = new Map<Function, Component.Runtime>()
   private _aliases = new WeakMap<Function, Component>()
-  private _events: EventEmitter<ComponentRegistry.Events>
-
-  static {
-    mixin<EventEmitter>(this.prototype, '_events', ['on'])
-  }
-
-  /** @internal */
-  constructor(private ctx: Context) {
-    defineProperty(this, symbols.tracker, {
-      property: 'ctx',
-      noShadow: true,
-    })
-
-    this._events = new EventEmitter(ctx, { label: 'ctx[Context.components]' })
-  }
-
-  // Dispatch the `error` event without the error handling of `emit()`,
-  // which would report a failure of a listener as another `error` event.
-  /** @internal */
-  _reportError(fiber: Fiber, error: unknown) {
-    const [, hooks] = this._events['_resolve'](['error'])
-    for (const hook of hooks) {
-      if (hook.removed) continue
-      try {
-        const result: unknown = hook.callback(fiber, error)
-        if (isObject(result)) Promise.resolve(result).catch(() => {})
-      } catch {}
-    }
-  }
 
   /** @internal */
   _allocateId() {
@@ -493,15 +427,15 @@ export class ComponentRegistry {
   }
 
   /** @internal */
-  _use(component: Component, config: any, options: Fiber.Options) {
+  _use(ctx: Context, component: Component, config: any, options: Fiber.Options) {
     // check if it's a valid component
     const forwarded = this._forward(component)
     if (!forwarded) throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof component)
-    this.ctx.fiber.assertLive()
+    ctx.fiber.assertLive()
 
     const [callback, target] = forwarded
     const { inject, provide } = resolveServices(target)
     const runtime = this._internal.get(callback) ?? this._create(callback, target)
-    return new Fiber(this.ctx, config, inject, provide, runtime, options)
+    return new Fiber(ctx, config, inject, provide, runtime, options)
   }
 }

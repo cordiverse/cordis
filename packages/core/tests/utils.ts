@@ -19,10 +19,10 @@ export function withTimers(fn: (ctx: Context) => Awaitable<void>, config?: { now
   }
 }
 
-/** Collect the errors that the component registry of `ctx` reports. */
+/** Collect errors reported on the context event bus. */
 export function captureErrors(ctx: Context) {
   const errors: { fiber: Fiber; error: any }[] = []
-  ctx[Context.components].on('error', (fiber, error) => {
+  ctx[Context.events].on('error', (fiber, error) => {
     errors.push({ fiber, error })
   })
   return errors

@@ -74,7 +74,7 @@ export abstract class Service<C extends Context = Context, out T = never> {
     if (!('provide' in new.target) && ctx.fiber.runtime?.callback === new.target) {
       ctx.fiber._setProvideCompat(name)
     }
-    self.ctx[symbols.services]._set(name, self, this[symbols.check])
+    ctx[symbols.services]._setCompat(ctx, name, self, this[symbols.check])
     return self
   }
 
