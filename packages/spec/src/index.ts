@@ -460,8 +460,9 @@ export class Spec {
     }
 
     // step 2: generate service diff
-    // `inside`: whether the provider resolves the name through the boundary
-    const diff: Dict<[symbol, symbol, boolean]> = Object.create(null)
+    const diff: Dict<[from: symbol, to: symbol, moved: boolean]> = Object.create(null)
+    const blocked = new Set<Fiber>()
+    const { store } = ctx[Context.services]
     const oldMap = ctx[Context.isolate]
     // `for...in` includes the names inherited from the old and new parents
     const names = new Set<string>()
@@ -469,49 +470,50 @@ export class Spec {
     for (const name in newMap) names.add(name)
     for (const name of names) {
       if (newMap[name] === oldMap[name]) continue
-      for (const symbol of [oldMap[name], newMap[name]]) {
-        const impl = symbol && ctx[Context.services].store[symbol]
-        if (!impl) continue
-        if (!impl.ctx.fiber) {
-          this.host.ctx.get('std:logger')?.warn(new Error(`expected service ${name} to be implemented`))
-          continue
-        }
-        const inside = within(impl.ctx[Context.isolate], oldMap, name)
-        diff[name] = [oldMap[name], newMap[name], inside]
-        if (!inside) break
-      }
+      const source = store[oldMap[name]]
+      const target = store[newMap[name]]
+      if (!source && !target) continue
+      const inside = !!source && within(source.ctx[Context.isolate], oldMap, name)
+      if (inside && target) blocked.add(source.ctx.fiber)
+      diff[name] = [oldMap[name], newMap[name], inside]
     }
 
     // step 3: set prototype for transferred context
     Object.setPrototypeOf(ctx[Context.isolate], parent[Context.isolate])
     swap(ctx[Context.isolate], newMap)
 
-    // step 4: replace service impl
-    for (const [symbol1, symbol2, inside] of Object.values(diff)) {
-      const impl = ctx[Context.services].store[symbol1]
-      if (inside && impl && !ctx[Context.services].store[symbol2]) {
-        ctx[Context.services].store[symbol2] = impl
-        delete ctx[Context.services].store[symbol1]
-        impl.isolate = symbol2
+    // step 4: transfer all slots of an owner together or leave them for unload.
+    for (const entry of Object.values(diff)) {
+      const [from, to, inside] = entry
+      if (!inside) continue
+      const impl = store[from]
+      if (blocked.has(impl.ctx.fiber)) {
+        entry[2] = false
+        continue
       }
+      store[to] = impl
+      delete store[from]
+      impl.isolate = to
     }
 
-    // step 5: reflect notify
-    // The fibers on each side of the transfer are notified from a context that
-    // resolves the names to that side, which reports the service of that side.
-    // The isolate map is swapped in place, so `oldMap` is still the boundary;
-    // a context is affected if it lies on the other side of it.
-    for (const side of [0, 1] as const) {
-      let notifier = ctx
-      for (const [name, symbols] of Object.entries(diff)) {
-        if (symbols[side]) notifier = notifier.isolate(name, symbols[side])
-      }
-      notifier[Context.services].notifyInjectors(Object.keys(diff), (ctx, name) => {
-        const [, , inside] = diff[name]
-        const symbol = diff[name][side]
-        return !!symbol && ctx[Context.isolate][name] === symbol && within(ctx[Context.isolate], oldMap, name) !== inside
-      })
-    }
+    // step 5: notify providers and injectors across the updated boundary.
+    const changed = Object.keys(diff)
+    // If the owner moved, only requests left behind lost their blocker.
+    // Otherwise, reconcile providers that crossed the boundary.
+    ctx[Context.services].notifyProviders(changed, (ctx, name) => {
+      const [from, , moved] = diff[name]
+      return moved
+        ? ctx[Context.isolate][name] === from
+        : within(ctx[Context.isolate], oldMap, name)
+    })
+
+    // Only injectors that moved separately from the implementation
+    // can resolve a different service. The map was swapped in place.
+    ctx[Context.services].notifyInjectors(changed, (ctx, name) => {
+      const [from, to, moved] = diff[name]
+      const map = ctx[Context.isolate]
+      return (map[name] === from || map[name] === to) && within(map, oldMap, name) !== moved
+    })
   }
 
   /**

@@ -83,7 +83,8 @@ export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl
 export namespace ServiceRegistry {
   export interface Events {
     /**
-     * A service binding was refreshed in the matching isolation realm.
+     * A service provider became ready or stopped being ready, passing the service
+     * value or `undefined` to listeners in the service's realm.
      * @experimental
      * @dispatch emit
      */
@@ -238,29 +239,18 @@ export class ServiceRegistry {
   }
 
   /**
-   * Re-evaluate injections and emit `service` for each name. By default, `filter`
-   * selects contexts in the caller's realm for that service.
+   * Re-evaluate injections of `names` selected by `filter`.
    * @experimental
    */
-  notifyInjectors(names: readonly string[], filter = (ctx: Context, name: string) => ctx[symbols.isolate][name] === this.ctx[symbols.isolate][name]) {
+  notifyInjectors(names: readonly string[], filter: (ctx: Context, name: string) => boolean) {
     for (const fiber of this._injectors.collect(names)) fiber._notifyInject(names, filter)
-    for (const name of names) {
-      const self: Context = Object.create(this.ctx)
-      self[symbols.filter] = (target: Context) => filter(target, name)
-      try {
-        this._events.emit(self, 'service', name, this._getImpl(name)?.value)
-      } catch (error) {
-        this.ctx[symbols.components]._reportError(this.ctx.fiber, error)
-      }
-    }
   }
 
   /**
-   * Re-evaluate pending provision requests. By default, `filter` selects
-   * contexts in the caller's realm for each service.
+   * Re-evaluate provisions of `names` selected by `filter`.
    * @experimental
    */
-  notifyProviders(names: readonly string[], filter = (ctx: Context, name: string) => ctx[symbols.isolate][name] === this.ctx[symbols.isolate][name]) {
+  notifyProviders(names: readonly string[], filter: (ctx: Context, name: string) => boolean) {
     for (const fiber of this._providers.collect(names)) fiber._notifyProvide(names, filter)
   }
 

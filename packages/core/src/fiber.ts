@@ -775,9 +775,16 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     this._callback(() => this.ctx[symbols.components]['_events'].emit('status', this, oldState))
 
     if (wasReady === this.isReady) return
+    const services = this.ctx[symbols.services]
     for (const impl of Object.values(this._provisions!)) {
-      if (this.ctx[symbols.services].store[impl.isolate] !== impl) continue
-      this.ctx.isolate(impl.name, impl.isolate)[symbols.services].notifyInjectors([impl.name])
+      const { name, isolate } = impl
+      if (services.store[isolate] !== impl) continue
+      // During unload the fiber may already resolve the name to a different realm.
+      const filter = (ctx: Context) => ctx[symbols.isolate][name] === isolate
+      services.notifyInjectors([name], filter)
+      const self = this.ctx.isolate(name, isolate)
+      self[symbols.filter] = filter
+      this._callback(() => services['_events'].emit(self, 'service', name, this.isReady ? impl.value : undefined))
     }
   }
 
@@ -1005,10 +1012,15 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
 
   /** @internal */
   _notifyProvide(names: readonly string[], filter: (ctx: Context, name: string) => boolean) {
-    if (this._disposed || this._provisions) return
-    if (!names.some(name => this._provide.includes(name) && filter(this.ctx, name))) return
-    this._provideDirty = true
-    this._advance()
+    if (this._disposed || this._provideDirty) return
+    for (const name of names) {
+      if (!this._provide.includes(name)) continue
+      if (this._provisions && this._provisions[name].isolate === this.ctx[symbols.isolate][name]) continue
+      if (!filter(this.ctx, name)) continue
+      this._provideDirty = true
+      // A slot left behind by a realm change invalidates the whole execution.
+      return this._provisions ? this._bump() : this._advance()
+    }
   }
 
   // Only reconcile without an execution: replacement keeps the old slots through cleanup.

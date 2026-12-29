@@ -262,7 +262,7 @@ describe('fiber-scoped provision', () => {
     }
   })
 
-  it('filters both notifications by the caller realm and emits service only for injections', async () => {
+  it('filters notifications independently of the caller and emits service only on readiness changes', async () => {
     const root = new Context()
     let ready = false
     class Guard extends Service.define({ provide: 'foo' }) {
@@ -282,15 +282,16 @@ describe('fiber-scoped provision', () => {
     const events: string[] = []
     scoped[Context.services].on('service', name => events.push(name))
     ready = true
-    root[Context.services].notifyProviders(['bar'])
+    const inScope = (ctx: Context, name: string) => ctx[Context.isolate][name] === scoped[Context.isolate][name]
+    root[Context.services].notifyProviders(['bar'], () => false)
     expect(provider.state).toBe(FiberState.PENDING)
-    scoped[Context.services].notifyProviders(['bar'])
+    root[Context.services].notifyProviders(['bar'], inScope)
     expect(events).toEqual([])
     await provider
-    scoped[Context.services].notifyInjectors(['foo'])
+    root[Context.services].notifyInjectors(['foo'], inScope)
     await inside
     expect(outside.state).toBe(FiberState.PENDING)
-    expect(events).toEqual(['bar', 'foo'])
+    expect(events).toEqual(['bar'])
     await root.fiber.dispose()
   })
 })

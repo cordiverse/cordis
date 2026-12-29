@@ -676,9 +676,9 @@ describe('Fiber: service changes', () => {
     await started.promise
     const signal = fiber.signal
     available = false
-    root[Context.services].notifyInjectors(['foo'])
+    root[Context.services].notifyInjectors(['foo'], () => true)
     available = true
-    root[Context.services].notifyInjectors(['foo'])
+    root[Context.services].notifyInjectors(['foo'], () => true)
     gate.resolve()
     await fiber
     expect(signal.aborted).toBe(false)
