@@ -80,22 +80,24 @@ export namespace Inject {
   /**
    * Normalize an array, object or decorator-inherited `Inject` declaration into
    * a plain map from service name to intercept metadata (or `null`).
+   * Throws a `TypeError` for an invalid declaration.
    */
   export function resolve(inject: Inject<Dict> | null | undefined, result: Dict = Object.create(null)) {
-    if (!inject) return result
+    if (isNullable(inject)) return result
     if (Array.isArray(inject)) {
       for (const name of inject) {
+        if (typeof name !== 'string') throw new TypeError('inject must be an array of service names or an object')
         result[name] = null
       }
-    } else if (Reflect.has(inject, symbols.checkProto)) {
-      Object.assign(result, resolve(Object.getPrototypeOf(inject)))
+    } else if (typeof inject === 'object') {
+      if (Reflect.has(inject, symbols.checkProto)) {
+        resolve(Object.getPrototypeOf(inject), result)
+      }
       for (const name of Object.keys(inject)) {
         result[name] = inject[name] ?? null
       }
     } else {
-      for (const name of Object.keys(inject)) {
-        result[name] = inject[name] ?? null
-      }
+      throw new TypeError('inject must be an array of service names or an object')
     }
     return result
   }
@@ -110,6 +112,9 @@ export namespace Provide {
   export function resolve(provide: Provide<Dict> | null | undefined): readonly string[] {
     if (isNullable(provide)) return []
     if (!Array.isArray(provide)) throw new TypeError('provide must be an array of service names')
+    for (const name of provide) {
+      if (typeof name !== 'string') throw new TypeError('provide must be an array of service names')
+    }
     return [...new Set(provide)]
   }
 }

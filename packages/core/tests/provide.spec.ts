@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Context, FiberError, FiberState, Service } from '../src/index.ts'
+import { Context, FiberError, FiberState, Inject, Provide, Service } from '../src/index.ts'
 import { captureErrors, schema } from './utils.ts'
 
 describe('fiber-scoped provision', () => {
@@ -223,6 +223,20 @@ describe('fiber-scoped provision', () => {
     expect(owner.inject).toEqual({})
     expect(owner.state).toBe(FiberState.ACTIVE)
     await root.fiber.dispose()
+  })
+
+  it('validates inject and provide declarations in resolve()', () => {
+    expect(Inject.resolve(undefined)).toEqual({})
+    expect(Inject.resolve(null)).toEqual({})
+    expect(Provide.resolve(undefined)).toEqual([])
+    expect(Provide.resolve(null)).toEqual([])
+
+    for (const invalid of [false, 0, '', 'foo', () => {}, ['foo', 123]]) {
+      expect(() => Inject.resolve(invalid as any)).toThrow(TypeError)
+    }
+    for (const invalid of [false, 0, '', 'foo', {}, () => {}, ['foo', 123]]) {
+      expect(() => Provide.resolve(invalid as any)).toThrow(TypeError)
+    }
   })
 
   it('filters both notifications by the caller realm and emits service only for injections', async () => {

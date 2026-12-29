@@ -992,7 +992,9 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
 
   /** @internal */
   _setProvideCompat(name: string) {
-    if (this._state !== FiberState.LOADING) throw new Error('cannot infer a service provision outside LOADING')
+    if (this._state !== FiberState.LOADING) {
+      throw new Error('cannot infer a service provision outside LOADING')
+    }
     this._controller?.signal.throwIfAborted()
     if (this._provide.length) return
 
