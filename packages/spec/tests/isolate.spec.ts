@@ -363,14 +363,14 @@ describe('Spec: isolate', () => {
       const outside: unknown[] = []
       const inside: unknown[] = []
       const events: Context[] = []
-      root[Context.services].on('service', function (name) {
+      root[Context.events].on('internal/service', function (name) {
         if (name === 'svc') events.push(this)
       }, { global: true })
-      root[Context.services].on('service', (name, value) => {
+      root[Context.events].on('internal/service', (name, value) => {
         if (name === 'svc') outside.push(value?.tag)
       })
       // the symbol of a global realm is shared with the loader
-      root.isolate('svc', Symbol.for('cordis.isolate.svc@A'))[Context.services].on('service', (name, value) => {
+      root.isolate('svc', Symbol.for('cordis.isolate.svc@A'))[Context.events].on('internal/service', (name, value) => {
         if (name === 'svc') inside.push(value?.tag)
       })
       const { spec: provider } = await mount({ name: 'provider' })

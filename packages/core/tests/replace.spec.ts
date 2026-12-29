@@ -28,12 +28,12 @@ describe('registry.replace()', () => {
     expect([...root[Context.components].keys()]).to.deep.equal([next])
   })
 
-  it('emits registry replace events for each moved fiber', async () => {
+  it('emits internal/replace for each moved fiber', async () => {
     const root = new Context()
     const old = () => {}
     const next = () => {}
     const runtimes: any[] = []
-    root[Context.components].on('replace', (fiber) => {
+    root[Context.events].on('internal/replace', (fiber) => {
       runtimes.push(fiber.runtime)
     })
     const a = root.use(old)
@@ -47,7 +47,7 @@ describe('registry.replace()', () => {
     expect(runtimes).to.deep.equal([root[Context.components].get(next), root[Context.components].get(next)])
   })
 
-  it('emits registry replace events with the new dependencies and the previous state', async () => {
+  it('emits internal/replace with the new dependencies and the previous state', async () => {
     const root = new Context()
     await root.provide(['available'], (ctx) => { ctx.available = {} })
     const old = { inject: ['missing'], apply: () => {} }
@@ -57,19 +57,19 @@ describe('registry.replace()', () => {
     expect(fiber.state).to.equal(FiberState.PENDING)
 
     const snapshots: unknown[] = []
-    root[Context.components].on('replace', (fiber) => {
+    root[Context.events].on('internal/replace', (fiber) => {
       snapshots.push(fiber.snapshot)
     })
     root[Context.components].replace(old, next)
     expect(snapshots).to.deep.equal([{ state: FiberState.PENDING, inject: ['other'], provide: [] }])
   })
 
-  it('reports errors from registry replace listeners without interrupting replacement', async () => {
+  it('reports errors from internal/replace listeners without interrupting replacement', async () => {
     const root = new Context()
     const errors = captureErrors(root)
     const old = () => {}
     const next = mock.fn()
-    root[Context.components].on('replace', () => {
+    root[Context.events].on('internal/replace', () => {
       throw new Error('replace boom')
     })
 

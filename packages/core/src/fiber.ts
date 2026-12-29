@@ -391,7 +391,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
         runtime.fibers.add(this)
         this._setProvide(provide)
         this._setInject(inject)
-        this._callback(() => this.ctx[symbols.components]['_events'].emit('fiber', this))
+        this._callback(() => this.ctx[symbols.events].emit('internal/fiber', this))
         this._validateConfig()
         this._advanceInactive()
         return async () => {
@@ -408,7 +408,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
           if (!runtime.fibers.size) {
             this.ctx[symbols.components]._unregister(runtime)
           }
-          this._callback(() => this.ctx[symbols.components]['_events'].emit('fiber', this))
+          this._callback(() => this.ctx[symbols.events].emit('internal/fiber', this))
           this._bump()
           this._callback(this.options.dispose)
           // `_load`, `_update` and `_unload` log their own work errors
@@ -664,7 +664,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     }
     this._setProvide(provide)
     this._setInject(inject)
-    this._callback(() => this.ctx[symbols.components]['_events'].emit('replace', this))
+    this._callback(() => this.ctx[symbols.events].emit('internal/replace', this))
     this._validation = { status: 'pending', raw: this.config }
     this._validateConfig()
     // A synchronous rejection removes the update from the queue.
@@ -772,7 +772,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     if (oldState === this._state) return
     if (this._state === FiberState.UNLOADING) this._controller?.abort()
     // a listener cannot interrupt the transition that published the state
-    this._callback(() => this.ctx[symbols.components]['_events'].emit('status', this, oldState))
+    this._callback(() => this.ctx[symbols.events].emit('internal/status', this, oldState))
 
     if (wasReady === this.isReady) return
     const services = this.ctx[symbols.services]
@@ -784,7 +784,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
       services.notifyInjectors([name], filter)
       const self = this.ctx.isolate(name, isolate)
       self[symbols.filter] = filter
-      this._callback(() => services['_events'].emit(self, 'service', name, this.isReady ? impl.value : undefined))
+      this._callback(() => this.ctx[symbols.events].emit(self, 'internal/service', name, this.isReady ? impl.value : undefined))
     }
   }
 
@@ -998,7 +998,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
 
     const provide = Provide.resolve([name])
     assertDisjoint(this._inject, provide)
-    const next = this.ctx[symbols.services]._acquire(provide)
+    const next = this.ctx[symbols.services]._acquire(this.ctx, provide)
     this._setProvide(provide)
     if (!next) {
       // Keep the execution's empty slot map through cleanup. The next admission
@@ -1027,7 +1027,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   private _syncProvide() {
     const services = this.ctx[symbols.services]
     const prev = this._provisions
-    const next = this._disposed ? undefined : services._acquire(this._provide, prev)
+    const next = this._disposed ? undefined : services._acquire(this.ctx, this._provide, prev)
     let released: Map<string, symbol> | undefined
     for (const name in prev) {
       const impl = prev[name]
@@ -1081,12 +1081,12 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   }
 
   private _resolveImpl(name: string) {
-    const impl = this.ctx[symbols.services]._getImpl(name)
-    if (!impl) return
+    const impl = this.ctx[symbols.services]._getImpl(this.ctx, name)
+    if (!impl?.ctx.fiber.isReady) return
     try {
       if (impl.check && !impl.check.call(getTraceable(this.ctx, impl.value))) return
     } catch (error) {
-      impl.ctx[symbols.components]._reportError(impl.ctx.fiber, error)
+      impl.ctx[symbols.events]._reportError(impl.ctx.fiber, error)
       return
     }
     return impl
@@ -1352,6 +1352,6 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   }
 
   private _reportError(error: unknown) {
-    this.ctx[symbols.components]._reportError(this, error)
+    this.ctx[symbols.events]._reportError(this, error)
   }
 }

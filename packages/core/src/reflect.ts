@@ -1,7 +1,6 @@
-import { defineProperty, Dict } from 'cosmokit'
+import { Dict } from 'cosmokit'
 import { Context } from './context.ts'
-import { EventEmitter } from './events.ts'
-import { getTraceable, isSpecialProperty, mixin, symbols } from './utils.ts'
+import { getTraceable, isSpecialProperty, symbols } from './utils.ts'
 import type { Fiber } from './fiber.ts'
 
 /**
@@ -30,9 +29,6 @@ function createAccessError(message: string): Error {
   error.message = message
   return error
 }
-
-// symbol-keyed properties whose values are traced like string-keyed ones
-const INTERNAL_SERVICES: (string | symbol)[] = [symbols.events, symbols.services, symbols.components]
 
 /**
  * Service slot owned by a fiber across executions.
@@ -80,32 +76,6 @@ export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl
   }
 }
 
-export namespace ServiceRegistry {
-  export interface Events {
-    /**
-     * A service provider became ready or stopped being ready, passing the service
-     * value or `undefined` to listeners in the service's realm.
-     * @experimental
-     * @dispatch emit
-     */
-    service(this: Context, name: string, value: any): void
-    /**
-     * Intercept a service property read on a component context.
-     * Throwing `error` produces an `Error` with the caller's stack trace.
-     * @experimental
-     * @dispatch cascade
-     */
-    get(ctx: Context, name: string, error: Error, next: () => any): any
-    /**
-     * Intercept a service property assignment on a context.
-     * Throwing `error` produces an `Error` with the caller's stack trace.
-     * @experimental
-     * @dispatch cascade
-     */
-    set(ctx: Context, name: string, value: any, error: Error, next: () => boolean): boolean
-  }
-}
-
 class ServiceIndex {
   private _fibers: Dict<Set<Fiber>> = Object.create(null)
 
@@ -128,8 +98,6 @@ class ServiceIndex {
   }
 }
 
-export interface ServiceRegistry extends Pick<EventEmitter<ServiceRegistry.Events>, 'on'> {}
-
 /**
  * Service registry installed as `ctx[Context.services]`, managing service registration, resolution and notifications.
  * @instance services
@@ -141,7 +109,7 @@ export class ServiceRegistry {
    */
   static _handler: ProxyHandler<Context> = {
     get: (target, prop, ctx: Context) => {
-      if (INTERNAL_SERVICES.includes(prop)) {
+      if (prop === symbols.events) {
         return getTraceable(ctx, Reflect.get(target, prop, ctx))
       }
       if (typeof prop === 'symbol' || isSpecialProperty(prop)) {
@@ -156,8 +124,8 @@ export class ServiceRegistry {
       try {
         // a fiber-less def site cannot declare `inject` at all, so it keeps the unchecked root access.
         const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
-        if (!defSite.fiber.runtime) return getTraceable(ctx, ctx[symbols.services]._getImpl(prop, false)?.value)
-        return target[symbols.services]['_events'].cascade('get', ctx, prop, error, () => {
+        if (!defSite.fiber.runtime) return getTraceable(ctx, target[symbols.services]._getImpl(ctx, prop)?.value)
+        return target[symbols.events].cascade('internal/get', ctx, prop, error, () => {
           const result = locate(defSite, prop)
           if (!result) throw error
           if (result.impl) return getTraceable(ctx, result.impl.value)
@@ -181,7 +149,7 @@ export class ServiceRegistry {
       }
 
       try {
-        return target[symbols.services]['_events'].cascade('set', ctx, prop, value, error, () => {
+        return target[symbols.events].cascade('internal/set', ctx, prop, value, error, () => {
           return ctx.set(prop, value)
         })
       } catch (e: any) {
@@ -208,34 +176,17 @@ export class ServiceRegistry {
   readonly _injectors = new ServiceIndex()
   /** @internal */
   readonly _providers = new ServiceIndex()
-  private _events: EventEmitter<ServiceRegistry.Events>
 
-  static {
-    mixin<EventEmitter>(this.prototype, '_events', ['on'])
+  /** @internal */
+  _getImpl(ctx: Context, name: string): Impl | undefined {
+    const key = ctx[symbols.isolate][name]
+    return key && this.store[key]
   }
 
   /** @internal */
-  constructor(private ctx: Context) {
-    defineProperty(this, symbols.tracker, {
-      property: 'ctx',
-      noShadow: true,
-    })
-
-    this._events = new EventEmitter(ctx, { label: 'ctx[Context.services]' })
-  }
-
-  /** @internal */
-  _getImpl(name: string, strict = true) {
-    const key = this.ctx[symbols.isolate][name]
-    const impl = key && this.store[key]
-    if (!impl || (strict && !impl.ctx.fiber.isReady)) return
-    return impl
-  }
-
-  /** @internal */
-  _set(name: string, value: any, check?: () => boolean) {
-    this.ctx.set(name, value)
-    this.store[this.ctx[symbols.isolate][name]].check = check
+  _setCompat(ctx: Context, name: string, value: any, check?: () => boolean) {
+    ctx.set(name, value)
+    this.store[ctx[symbols.isolate][name]].check = check
   }
 
   /**
@@ -255,8 +206,7 @@ export class ServiceRegistry {
   }
 
   /** @internal */
-  _acquire(names: readonly string[], existing?: Dict<Impl>): Dict<Impl> | undefined {
-    const ctx = this.ctx
+  _acquire(ctx: Context, names: readonly string[], existing?: Dict<Impl>): Dict<Impl> | undefined {
     const { store } = this
     // Declare all names even when the fiber must wait for a slot.
     let occupied = false
@@ -280,21 +230,5 @@ export class ServiceRegistry {
     if (store[impl.isolate] !== impl) return false
     delete store[impl.isolate]
     return true
-  }
-
-  private trace<T>(value: T) {
-    return getTraceable(this.ctx, value)
-  }
-
-  /** @internal */
-  _bind<T extends Function>(callback: T) {
-    return new Proxy(callback, {
-      apply: (target, thisArg, args) => {
-        return Reflect.apply(target, this.trace(thisArg), args.map(arg => this.trace(arg)))
-      },
-      construct: (target, args, newTarget) => {
-        return Reflect.construct(target, args.map(arg => this.trace(arg)), newTarget)
-      },
-    })
   }
 }

@@ -1,8 +1,8 @@
 import { Dict } from 'cosmokit'
-import { EventEmitter, Events, forwardInternal } from './events.ts'
+import { EventEmitter, Events } from './events.ts'
 import { locate, ServiceKeys, ServiceRegistry, Services } from './reflect.ts'
 import { Component, ComponentRegistry, ExactInject, Inject, InjectKey, InjectKeys, Provide, ProvideKeys } from './component.ts'
-import { buildStack, getTraceable, mixin, symbols } from './utils.ts'
+import { buildStack, getTraceable, getUseSite, mixin, symbols } from './utils.ts'
 import { Fiber } from './fiber.ts'
 
 /**
@@ -46,7 +46,6 @@ export class Context {
   /**
    * Symbol key for the event bus ({@linkcode ctx[Context.events]}).
    * @experimental
-   * @hidden
    */
   static readonly events: unique symbol = symbols.events
   /**
@@ -102,9 +101,8 @@ export class Context {
   /** Interception map from service name to interception metadata. */
   declare readonly [symbols.intercept]: Dict
   /**
-   * Event bus for context dispatch and subscription methods.
+   * Event bus shared by all contexts of the application.
    * @experimental
-   * @hidden
    */
   declare readonly [symbols.events]: EventEmitter<Events>
   /**
@@ -125,9 +123,16 @@ export class Context {
     const self = new Proxy<this>(this, ServiceRegistry._handler)
     this[symbols.root] = self
     this.fiber = new Fiber(self, {}, Object.create(null), [], null)
-    this[symbols.services] = new ServiceRegistry(self)
-    this[symbols.components] = new ComponentRegistry(self)
-    this[symbols.events] = new EventEmitter(self, { register: forwardInternal })
+    this[symbols.services] = new ServiceRegistry()
+    this[symbols.components] = new ComponentRegistry()
+    this[symbols.events] = new EventEmitter(self, {
+      register(name, listener, options, next) {
+        if (name === 'internal/update') {
+          return this.fiber.on('update', listener, options)
+        }
+        return next()
+      },
+    })
     return self
   }
 
@@ -148,7 +153,7 @@ export class Context {
   /** @hidden */
   get(name: string): any
   get(name: string) {
-    const impl = this[symbols.services]._getImpl(name, false)
+    const impl = this[symbols.services]._getImpl(this, name)
     if (!impl) return
     if (!impl.ctx.fiber.isReady) {
       const defSite = this[symbols.shadow] ?? this
@@ -166,7 +171,7 @@ export class Context {
   /** @hidden */
   set(name: string, value: any): boolean
   set(name: string, value: any) {
-    const impl = this[symbols.services]._getImpl(name, false)
+    const impl = this[symbols.services]._getImpl(this, name)
     if (!impl) {
       throw new Error(`cannot set property "${name}" without provide`)
     }
@@ -245,7 +250,7 @@ export class Context {
   use<F extends Component>(component: F, ...args: UseArgs<Component.Config<F>>): Fiber<Component.Instance<F>>
   use(component: Component, config?: any, options: Fiber.Options = {}) {
     const getStack = options.getStack ?? buildStack(Context.prototype.use)
-    return this[symbols.components]._use(component, config, { ...options, getStack })
+    return this[symbols.components]._use(getUseSite(this), component, config, { ...options, getStack })
   }
 
   /**

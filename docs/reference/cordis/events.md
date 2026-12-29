@@ -7,3 +7,10 @@
 
 ::: api cordis:EventOptions
 :::
+
+## Internal events
+
+Subscribe to internal events with `ctx[Context.events].on(name, listener)`.
+
+::: api cordis:Events
+:::

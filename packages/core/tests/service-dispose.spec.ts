@@ -1,6 +1,6 @@
 import { setImmediate } from 'node:timers/promises'
 import { describe, expect, it, vi } from 'vitest'
-import { ComponentRegistry, Context, Fiber, Service } from '../src/index.ts'
+import { Context, Fiber, Service } from '../src/index.ts'
 
 function fixture() {
   const root = new Context()
@@ -175,7 +175,7 @@ describe('Service disposal', () => {
     const { root, Provider, gate, timeline, isClosed } = fixture()
     const error = new Error('setup failed')
     const report = vi.fn()
-    root[Context.components].on('error', (_, error) => report(error))
+    root[Context.events].on('error', (_, error) => report(error))
     const provider = root.use(Provider)
     await provider
     const consumer = root.inject(['foo'], async function* (ctx) {
@@ -204,7 +204,7 @@ describe('Service disposal', () => {
     const { root, Provider, timeline } = fixture()
     const error = new Error('cleanup failed')
     // the listeners of the root fiber are removed before the error is reported
-    const report = vi.spyOn(ComponentRegistry.prototype as any, '_reportError')
+    const report = vi.spyOn(root[Context.events], '_reportError')
     await root.use(Provider)
     await root.inject(['foo'], ctx => () => {
       ctx.foo.read()

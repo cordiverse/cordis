@@ -845,7 +845,7 @@ describe('Fiber: update listener errors', () => {
       await release.promise
     })
     const updating = Promise.resolve(fiber.update({}))
-    root[Context.services].on('service', (name: string) => {
+    root[Context.events].on('internal/service', (name: string) => {
       if (name === 'foo') throw new Error('service listener boom')
     }, { global: true })
 
@@ -866,7 +866,7 @@ describe('Fiber: update listener errors', () => {
       ctx.fiber.on('update', () => {})
     })
     await fiber
-    root[Context.components].on('status', (fiber: any) => {
+    root[Context.events].on('internal/status', (fiber: any) => {
       if (fiber.state === FiberState.UPDATING) throw new Error('listener boom')
     })
 
@@ -1068,7 +1068,7 @@ describe('Fiber: update validation and commit', () => {
     }, { value: 0 }, { commit })
     await fiber
     const states: FiberState[] = []
-    root[Context.components].on('status', (target: any) => {
+    root[Context.events].on('internal/status', (target: any) => {
       if (target === fiber) states.push(target.state)
     })
 

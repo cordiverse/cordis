@@ -195,6 +195,18 @@ export function getTraceable<T>(ctx: Context, value: T): T {
 }
 
 /** @internal */
+export function bindTraceable<T extends Function>(ctx: Context, callback: T): T {
+  return new Proxy(callback, {
+    apply: (target, thisArg, args) => {
+      return Reflect.apply(target, getTraceable(ctx, thisArg), args.map(arg => getTraceable(ctx, arg)))
+    },
+    construct: (target, args, newTarget) => {
+      return Reflect.construct(target, args.map(arg => getTraceable(ctx, arg)), newTarget)
+    },
+  })
+}
+
+/** @internal */
 export function withProps(target: any, props?: {}) {
   if (!props) return target
   return new Proxy(target, {

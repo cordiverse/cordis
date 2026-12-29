@@ -10,6 +10,39 @@ describe('Reflect', () => {
     expect(Context.is(new SubContext())).to.equal(true)
   })
 
+  it('shares registries across contexts while resolving services in the caller realm', async () => {
+    const root = new Context()
+    const scoped = root.isolate('foo')
+    expect(scoped[Context.components]).toBe(root[Context.components])
+    expect(scoped[Context.services]).toBe(root[Context.services])
+    await root.provide(['foo'], ctx => { ctx.set('foo', 1) })
+    await scoped.provide(['foo'], ctx => { ctx.set('foo', 2) })
+    expect(root.get('foo')).toBe(1)
+    expect(scoped.get('foo')).toBe(2)
+    await root.fiber.dispose()
+  })
+
+  it('intercepts service access through the context event bus', async () => {
+    const root = new Context()
+    const listener = root.use(ctx => {
+      ctx[Context.events].on('internal/set', (caller, name, value, error, next) => {
+        if (name === 'foo') return caller.set(name, value + 1)
+        return next()
+      })
+      ctx[Context.events].on('internal/get', (caller, name, error, next) => {
+        return name === 'foo' ? next() * 2 : next()
+      })
+    })
+    await listener
+    await root.provide(['foo'], ctx => { ctx.foo = 2 })
+    await root.inject(['foo'], async ctx => {
+      expect(ctx.foo).toBe(6)
+      await listener.dispose()
+      expect(ctx.foo).toBe(3)
+    })
+    await root.fiber.dispose()
+  })
+
   it('access check', async () => {
     const root = new Context()
 
@@ -97,7 +130,7 @@ describe('Reflect', () => {
     const component = { inject: ['foo'], apply }
     const fiber1 = root.use(component, { id: 1 })
     const fiber2 = root.use(component, { id: 2 })
-    root[Context.components].on('status', (fiber) => {
+    root[Context.events].on('internal/status', (fiber) => {
       if (fiber === fiber1 && fiber.state === FiberState.LOADING) {
         fiber2.dispose()
       }
