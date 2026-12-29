@@ -23,7 +23,7 @@ describe('Spec: isolate', () => {
     specs = []
     values = []
     await root.use(Fs, { baseUrl: 'file:///app/' })
-    hosted = root.extend({ [Spec.hostKey]: { ctx: root } })
+    hosted = Context.extend(root, { [Spec.hostKey]: { ctx: root } })
     setImporter(async (specifier, parentURL) => {
       imported.push({ specifier, parentURL })
       if (specifier in modules) return { default: modules[specifier] }

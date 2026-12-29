@@ -90,7 +90,7 @@ describe('Spec', () => {
         return host?.report?.call(host, type, fiber, spec)
       },
     }
-    return ctx.extend({ [Spec.hostKey]: recorder }).isolate('spec').use(Spec, config, options)
+    return Context.extend(ctx, { [Spec.hostKey]: recorder }).isolate('spec').use(Spec, config, options)
   }
 
   async function mount(ctx: Context, config: SpecConfig, options?: Fiber.Options) {
@@ -101,7 +101,7 @@ describe('Spec', () => {
   }
 
   function withHost(ctx: Context, host: Omit<SpecHost, 'ctx'> & { ctx?: Context }) {
-    return ctx.extend({ [Spec.hostKey]: { ctx, ...host } })
+    return Context.extend(ctx, { [Spec.hostKey]: { ctx, ...host } })
   }
 
   describe('config validation', () => {

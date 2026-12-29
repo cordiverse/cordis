@@ -362,7 +362,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
      */
     readonly options: Fiber.Options = {},
   ) {
-    this.ctx = runtime ? parent.extend({ fiber: this }) : parent
+    this.ctx = runtime ? Context.extend(parent, { fiber: this }) : parent
     this._events = new EventEmitter(this.ctx, { label: 'ctx.fiber' })
 
     if (runtime) {

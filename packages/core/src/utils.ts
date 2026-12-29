@@ -114,7 +114,6 @@ export const symbols = {
   check: Symbol.for('cordis.check') as typeof Service.check,
   invoke: Symbol.for('cordis.invoke') as typeof Service.invoke,
   metadata: Symbol.for('cordis.metadata') as typeof Service.metadata,
-  extend: Symbol.for('cordis.extend') as typeof Service.extend,
   tracker: Symbol.for('cordis.tracker') as typeof Service.tracker,
   mergeIntercept: Symbol.for('cordis.mergeIntercept') as typeof Service.mergeIntercept,
   resolveIntercept: Symbol.for('cordis.resolveIntercept') as typeof Service.resolveIntercept,
@@ -230,7 +229,8 @@ function createShadow(useSite: Context, target: any, property: string | undefine
   const value = getPropertyDescriptor(target, property)?.value
   if (!value) return receiver
   const defSite = (value[symbols.shadow] as Context | undefined) ?? value
-  return withProp(receiver, property, useSite.extend({ [symbols.shadow]: defSite }))
+  const shadow = Object.assign(Object.create(useSite), { [symbols.shadow]: defSite })
+  return withProp(receiver, property, shadow)
 }
 
 function createShadowMethod(ctx: Context, value: any, outer: any, shadow: {}) {
