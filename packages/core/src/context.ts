@@ -102,7 +102,7 @@ export class Context {
     this[symbols.intercept] = Object.create(null)
     const self = new Proxy<this>(this, ServiceRegistry._handler)
     this[symbols.root] = self
-    this.fiber = new Fiber(self, {}, Object.create(null), null)
+    this.fiber = new Fiber(self, {}, Object.create(null), [], null)
     this[symbols.services] = new ServiceRegistry(self)
     this[symbols.components] = new ComponentRegistry(self)
     this[symbols.events] = new EventEmitter(self, { register: forwardInternal })
@@ -134,7 +134,8 @@ export class Context {
    * Create a child context with an isolated realm for service `name`.
    *
    * - Reads, writes and provisions of `name` beneath the returned context resolve against `label` (a fresh unique symbol when omitted).
-   * - Passing the same `label` to separate `isolate()` calls joins their realms.
+   * - Passing the same `label` to separate `isolate()` calls for the same service joins their realms.
+   * - A `label` must not be reused for different service names within the same root context.
    */
   isolate<K extends string>(name: K, label?: symbol): Context & Omit<Pick<this, keyof this & ServiceKeys>, K> {
     const shadow = Object.create(this[symbols.isolate])

@@ -35,6 +35,7 @@ const schema: z<Env.Config> = z.object({
  */
 const Env = Component.define({
   name: 'env',
+  provide: ['std:env'],
   inject: ['std:fs'],
   schema,
   async apply(ctx, config: Env.Config = {}) {
@@ -99,7 +100,7 @@ const Env = Component.define({
     }
 
     // frozen, so that the values compared at the restoration are the assigned ones
-    ctx.provide('std:env', Object.freeze(env))
+    ctx.std.env = Object.freeze(env)
   },
 })
 

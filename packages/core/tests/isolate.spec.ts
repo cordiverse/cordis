@@ -6,15 +6,15 @@ import { captureErrors, event, EventService, sleep } from './utils.ts'
 describe('Isolation', () => {
   it('does not expose own provisions across isolation boundaries', async () => {
     const root = new Context()
-    await root.use(async (ctx) => {
-      const isolated = ctx.isolate('foo') as Context.Inject<'foo'>
-      isolated.provide('foo', {})
-      expect(isolated.foo).to.be.ok
-      expect(() => (ctx as Context.Inject<'foo'>).foo).to.throw('cannot get property "foo" without inject')
-      await isolated.use((ctx) => {
+    await root.provide(['foo'], async (ctx) => {
+      ctx.foo = {}
+      expect(ctx.foo).to.be.ok
+      const isolated = ctx.isolate('foo')
+      expect(() => (isolated as Context.Inject<'foo'>).foo).to.throw('cannot get property "foo" without inject')
+      await ctx.use((ctx) => {
         expect(ctx.foo).to.be.ok
       })
-      await ctx.use((ctx) => {
+      await isolated.use((ctx) => {
         expect(() => (ctx as Context.Inject<'foo'>).foo).to.throw('cannot get property "foo" without inject')
       })
     })
@@ -23,7 +23,7 @@ describe('Isolation', () => {
 
   it('does not inherit the injected view across isolation boundaries', async () => {
     const root = new Context()
-    root.provide('foo', { value: 'outer' })
+    await root.provide(['foo'], (ctx) => { ctx.foo = { value: 'outer' } })
     const access = (ctx: Context) => {
       try {
         return (ctx as Context.Inject<'foo'>).foo.value
@@ -70,7 +70,8 @@ describe('Isolation', () => {
     const ctx2 = root.isolate('foo') as Context.Inject<'foo'>
     await ctx2.use(component).settle()
 
-    const dispose0 = root.provide('foo', { bar: 100 })
+    const provider = root.provide(['foo'], (ctx) => { ctx.foo = { bar: 100 } })
+    await provider
     expect(root.foo).to.have.property('bar', 100)
     expect(ctx1.foo).to.be.undefined
     expect(ctx2.foo).to.be.undefined
@@ -78,7 +79,7 @@ describe('Isolation', () => {
     expect(callback.mock.calls).to.have.length(1)
     expect(dispose.mock.calls).to.have.length(0)
 
-    const dispose1 = ctx1.provide('foo', { bar: 200 })
+    await ctx1.provide(['foo'], (ctx) => { ctx.foo = { bar: 200 } })
     expect(root.foo).to.have.property('bar', 100)
     expect(ctx1.foo).to.have.property('bar', 200)
     expect(ctx2.foo).to.be.undefined
@@ -86,7 +87,7 @@ describe('Isolation', () => {
     expect(callback.mock.calls).to.have.length(2)
     expect(dispose.mock.calls).to.have.length(0)
 
-    dispose0()
+    await provider.dispose()
     expect(root.foo).to.be.undefined
     expect(ctx1.foo).to.have.property('bar', 200)
     expect(ctx2.foo).to.be.undefined
@@ -94,7 +95,7 @@ describe('Isolation', () => {
     expect(callback.mock.calls).to.have.length(2)
     expect(dispose.mock.calls).to.have.length(1)
 
-    const dispose2 = ctx2.provide('foo', { bar: 300 })
+    await ctx2.provide(['foo'], (ctx) => { ctx.foo = { bar: 300 } })
     expect(root.foo).to.be.undefined
     expect(ctx1.foo).to.have.property('bar', 200)
     expect(ctx2.foo).to.have.property('bar', 300)
@@ -124,7 +125,7 @@ describe('Isolation', () => {
     await sleep()
     expect(callback.mock.calls).to.have.length(0)
 
-    const dispose0 = root.provide('foo', { bar: 100 })
+    await root.provide(['foo'], (ctx) => { ctx.foo = { bar: 100 } })
     expect(root.foo).to.have.property('bar', 100)
     expect(ctx1.foo).to.be.undefined
     expect(ctx2.foo).to.be.undefined
@@ -132,7 +133,8 @@ describe('Isolation', () => {
     expect(callback.mock.calls).to.have.length(1)
     expect(dispose.mock.calls).to.have.length(0)
 
-    const dispose12 = ctx1.provide('foo', { bar: 200 })
+    const shared = ctx1.provide(['foo'], (ctx) => { ctx.foo = { bar: 200 } })
+    await shared
     expect(root.foo).to.have.property('bar', 100)
     expect(ctx1.foo).to.have.property('bar', 200)
     expect(ctx2.foo).to.have.property('bar', 200)
@@ -140,7 +142,7 @@ describe('Isolation', () => {
     expect(callback.mock.calls).to.have.length(3)
     expect(dispose.mock.calls).to.have.length(0)
     
-    dispose12()
+    await shared.dispose()
     expect(root.foo).to.have.property('bar', 100)
     expect(ctx1.foo).to.be.undefined
     expect(ctx2.foo).to.be.undefined
@@ -175,27 +177,28 @@ describe('Isolation', () => {
   it('keeps own provisions separate from the injected view', async () => {
     const root = new Context()
     const errors = captureErrors(root)
-    root.provide('foo', { value: 'outer' })
+    await root.provide(['foo'], (ctx) => { ctx.foo = { value: 'outer' } })
     const fiber = root.inject(['foo'], async (ctx) => {
-      const first = ctx.isolate('foo') as Context.Inject<'foo'>
-      const second = ctx.isolate('foo') as Context.Inject<'foo'>
-      const withdraw = first.provide('foo', { value: 'first' })
-      second.provide('foo', { value: 'second' })
+      const first = ctx.isolate('foo')
+      const second = ctx.isolate('foo')
+      const provider = first.provide(['foo'], (child) => { child.foo = { value: 'first' } })
+      await provider
+      await second.provide(['foo'], (child) => { child.foo = { value: 'second' } })
 
       expect(ctx.foo.value).to.equal('outer')
-      expect(first.foo.value).to.equal('first')
-      expect(second.foo.value).to.equal('second')
-      await first.use((ctx) => {
+      expect(first.get('foo').value).to.equal('first')
+      expect(second.get('foo').value).to.equal('second')
+      await first.inject(['foo'], (ctx) => {
         expect(ctx.foo.value).to.equal('first')
       })
-      await second.use((ctx) => {
+      await second.inject(['foo'], (ctx) => {
         expect(ctx.foo.value).to.equal('second')
       })
 
-      await withdraw()
+      await provider.dispose()
       expect(ctx.foo.value).to.equal('outer')
-      expect(() => first.foo).to.throw('cannot get property "foo" without inject')
-      expect(second.foo.value).to.equal('second')
+      expect(first.get('foo')).to.be.undefined
+      expect(second.get('foo').value).to.equal('second')
       return () => {
         expect(ctx.foo.value).to.equal('outer')
       }

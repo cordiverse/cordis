@@ -10,6 +10,13 @@ import Hmr from '../src/index.ts'
 import { ModuleLoader } from '../src/runtime/index.ts'
 import { EventService, realpathESM } from './utils.ts'
 
+declare module 'cordis' {
+  interface Services {
+    reconcileScope: object
+    reconcileGate: object
+  }
+}
+
 const testDir = dirname(fileURLToPath(import.meta.url))
 const fixtureDir = resolve(testDir, '__reconcile__')
 
@@ -82,7 +89,7 @@ describe('Hmr.reconcile', () => {
   }
 
   async function mount(config: { name: string; inject?: string[] }) {
-    const f = ctx.extend({ [Spec.hostKey]: { ctx } }).use(Spec, config)
+    const f = ctx.extend({ [Spec.hostKey]: { ctx } }).isolate('spec').use(Spec, config)
     specs.push(f)
     await Promise.resolve(f).catch(() => {})
     // wrapped so the async function does not unwrap the thenable `Spec`
@@ -260,14 +267,10 @@ export function apply(ctx) {
   it('replaces a service', async () => {
     await setup()
     const service = (value: string) => `
-import { Context, Service } from 'cordis'
+import { Service } from 'cordis'
 
-export default class ReconcileService extends Service {
+export default class ReconcileService extends Service.define({ provide: 'reconcileService' }) {
   value = '${value}'
-
-  constructor(ctx: Context) {
-    super(ctx, 'reconcileService')
-  }
 }
 `
     const path = await load('service.ts', service('v1'))
@@ -314,7 +317,9 @@ export function apply(ctx: Context) {
 
   it('replaces the inner fiber of an entry with an injection scope in place', async () => {
     await setup()
-    ctx.provide('reconcileScope', {})
+    await ctx.provide(['reconcileScope'], (ctx) => {
+      ctx.reconcileScope = {}
+    })
     const path = fixture('scoped.ts', component('scoped', 'v1'))
     const { spec: instance } = await mount({ name: './__reconcile__/scoped.ts', inject: ['reconcileScope'] })
     const outer = instance['_outerFiber']!
@@ -468,7 +473,9 @@ export function apply(ctx: Context) {
 
   it('keeps the metadata of an entry that re-exports the changed component', async () => {
     await setup()
-    ctx.provide('reconcileGate', {})
+    await ctx.provide(['reconcileGate'], (ctx) => {
+      ctx.reconcileGate = {}
+    })
     const implementation = fixture('reexport-impl.mjs', `
 export function apply(ctx, config) {
   ctx.get('events').on('reconcile/reexport', () => ({ version: 'v1', config }))

@@ -115,6 +115,10 @@ declare module '../src/reflect.ts' {
     dep: any
     svc: any
     other: any
+    available: any
+    replaced: any
+    rooted: any
+    probe: any
     outer: any
     server: any
     loader: any

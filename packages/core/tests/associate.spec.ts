@@ -37,18 +37,21 @@ describe('Association', () => {
       }
     }
 
-    root.provide('foo:bar')
-    root.provide('foo:baz')
     await root.use(Foo)
-    const rootFoo = root as Context.Inject<'foo'>
-    expect(rootFoo.foo).to.be.instanceof(Foo)
-    rootFoo.foo.qux = 2
-    rootFoo.foo.bar = 3
-    rootFoo.foo.baz = function () {
-      return this
-    }
+    await root.use({
+      inject: ['foo'],
+      provide: ['foo:bar', 'foo:baz'],
+      apply(ctx) {
+        expect(ctx.foo).to.be.instanceof(Foo)
+        ctx.foo.qux = 2
+        ctx.foo.bar = 3
+        ctx.foo.baz = function () {
+          return this
+        }
+      },
+    })
 
-    await root.inject(['foo'], (ctx) => {
+    await root.inject(['foo', 'foo:bar', 'foo:baz'], (ctx) => {
       expect(ctx.foo.qux).to.equal(2)
       expect(ctx.foo.bar).to.equal(3)
       expect(() => ctx[`foo:qux`]).to.throw('cannot get property "foo:qux" without inject')
@@ -142,8 +145,10 @@ describe('Association', () => {
     }
 
     class Bar {
-      constructor(ctx: Context) {
-        ctx.provide('bar', this)
+      static provide = ['bar']
+
+      constructor(ctx: Context.Inject<never, 'bar'>) {
+        ctx.bar = this
         ctx[Context.services].mixin('bar', {
           bar: 'session:bar',
         })

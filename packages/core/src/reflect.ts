@@ -5,7 +5,7 @@ import { getTraceable, symbols, withProps } from './utils.ts'
 import type { Disposable, Fiber } from './fiber.ts'
 
 declare module './context.ts' {
-  interface Context extends Pick<ServiceRegistry, 'get' | 'set' | 'provide'> {}
+  interface Context extends Pick<ServiceRegistry, 'get' | 'set'> {}
 }
 
 /**
@@ -99,7 +99,7 @@ export namespace Property {
 }
 
 /**
- * Active service implementation record stored in `ServiceRegistry.store`.
+ * Service slot owned by a fiber across executions.
  * @experimental
  */
 export interface Impl {
@@ -107,7 +107,6 @@ export interface Impl {
   ctx: Context
   // Fibers whose current execution holds this implementation.
   dependents: Set<Fiber>
-  release?: () => void
   value?: any
   check?: () => boolean
   // Actual isolation symbol; may differ from the provider context after a blocked transfer.
@@ -130,11 +129,8 @@ export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl
   let table = ctx[symbols.isolate]
   let fiber = ctx.fiber
   while (true) {
-    let impl: Impl | undefined
-    for (const provision of fiber['_provisions']) {
-      if (provision.name === name && provision.ctx[symbols.isolate][name] === key) impl = provision
-    }
-    if (impl) return { impl }
+    const impl = fiber['_provisions']?.[name]
+    if (impl && impl.ctx[symbols.isolate][name] === key) return { impl }
     while (table !== fiber.ctx[symbols.isolate]) {
       if (!table || Object.hasOwn(table, name)) return
       table = Object.getPrototypeOf(table)
@@ -170,6 +166,28 @@ export namespace ServiceRegistry {
      * @dispatch cascade
      */
     set(ctx: Context, name: string, value: any, error: Error, next: () => boolean): boolean
+  }
+}
+
+class ServiceIndex {
+  private _fibers: Dict<Set<Fiber>> = Object.create(null)
+
+  track(fiber: Fiber, name: string) {
+    (this._fibers[name] ??= new Set()).add(fiber)
+  }
+
+  untrack(fiber: Fiber, name: string) {
+    const fibers = this._fibers[name]
+    if (fibers?.delete(fiber) && !fibers.size) delete this._fibers[name]
+  }
+
+  // Snapshot all candidates before a notification can change the index.
+  collect(names: readonly string[]) {
+    const fibers = new Set<Fiber>()
+    for (const name of names) {
+      for (const fiber of this._fibers[name] ?? []) fibers.add(fiber)
+    }
+    return fibers
   }
 }
 
@@ -255,14 +273,16 @@ export class ServiceRegistry {
   }
 
   /**
-   * Map from isolation realm symbols to active service implementation records.
+   * Map from isolation realm symbols to owned service slots, including those not yet ready.
    * @experimental
    * @hidden
    */
   store: Dict<Impl, symbol> = Object.create(null)
   private props: Dict<Property> = Object.create(null)
-  /** Registered fibers indexed by their declared service names. */
-  private _dependents: Dict<Set<Fiber>> = Object.create(null)
+  /** @internal */
+  readonly _injectors = new ServiceIndex()
+  /** @internal */
+  readonly _providers = new ServiceIndex()
   private _events: EventEmitter<ServiceRegistry.Events>
 
   static {
@@ -278,9 +298,9 @@ export class ServiceRegistry {
 
     this._events = new EventEmitter(ctx, { label: 'ctx[Context.services]' })
 
-    this.mixin(symbols.services, ['get', 'set', 'provide'])
+    this.mixin(symbols.services, ['get', 'set'])
     this.mixin('fiber', ['runtime', 'effect'])
-    this.mixin(symbols.components, ['inject', 'use', 'plugin'])
+    this.mixin(symbols.components, ['inject', 'provide', 'use', 'plugin'])
     this.mixin(symbols.events, ['on', 'once', 'emit', 'parallel', 'bail', 'serial', 'waterfall'])
   }
 
@@ -337,89 +357,67 @@ export class ServiceRegistry {
     return true
   }
 
-  /**
-   * Register a service implementation that is removed on unload.
-   *
-   * - Throws if `name` is already declared on `Context` or already provided in the same isolation realm.
-   * - Disposal notifies dependents and waits for all dependent fibers to finish unloading before withdrawing the provision.
-   * @param check - optional availability predicate evaluated in a dependent's context.
-   * @returns a disposer that unregisters the service.
-   * @experimental
-   */
-  provide<K extends string & keyof Services>(name: K, value?: Services[K], check?: () => boolean): Disposable<Promise<void>>
-  /** @hidden */
-  provide(name: string, value?: any, check?: () => boolean): Disposable<Promise<void>>
-  provide(name: string, value?: any, check?: () => boolean) {
-    return this.ctx.fiber.effect(() => {
-      if (!this.props[name]) {
-        this.props[name] ??= { type: 'service' }
-      } else if (this.props[name].type !== 'service') {
-        throw new Error(`property "${name}" is already declared as ${this.props[name].type}`)
-      }
-      this.props[name] = { type: 'service' }
-
-      this.ctx[symbols.root][symbols.isolate][name] ??= Symbol(name)
-      const key = this.ctx[symbols.isolate][name]
-      const impl: Impl = { name, value, ctx: this.ctx, check, isolate: key, dependents: new Set() }
-      if (this.store[key]) {
-        throw new Error(`service "${name}" has been registered at <${this.store[key].ctx.fiber.name}>`)
-      }
-      this.store[key] = impl
-      this.ctx.fiber['_provisions'].add(impl)
-      if (this.ctx.fiber.isReady) {
-        this.notify([name])
-      }
-      return async () => {
-        if (this.store[impl.isolate] === impl) delete this.store[impl.isolate]
-        this.ctx.isolate(name, impl.isolate)[symbols.services].notify([name])
-        // Retired bindings cannot gain new dependents. Wait only for their
-        // cleanup, even if a fiber has left the registry or starts a new load.
-        await new Promise<void>((resolve) => {
-          impl.release = resolve
-          if (!impl.dependents.size) resolve()
-        })
-        impl.release = undefined
-        // ensure self access before dependencies cleanup
-        this.ctx.fiber['_provisions'].delete(impl)
-      }
-    }, `ctx.provide(${JSON.stringify(name)})`)
+  /** @internal */
+  _set(name: string, value: any, check?: () => boolean) {
+    this.set(name, value)
+    this.store[this.ctx[symbols.isolate][name]].check = check
   }
 
   /**
-   * Re-evaluate fibers depending on `names` within isolation realms matching `filter`.
+   * Re-evaluate injections and emit `service` for each name. By default, `filter`
+   * selects contexts in the caller's realm for that service.
    * @experimental
    */
-  notify(names: readonly string[], filter = (ctx: Context, name: string) => ctx[symbols.isolate][name] === this.ctx[symbols.isolate][name]) {
-    // collected before any refresh, so that changes of `_dependents` during the loop do not affect it
-    const fibers = new Set<Fiber>()
-    for (const name of names) {
-      for (const fiber of this._dependents[name] ?? []) fibers.add(fiber)
-    }
-    for (const fiber of fibers) {
-      fiber._notify(names, filter)
-    }
+  notifyInjectors(names: readonly string[], filter = (ctx: Context, name: string) => ctx[symbols.isolate][name] === this.ctx[symbols.isolate][name]) {
+    for (const fiber of this._injectors.collect(names)) fiber._notifyInject(names, filter)
     for (const name of names) {
       const self: Context = Object.create(this.ctx)
       self[symbols.filter] = (target: Context) => filter(target, name)
       try {
-        this._events.emit(self, 'service', name, this._getImpl(name, false)?.value)
+        this._events.emit(self, 'service', name, this._getImpl(name)?.value)
       } catch (error) {
         this.ctx[symbols.components]._reportError(this.ctx.fiber, error)
       }
     }
   }
 
-  /** @internal */
-  _track(fiber: Fiber, name: string) {
-    (this._dependents[name] ??= new Set()).add(fiber)
+  /**
+   * Re-evaluate pending provision requests. By default, `filter` selects
+   * contexts in the caller's realm for each service.
+   * @experimental
+   */
+  notifyProviders(names: readonly string[], filter = (ctx: Context, name: string) => ctx[symbols.isolate][name] === this.ctx[symbols.isolate][name]) {
+    for (const fiber of this._providers.collect(names)) fiber._notifyProvide(names, filter)
   }
 
   /** @internal */
-  _untrack(fiber: Fiber, name: string) {
-    const fibers = this._dependents[name]
-    if (fibers?.delete(fiber) && !fibers.size) {
-      delete this._dependents[name]
+  _acquire(names: readonly string[], existing?: Dict<Impl>): Dict<Impl> | undefined {
+    const ctx = this.ctx
+    const { props, store } = this
+    // Check every name before installing any slot, even if one is already occupied.
+    let occupied = false
+    for (const name of names) {
+      if (props[name]?.type === 'accessor') throw new Error(`property "${name}" is already declared as accessor`)
+      ctx[symbols.root][symbols.isolate][name] ??= Symbol(name)
+      const impl = store[ctx[symbols.isolate][name]]
+      if (impl && impl !== existing?.[name]) occupied = true
     }
+    if (occupied) return
+    const next: Dict<Impl> = Object.create(null)
+    for (const name of names) {
+      props[name] ??= { type: 'service' }
+      const isolate = ctx[symbols.isolate][name]
+      next[name] = store[isolate] ??= { name, ctx, isolate, dependents: new Set<Fiber>() }
+    }
+    return next
+  }
+
+  /** @internal */
+  _release(impl: Impl) {
+    const { store } = this
+    if (store[impl.isolate] !== impl) return false
+    delete store[impl.isolate]
+    return true
   }
 
   /**

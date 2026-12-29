@@ -2,7 +2,6 @@ import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { types } from 'node:util'
 import { Context, FiberState } from '../src/index.ts'
-import { captureErrors } from './utils.ts'
 
 describe('Reflect', () => {
   it('Context.is()', () => {
@@ -21,19 +20,16 @@ describe('Reflect', () => {
       expect(() => (ctx as Context.Inject<never, 'bar'>).bar = 0).to.throw('cannot set property "bar" without provide')
     })
 
-    await root.use((ctx) => {
-      expect(() => (ctx as Context.Inject<never, 'foo'>).foo = 0).to.throw('cannot set property "foo" without provide')
-      expect(() => ctx.provide('foo')).to.not.throw()
-      expect(() => ctx.provide('foo')).to.throw('service "foo" has been registered at <root>')
-      expect(() => (ctx as Context.Inject<never, 'foo'>).foo = 0).to.not.throw()
+    await root.provide(['foo'], (ctx) => {
+      expect(() => ctx.foo = 0).to.not.throw()
+      expect(ctx.foo).to.equal(0)
     })
   })
 
   it('service injection', async () => {
     const root = new Context()
     root[Context.services].mixin('foo', ['bar'])
-    root.provide('foo')
-    root.set('foo', { bar: 1 })
+    await root.provide(['foo'], (ctx) => { ctx.set('foo', { bar: 1 }) })
 
     // foo is a service
     expect(root.get('foo')).to.be.ok
@@ -42,8 +38,8 @@ describe('Reflect', () => {
     // baz is a property
     expect(root.extend({ baz: 1 }).get('baz')).to.be.undefined
 
-    root.inject(['foo'], (ctx) => {
-      ctx.extend({ baz: 2 }).use((ctx) => {
+    await root.inject(['foo'], async (ctx) => {
+      await ctx.extend({ baz: 2 }).use((ctx) => {
         expect((ctx as any).baz).to.equal(2)
       })
     })
@@ -51,8 +47,7 @@ describe('Reflect', () => {
 
   it('access error', async () => {
     const root = new Context()
-    root.provide('foo')
-    root.set('foo', { bar: 1 })
+    await root.provide(['foo'], (ctx) => { ctx.set('foo', { bar: 1 }) })
 
     function capture(callback: () => void) {
       try {
@@ -93,8 +88,7 @@ describe('Reflect', () => {
 
   it('service inject leak', async () => {
     const root = new Context()
-    root.provide('foo')
-    root.set('foo', { bar: 1 })
+    await root.provide(['foo'], (ctx) => { ctx.set('foo', { bar: 1 }) })
     const fiber = root.inject(['foo'], () => {})
     await fiber
     expect((fiber.ctx as Context.Inject<'foo'>).foo).to.be.ok
@@ -114,7 +108,7 @@ describe('Reflect', () => {
       }
     })
 
-    root.provide('foo', {})
+    await root.provide(['foo'], (ctx) => { ctx.foo = {} })
     await fiber1
     expect(apply.mock.calls.map(call => call.arguments[1].id)).to.deep.equal([1])
     expect(fiber2.state).to.equal(FiberState.DISPOSED)

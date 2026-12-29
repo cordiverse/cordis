@@ -52,7 +52,7 @@ export async function start(config: Config) {
   if (config.prelude?.length) {
     const hosted = ctx.extend({ [Spec.hostKey]: { ctx } })
     for (const item of config.prelude) {
-      await hosted.use(Spec, item)
+      await hosted.isolate('spec').use(Spec, item)
     }
   }
   await ctx.use(Include, {
