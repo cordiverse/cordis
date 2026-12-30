@@ -1,7 +1,7 @@
 {
   "name": "@cordisjs/env",
   "description": "Environment variables service for Cordis",
-  "version": "2.0.0-rc.2",
+  "version": "2.0.0-rc.3",
   "sideEffects": false,
   "type": "module",
   "main": "lib/index.js",
@@ -27,13 +27,13 @@
     "component"
   ],
   "devDependencies": {
-    "@cordisjs/fs": "^2.0.0-rc.3",
-    "@cordisjs/fs-memory": "^1.0.0-rc.0",
-    "cordis": "^4.0.0-rc.16"
+    "@cordisjs/fs": "^2.0.0-rc.4",
+    "@cordisjs/fs-memory": "^1.0.0-rc.1",
+    "cordis": "^4.0.0-rc.17"
   },
   "peerDependencies": {
-    "@cordisjs/fs": "^2.0.0-rc.3",
-    "cordis": "^4.0.0-rc.16"
+    "@cordisjs/fs": "^2.0.0-rc.4",
+    "cordis": "^4.0.0-rc.17"
   },
   "dependencies": {
     "dotenv": "^17.4.2",

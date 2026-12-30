@@ -42,13 +42,13 @@
     }
   },
   "devDependencies": {
-    "@cordisjs/http": "^2.0.0-rc.2",
-    "cordis": "^4.0.0-rc.16",
+    "@cordisjs/http": "^2.0.0-rc.3",
+    "cordis": "^4.0.0-rc.17",
     "undici": "^8.1.0"
   },
   "peerDependencies": {
-    "@cordisjs/http": "^2.0.0-rc.2",
-    "cordis": "^4.0.0-rc.16"
+    "@cordisjs/http": "^2.0.0-rc.3",
+    "cordis": "^4.0.0-rc.17"
   },
   "dependencies": {
     "socks": "^2.8.7"
