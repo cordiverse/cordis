@@ -68,12 +68,16 @@ const Env = Component.define({
       if (content !== undefined) Object.assign(merged, parse(content))
     }
 
-    // A variable of the process environment, including one of an empty value,
-    // takes precedence over the files. `dotenv-expand` respects only a truthy
-    // one, so the process environment is assigned once more after the expansion.
     const env: Record<string, string | undefined> = { ...process.env }
+    // Look up file keys on process.env itself for case-insensitive access on Windows.
+    // Keep existing values, including empty strings, out of expansion and population.
+    for (const key of Object.keys(merged)) {
+      const value = process.env[key]
+      if (value === undefined) continue
+      env[key] = value
+      delete merged[key]
+    }
     expand({ parsed: merged, processEnv: env as Record<string, string> })
-    Object.assign(env, process.env)
 
     if (config.populate) {
       ctx.effect(() => {
