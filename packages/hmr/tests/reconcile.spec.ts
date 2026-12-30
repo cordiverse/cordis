@@ -509,7 +509,27 @@ export function apply(ctx, config) {
     // the entry module is refreshed as well
     const refreshed = await importModule(entryUrl, import.meta.url)
     expect(refreshed.apply).to.not.equal(original.apply)
-    expect(ctx[Context.components].get(refreshed)).to.equal(result.settled[0].runtime)
+    expect(result.settled[0].component).to.equal(refreshed)
+  })
+
+  it('reloads entries sharing an apply function with their own metadata', async () => {
+    await setup()
+    const implementation = fixture('shared-apply.mjs', 'export function apply() {}')
+    for (const name of ['a', 'b']) {
+      await load(`shared-${name}.mjs`, `
+export { apply } from './shared-apply.mjs'
+export const name = '${name}'
+`)
+    }
+
+    writeFileSync(implementation, `
+export function apply(ctx) {
+  ctx.get('events').on('reconcile/shared-' + ctx.fiber.name, () => 'updated')
+}
+`)
+    await ctx.std.hmr.reconcile(() => [implementation])
+    expect(ctx.events.bail('reconcile/shared-a')).to.equal('updated')
+    expect(ctx.events.bail('reconcile/shared-b')).to.equal('updated')
   })
 
   it('refreshes a module that no component depends on for its next import', async () => {
@@ -559,6 +579,26 @@ export function apply(ctx, config) {
     // the running instance is not disposed
     expect(stats.invalidDisposed).to.be.undefined
     expect(ctx.events.bail('reconcile/invalid')).to.equal('v1')
+  })
+
+  it('rejects conflicting service declarations before committing the new module', async () => {
+    await setup()
+    const path = await load('conflict.ts', component('conflict', 'v1'))
+    writeFileSync(path, `
+export const inject = ['foo']
+export const provide = ['foo']
+export function apply() {}
+`)
+    const result = await ctx.std.hmr.reconcile(() => [path])
+    expect(result.aborted[0].error).toMatchObject({
+      message: expect.stringMatching(/conflict\.ts.*cannot inject and provide the same service "foo"/),
+      cause: expect.any(TypeError),
+    })
+    expect(ctx.events.bail('reconcile/conflict')).to.equal('v1')
+
+    writeFileSync(path, component('conflict', 'v2'))
+    await ctx.std.hmr.reconcile(() => [path])
+    expect(ctx.events.bail('reconcile/conflict')).to.equal('v2')
   })
 
   it('applies a unit when another unit fails to import', async () => {

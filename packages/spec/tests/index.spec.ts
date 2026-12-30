@@ -867,7 +867,7 @@ describe('Spec', () => {
       const unloading = depProvider.dispose()
       await new Promise(resolve => setTimeout(resolve, 0))
       expect(cleanedUp).toBe(false)
-      expect(fiber.runtime!.fibers.has(fiber)).toBe(false)
+      expect(fiber.isDisposed).toBe(true)
       expect(fiber.state).toBe(FiberState.UNLOADING)
 
       release.resolve()
@@ -1120,7 +1120,7 @@ describe('Spec', () => {
         fiber.on('update', () => gate.promise, { prepend: true })
         await spec.update(next)
         const disposing = fiber.dispose()
-        expect(fiber.runtime!.fibers.has(fiber)).toBe(false)
+        expect(fiber.isDisposed).toBe(true)
         expect(fiber.state).toBe(FiberState.UPDATING)
 
         if (action === 'update') {

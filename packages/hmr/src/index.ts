@@ -69,6 +69,12 @@ interface StaleComponent {
   modules: Set<string>
 }
 
+class ComponentError extends Error {
+  constructor(path: string, cause: unknown) {
+    super(`failed to resolve component at ${path}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+  }
+}
+
 /** A change found in stage 1 that cannot be applied in place, reported in `skipped`. */
 class SkipError extends Error {
   constructor(public reason: Hmr.SkipReason) {
@@ -575,11 +581,11 @@ class Hmr extends Service.define({
 
     // A component may be exported by several modules, e.g. an entry module that
     // re-exports its implementation. All of them are imported again together.
-    const exporters = new Map<Component.Runtime, Map<string, Component>>()
+    const exporters = new Map<ReadonlySet<Fiber>, Map<string, Component>>()
     for (const [url, component] of this._discover(declined)) {
-      const runtime = this.ctx[Context.components].get(component)!
-      let exported = exporters.get(runtime)
-      if (!exported) exporters.set(runtime, exported = new Map())
+      const registered = this.ctx[Context.components].get(component)!
+      let exported = exporters.get(registered)
+      if (!exported) exporters.set(registered, exported = new Map())
       exported.set(url, component)
     }
 
@@ -654,9 +660,10 @@ class Hmr extends Service.define({
           if (url !== stale.url) others.push(await load(url))
         }
         const exports = await load(stale.url)
-        if (!this.ctx[Context.components].resolve(exports)) {
-          throw new Error(`invalid component at ${this._relative(stale.url)}, `
-            + `expect function or object with an "apply" method, received ${typeof exports}`)
+        try {
+          Component.resolve(exports)
+        } catch (cause) {
+          throw new ComponentError(this._relative(stale.url), cause)
         }
         if (others.some(other => other !== exports)) {
           throw new SkipError(Hmr.SkipReason.AmbiguousExport)
@@ -666,7 +673,11 @@ class Hmr extends Service.define({
         if (error instanceof SkipError) {
           attempt.skip = error.reason
         } else {
-          handleError(this.ctx, error)
+          if (error instanceof ComponentError) {
+            this.ctx.get('std:logger')?.warn(error.message)
+          } else {
+            handleError(this.ctx, error)
+          }
           attempt.failed = true
           attempt.error = error
         }
@@ -764,7 +775,7 @@ class Hmr extends Service.define({
     // keeps its parent and config, so the next change to the file retries it.
     await Promise.all(fibers.map(fiber => fiber.settle()))
     // a fiber below another restarted fiber may have been disposed by it
-    result.settled = fibers.filter(fiber => fiber.runtime!.fibers.has(fiber))
+    result.settled = fibers.filter(fiber => !fiber.isDisposed)
 
     return result
   }

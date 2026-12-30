@@ -266,7 +266,8 @@ export class SpecRuntime {
       commit(config) {
         if (self._pendingConfigs.delete(config)) return
         if (spec['_innerFiber'] !== this || this.isDisposed || !canUpdate(this.parent.fiber)) return
-        const schema = this.runtime?.schema
+        // api-catalog: expect(deprecated-usage)
+        const schema = this.component.schema ?? this.component.Config
         const simplified = typeof schema?.['simplify'] === 'function' ? schema['simplify'](config) : config
         return self._commit({ config: simplified })
       },

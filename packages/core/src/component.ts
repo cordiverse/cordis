@@ -5,10 +5,6 @@ import { Fiber } from './fiber.ts'
 import type { ServiceKeys, Services } from './reflect.ts'
 import { symbols, withProps } from './utils.ts'
 
-function isApplicable(object: Component) {
-  return object && typeof object === 'object' && typeof object.apply === 'function'
-}
-
 export type InjectMap<M = Services> = {
   readonly [K in keyof M & string]?: (M[K] extends { [symbols.metadata]: infer T } ? T : any) | null
 }
@@ -123,13 +119,6 @@ export function assertDisjoint(inject: Dict, provide: readonly string[]) {
   }
 }
 
-function resolveServices(component: Component) {
-  const inject = Inject.resolve(component.inject)
-  const provide = Provide.resolve(component.provide)
-  assertDisjoint(inject, provide)
-  return { inject, provide }
-}
-
 /**
  * A component definition passed to {@link Context.use}: a function, a class or an object with an `apply` method.
  *
@@ -211,20 +200,27 @@ export namespace Component {
     apply: (this: void, ctx: C, config: U) => R
   }
 
+  /** @internal */
+  export function callback(component: Component): globalThis.Function {
+    if (typeof component === 'function') return component
+    if (component && typeof component === 'object') {
+      const apply = component.apply
+      if (typeof apply === 'function') return apply
+    }
+    throw new TypeError(`invalid component, expect function or object with an "apply" method, received ${typeof component}`)
+  }
+
   /**
-   * Shared runtime record tracking the fibers of a registered component.
+   * Validate the component and normalize its service declarations.
+   * Throws a `TypeError` if the component or its service declarations are invalid.
    * @experimental
-   * @hidden
    */
-  export interface Runtime {
-    /** Display name copied from the first registered component shape. */
-    name?: string
-    /** Fibers currently registered under this component runtime. */
-    fibers: Set<Fiber>
-    /** Executable function identifying this runtime in the registry. */
-    callback: globalThis.Function
-    /** Standard Schema validator applied to each fiber's configuration. */
-    schema?: StandardSchemaV1
+  export function resolve(component: Component) {
+    callback(component)
+    const inject = Inject.resolve(component.inject)
+    const provide = Provide.resolve(component.provide)
+    assertDisjoint(inject, provide)
+    return { inject, provide }
   }
 
   export type Parameters<P> =
@@ -285,74 +281,50 @@ export namespace Component {
  */
 export class ComponentRegistry {
   private _counter = 0
-  private _internal = new Map<Function, Component.Runtime>()
-  private _aliases = new WeakMap<Function, Component>()
+  private _internal = new Map<Component, Set<Fiber>>()
+  private _aliases = new WeakMap<Component, Component>()
 
   /** @internal */
   _allocateId() {
     return ++this._counter
   }
 
+  private _forward(component: Component) {
+    let next: Component | undefined
+    while ((next = this._aliases.get(component))) component = next
+    return component
+  }
+
   /**
-   * Extract the identifying executable function from `component`.
-   * @returns the executable function, or `undefined` if `component` is invalid.
+   * Return the fibers registered for `component` or its replacement, if any.
    * @experimental
    * @hidden
    */
-  resolve(component: Component): Function | undefined {
-    // component.apply may throw
-    try {
-      if (typeof component === 'function') return component
-      if (isApplicable(component)) return component.apply
-    } catch {}
-  }
-
-  private _forward(component: Component): [key: Function, component: Component] | undefined {
-    let key = this.resolve(component)
-    while (key) {
-      const next = this._aliases.get(key)
-      if (!next) return [key, component]
-      component = next
-      key = this.resolve(next)
-    }
-  }
-
-  private _create(callback: Function, component: Component) {
-    let name = component.name
-    if (name === 'apply') name = undefined
-    const runtime: Component.Runtime = {
-      name,
-      callback,
-      fibers: new Set(),
-      schema: component.schema ?? component.Config,
-    }
-    this._internal.set(callback, runtime)
-    return runtime
+  get(component: Component): ReadonlySet<Fiber> | undefined {
+    return this._internal.get(this._forward(component))
   }
 
   /**
-   * Return the runtime record for `component` (following replacement aliases), or `undefined` if not registered.
-   * @experimental
-   * @hidden
-   */
-  get(component: Component) {
-    const key = this._forward(component)?.[0]
-    return key && this._internal.get(key)
-  }
-
-  /**
-   * Return whether `component` (or its replacement alias) has a registered runtime.
+   * Return whether `component` or its replacement has registered fibers.
    * @experimental
    * @hidden
    */
   has(component: Component) {
-    const key = this._forward(component)?.[0]
-    return !!key && this._internal.has(key)
+    return this._internal.has(this._forward(component))
   }
 
   /** @internal */
-  _unregister(runtime: Component.Runtime) {
-    this._internal.delete(runtime.callback)
+  _register(component: Component, fiber: Fiber) {
+    let fibers = this._internal.get(component)
+    if (!fibers) this._internal.set(component, fibers = new Set())
+    fibers.add(fiber)
+  }
+
+  /** @internal */
+  _unregister(component: Component, fiber: Fiber) {
+    const fibers = this._internal.get(component)!
+    fibers.delete(fiber)
+    if (!fibers.size) this._internal.delete(component)
   }
 
   /**
@@ -365,33 +337,31 @@ export class ComponentRegistry {
    */
   replace(oldComponent: Component, newComponent: Component): Fiber[] {
     const source = this._forward(oldComponent)
-    if (!source) throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof oldComponent)
-    const key = this.resolve(newComponent)
-    if (!key) throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof newComponent)
-    const { inject, provide } = resolveServices(newComponent)
+    Component.callback(source)
+    const { inject, provide } = Component.resolve(newComponent)
 
-    // `next` is an implementation of its own again
-    this._aliases.delete(key)
-    const [oldKey] = source
-    const runtime = this._internal.get(oldKey)
-    let target = this._internal.get(key)
-    if (oldKey !== key) {
-      this._internal.delete(oldKey)
-      this._aliases.set(oldKey, newComponent)
-    }
+    // Clear any existing alias from newComponent so it becomes a target again.
+    this._aliases.delete(newComponent)
+    if (source !== newComponent) this._aliases.set(source, newComponent)
 
-    const fibers = runtime ? [...runtime.fibers] : []
-    if (!fibers.length) return fibers
-    target ??= this._create(key, newComponent)
-
-    for (const fiber of fibers) {
-      fiber._replace(target, inject, provide)
+    const registered = this._internal.get(source)
+    if (!registered) return []
+    const fibers: Fiber[] = []
+    // Replacing an earlier fiber may synchronously dispose another fiber in the snapshot.
+    for (const fiber of [...registered]) {
+      if (!registered.has(fiber)) continue
+      if (source !== newComponent) {
+        this._unregister(source, fiber)
+        this._register(newComponent, fiber)
+      }
+      fiber._replace(newComponent, inject, provide)
+      fibers.push(fiber)
     }
     return fibers
   }
 
   /**
-   * Iterate the identifying callback functions of registered runtimes.
+   * Iterate registered components.
    * @experimental
    * @hidden
    */
@@ -400,42 +370,37 @@ export class ComponentRegistry {
   }
 
   /**
-   * Iterate the registered `Component.Runtime` records.
+   * Iterate the sets of registered fibers.
    * @experimental
    * @hidden
    */
-  values() {
+  values(): MapIterator<ReadonlySet<Fiber>> {
     return this._internal.values()
   }
 
   /**
-   * Iterate `[callback, runtime]` pairs of registered runtimes.
+   * Iterate registered components and their fibers.
    * @experimental
    * @hidden
    */
-  entries() {
+  entries(): MapIterator<[Component, ReadonlySet<Fiber>]> {
     return this._internal.entries()
   }
 
   /**
-   * Invoke `callback` for each registered runtime and its identifying callback.
+   * Invoke `callback` for each set of fibers and its component.
    * @experimental
    * @hidden
    */
-  forEach(callback: (value: Component.Runtime, key: Function) => void) {
+  forEach(callback: (value: ReadonlySet<Fiber>, key: Component) => void) {
     return this._internal.forEach(callback)
   }
 
   /** @internal */
   _use(ctx: Context, component: Component, config: any, options: Fiber.Options) {
-    // check if it's a valid component
-    const forwarded = this._forward(component)
-    if (!forwarded) throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof component)
+    const target = this._forward(component)
+    const { inject, provide } = Component.resolve(target)
     ctx.fiber.assertLive()
-
-    const [callback, target] = forwarded
-    const { inject, provide } = resolveServices(target)
-    const runtime = this._internal.get(callback) ?? this._create(callback, target)
-    return new Fiber(ctx, config, inject, provide, runtime, options)
+    return new Fiber(ctx, config, inject, provide, target, options)
   }
 }

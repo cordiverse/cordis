@@ -2,8 +2,20 @@ import { Component, Context, FiberState, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { inspect } from 'util'
+import { schema } from './utils.ts'
 
 describe('Component', () => {
+  it('keeps the root fiber outside the registry even when its component is reused', async () => {
+    const root = new Context()
+    const { component } = root.fiber
+    expect(component.name).toBe('root')
+    const child = root.use(component)
+    await child
+    expect([...root[Context.components].get(component)!]).toEqual([child])
+    await child.dispose()
+    expect(root[Context.components].has(component)).toBe(false)
+  })
+
   it('apply functional component', async () => {
     const root = new Context()
     const callback = mock.fn()
@@ -40,7 +52,7 @@ describe('Component', () => {
 
     expect(callback.mock.calls).to.have.length(1)
     expect(callback.mock.calls[0].arguments[1]).to.deep.equal(options)
-    expect(fiber.runtime).to.equal(root[Context.components].get(callback))
+    expect(fiber.component).to.equal(callback)
   })
 
   it('apply invalid component', async () => {
@@ -77,13 +89,27 @@ describe('Component', () => {
     })
   })
 
-  it('ctx[Context.components]', () => {
-    // make coverage happy
+  it('registers definitions sharing an apply function independently', async () => {
     const root = new Context()
-    root[Context.components].keys()
-    root[Context.components].values()
-    root[Context.components].entries()
-    root[Context.components].forEach(() => {})
+    const registry = root[Context.components]
+    const calls: unknown[] = []
+    const apply = (ctx: Context, config: unknown) => {
+      calls.push([ctx.fiber.name, config])
+    }
+    const a = { name: 'a', apply, schema: schema(() => ({ value: 1 })) }
+    const b = { name: 'b', apply, schema: schema(() => ({ value: 2 })) }
+    const first = root.use(a, {})
+    await first
+    const second = root.use(b, {})
+    await second
+    expect(calls).toEqual([['a', 1], ['b', 2]])
+    expect(registry.has(apply)).toBe(false)
+    expect([...registry.keys()]).to.have.members([a, b])
+    expect([...registry.values()]).to.have.members([registry.get(a), registry.get(b)])
+    expect(new Map(registry.entries()).get(a)?.has(first)).toBe(true)
+    registry.forEach((fibers, component) => {
+      expect([...fibers]).to.have.members([component === a ? first : second])
+    })
   })
 
   it('nested components', async () => {

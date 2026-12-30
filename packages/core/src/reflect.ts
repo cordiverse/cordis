@@ -71,7 +71,7 @@ export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl
     // which may differ from the current `inject`
     const committed = fiber['_committed']
     if (name in (committed ?? fiber.inject)) return { fiber, impl: committed?.[name] }
-    if (!fiber.runtime) return
+    if (fiber.id === 0) return
     fiber = fiber.parent.fiber
   }
 }
@@ -124,7 +124,7 @@ export class ServiceRegistry {
       try {
         // a fiber-less def site cannot declare `inject` at all, so it keeps the unchecked root access.
         const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
-        if (!defSite.fiber.runtime) return getTraceable(ctx, target[symbols.services]._getImpl(ctx, prop)?.value)
+        if (defSite.fiber.id === 0) return getTraceable(ctx, target[symbols.services]._getImpl(ctx, prop)?.value)
         return target[symbols.events].cascade('internal/get', ctx, prop, error, () => {
           const result = locate(defSite, prop)
           if (!result) throw error
@@ -144,7 +144,7 @@ export class ServiceRegistry {
 
       const error = createAccessError(`cannot set property "${prop}" without provide`)
       if (!(prop in target[symbols.isolate])) {
-        if (!ctx.fiber.runtime) return Reflect.set(target, prop, value, ctx)
+        if (ctx.fiber.id === 0) return Reflect.set(target, prop, value, ctx)
         throw enhanceAccessError(error)
       }
 
