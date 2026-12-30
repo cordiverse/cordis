@@ -540,7 +540,10 @@ describe('Fiber: registration', () => {
     expect(fiber.state).to.equal(FiberState.DISPOSED)
     expect(disposed.mock.calls).to.have.length(1)
     expect(root[Context.components].has(component)).to.equal(false)
-    expect(errors.flatMap(e => e.error.errors.map((error: Error) => error.message))).to.deep.equal(['add boom', 'remove boom'])
+    expect(errors.map(e => ({ fiber: e.fiber, message: e.error.message }))).to.deep.equal([
+      { fiber: root.fiber, message: 'add boom' },
+      { fiber: root.fiber, message: 'remove boom' },
+    ])
   })
 })
 
