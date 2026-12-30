@@ -1,6 +1,6 @@
-import { access, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { access, copyFile, lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { execSync } from 'node:child_process'
-import { basename, join, relative } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import * as tar from 'tar'
 import * as yaml from 'js-yaml'
@@ -215,16 +215,25 @@ class Scaffold {
   }
 
   async prepare() {
-    const stats = await stat(rootDir).catch(() => null)
+    const stats = await lstat(rootDir).catch(() => null)
     if (!stats) return mkdir(rootDir, { recursive: true })
 
+    let files: string[] | undefined
     let message: string
     if (stats.isDirectory()) {
-      const files = await readdir(rootDir)
+      files = (await readdir(rootDir)).filter((file) => file !== '.git')
       if (!files.length) return
-      message = `  Target directory "${project}" is not empty.`
+
+      const [realCwd, realTarget] = await Promise.all([realpath(cwd), realpath(rootDir)])
+      const rel = relative(realTarget, realCwd)
+      if (dirname(realTarget) === realTarget || (rel && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))) {
+        console.log(kleur.red('error') + ` refusing to clear ${realTarget}`)
+        process.exit(1)
+      }
+
+      message = `  Target directory "${rootDir}" is not empty.`
     } else {
-      message = `  Target "${project}" is not a directory.`
+      message = `  Target "${rootDir}" is not a directory.`
     }
 
     if (!argv.forced && !argv.yes) {
@@ -233,8 +242,12 @@ class Scaffold {
       if (!yes) process.exit(0)
     }
 
-    await rm(rootDir, { recursive: true })
-    await mkdir(rootDir)
+    if (files) {
+      await Promise.all(files.map((file) => rm(join(rootDir, file), { recursive: true, force: true })))
+    } else {
+      await rm(rootDir, { force: true })
+      await mkdir(rootDir)
+    }
   }
 
   async scaffold() {
@@ -390,7 +403,7 @@ class Scaffold {
     console.log()
 
     const name = await this.getName()
-    rootDir = join(cwd, name)
+    rootDir = resolve(cwd, name)
     project = basename(rootDir)
 
     await this.prepare()

@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer, ServerResponse } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import * as tar from 'tar'
 import { expect, it, onTestFinished } from 'vitest'
@@ -27,10 +27,16 @@ function childEnv(overrides: Record<string, string>) {
   return { ...env, ...overrides }
 }
 
-async function runCli(registry: string, args: string[] = [], options: { timeout?: number; yarn?: boolean } = {}) {
-  const cwd = await mkdtemp(join(tmpdir(), 'cordis-create-'))
+async function runCli(
+  registry: string,
+  args: string[] = [],
+  options: { timeout?: number; yarn?: boolean; name?: string; cwd?: string; yes?: boolean } = {},
+) {
+  const owned = !options.cwd
+  const cwd = options.cwd ?? await mkdtemp(join(tmpdir(), 'cordis-create-'))
+  const name = options.name ?? 'myapp'
   try {
-    await writeFile(join(cwd, '.npmrc'), `registry=${registry}\n`)
+    if (owned) await writeFile(join(cwd, '.npmrc'), `registry=${registry}\n`)
     // `bin.ts` passes no deadline, so a test that needs one runs its own entry
     let entry = bin
     if (options.timeout || options.yarn) {
@@ -64,7 +70,7 @@ async function runCli(registry: string, args: string[] = [], options: { timeout?
     })
 
     const { stdout, stderr, code } = await new Promise<{ stdout: string; stderr: string; code: number }>((done) => {
-      execFile(process.execPath, ['--import', tsx, entry, 'myapp', '--yes', ...args], {
+      execFile(process.execPath, ['--import', tsx, entry, name, ...(options.yes === false ? [] : ['--yes']), ...args], {
         cwd,
         env,
       }, (error, stdout, stderr) => {
@@ -72,14 +78,15 @@ async function runCli(registry: string, args: string[] = [], options: { timeout?
         done({ stdout, stderr, code: typeof code === 'number' ? code : 0 })
       })
     })
+    const targetDir = resolve(cwd, name)
     let packageJson: any
     try {
-      packageJson = JSON.parse(await readFile(join(cwd, 'myapp', 'package.json'), 'utf8'))
+      packageJson = JSON.parse(await readFile(join(targetDir, 'package.json'), 'utf8'))
     } catch {}
-    const yarnRc = await readFile(join(cwd, 'myapp', '.yarnrc.yml'), 'utf8').catch(() => null)
+    const yarnRc = await readFile(join(targetDir, '.yarnrc.yml'), 'utf8').catch(() => null)
     return { output: `${stdout}${stderr}`, code, packageJson, yarnRc }
   } finally {
-    await rm(cwd, { recursive: true, force: true })
+    if (owned) await rm(cwd, { recursive: true, force: true })
   }
 }
 
@@ -247,4 +254,48 @@ it('reports a pinned yarn download timeout without changing the rc', async () =>
   expect(output).toContain('error unable to set up yarn: timed out')
   expect(output).not.toContain('Done.')
   expect(yarnRc).toBe(rc)
+}, 30000)
+
+it('accepts an absolute path as the target directory', async () => {
+  const tarball = await archive({ 'package.json': '{"name":"template"}' })
+  const registry = await startRegistry({ '/pkg.tgz': res => res.end(tarball) })
+  const target = await mkdtemp(join(tmpdir(), 'cordis-create-abs-'))
+  onTestFinished(() => rm(target, { recursive: true, force: true }))
+  const { output, code, packageJson } = await runCli(registry, [], { name: target })
+  expect(code).toBe(0)
+  expect(output).toContain('Done.')
+  expect(packageJson.name).toBe(basename(target))
+}, 30000)
+
+it('clears a non-empty working directory in place while preserving .git', async () => {
+  const tarball = await archive({ 'package.json': '{"name":"template"}' })
+  const registry = await startRegistry({ '/pkg.tgz': res => res.end(tarball) })
+  const dir = await mkdtemp(join(tmpdir(), 'cordis-create-cwd-'))
+  onTestFinished(() => rm(dir, { recursive: true, force: true }))
+  await mkdir(join(dir, '.git'))
+  await writeFile(join(dir, '.git', 'HEAD'), 'ref: refs/heads/main\n')
+  await writeFile(join(dir, 'stale.txt'), 'old')
+
+  const { output, code, packageJson } = await runCli(registry, [], { cwd: dir, name: '.' })
+  expect(code).toBe(0)
+  expect(output).toContain('Done.')
+  expect(packageJson.name).toBe(basename(dir))
+  await expect(access(join(dir, 'stale.txt'))).rejects.toThrow()
+  expect(await readFile(join(dir, '.git', 'HEAD'), 'utf8')).toBe('ref: refs/heads/main\n')
+}, 30000)
+
+it('refuses to clear an ancestor of the working directory', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'cordis-create-ancestor-'))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const cwd = join(root, 'project')
+  await mkdir(cwd)
+  await writeFile(join(root, 'keep.txt'), 'keep')
+
+  for (const [name, yes] of [['..', true], ['..', false], [await realpath(root), true]] as const) {
+    const { code, output } = await runCli('http://127.0.0.1:9', [], { cwd, name, yes })
+    expect(code).toBe(1)
+    expect(output).toContain('refusing to clear')
+    expect(output).not.toContain('is not empty')
+  }
+  expect(await readFile(join(root, 'keep.txt'), 'utf8')).toBe('keep')
 }, 30000)
