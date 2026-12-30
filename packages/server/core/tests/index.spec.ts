@@ -1038,5 +1038,36 @@ describe('@cordisjs/server', () => {
       expect(seen[0]).to.deep.equal({ method: 'get', options: {} })
       expect(seen[1]).to.deep.equal({ method: 'post', options: { kind: 'post-only' } })
     })
+
+    it('should not mutate the options object passed by the caller', async () => {
+      const scoped = ctx.intercept('std:server', {
+        routes: { 'GET /copied': { b: 2 } },
+      } as any)
+      const options = { a: 1 }
+      const route = scoped.std.server.get('/copied', async (req, res) => {
+        res.body = 'ok'
+      }, options)
+      await sleep()
+
+      expect(options).to.deep.equal({ a: 1 })
+      expect(route.options).to.deep.equal({ a: 1, b: 2 })
+      const res = await fetch(`${url}/copied`)
+      expect(res.status).to.equal(200)
+    })
+
+    it('should accept frozen route options', async () => {
+      const scoped = ctx.intercept('std:server', {
+        routes: { 'GET /frozen': { b: 2 } },
+      } as any)
+      const options = Object.freeze({ a: 1 })
+      const route = scoped.std.server.get('/frozen', async (req, res) => {
+        res.body = 'ok'
+      }, options)
+      await sleep()
+
+      expect(route.options).to.deep.equal({ a: 1, b: 2 })
+      const res = await fetch(`${url}/frozen`)
+      expect(res.status).to.equal(200)
+    })
   })
 })
