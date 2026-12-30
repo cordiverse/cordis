@@ -146,7 +146,7 @@ export class Cli extends Service.define({
 
     this.define('date', (source) => {
       const timestamp = Time.parseDate(source)
-      if (+timestamp) return timestamp
+      if (Number.isFinite(timestamp.getTime())) return timestamp
       throw new Error('internal.invalid-date')
     })
 

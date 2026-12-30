@@ -230,6 +230,14 @@ describe('Command Parsing', () => {
       cmd.dispose()
     })
 
+    it('should accept the Unix epoch and reject invalid dates', () => {
+      const cmd = ctx.std.cli.command('parse-date <when:date>')
+      const { args } = cmd.parse(new Input.String('1970-01-01T00:00:00.000Z'))
+      expect(args).to.deep.equal([new Date(0)])
+      expect(() => cmd.parse(new Input.String('invalid'))).to.throw('internal.invalid-date')
+      cmd.dispose()
+    })
+
     it('should parse variadic arguments', () => {
       const cmd = ctx.std.cli.command('parse-test-5 [...msgs]')
       const input = new Input.String('a b c')
