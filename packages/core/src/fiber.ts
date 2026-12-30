@@ -2,7 +2,7 @@ import { Awaitable, Dict, isNullable } from 'cosmokit'
 import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
 import { assertDisjoint, Component, Inject, Provide } from './component.ts'
-import { boundary, buildStack, enhanceStack, getTraceable, isConstructor, isObject, mixin, SuppressedError, symbols, tryAwaitable, ValidationError } from './utils.ts'
+import { boundary, buildStack, enhanceStack, getTraceable, isObject, mixin, SuppressedError, symbols, tryAwaitable, ValidationError } from './utils.ts'
 import { Impl } from './reflect.ts'
 
 const ROOT: Component = Object.freeze({ name: 'root', apply() {} })
@@ -373,9 +373,8 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
         execute: boundary(function (this: Fiber, config: any) {
           const callback = Component.callback(this._component)
           this._instance = undefined
-          if (isConstructor(callback)) {
-            // eslint-disable-next-line new-cap
-            const instance = this._instance = new callback(this.ctx, config)
+          if (Object.getOwnPropertyDescriptor(callback, 'prototype')?.writable === false) {
+            const instance = this._instance = Reflect.construct(callback, [this.ctx, config])
             for (const hook of instance?.[symbols.initHooks] ?? []) {
               hook()
             }
