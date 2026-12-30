@@ -20,6 +20,12 @@ describe('manifest', () => {
     expect(Object.keys(manifest.dependencies)).to.deep.equal(['a', 'b', 'c', 'd'])
   })
 
+  it.each(['', '\n', '\r\n'])('keeps a compact manifest on one line with %j', (eol) => {
+    const original = '{"dependencies":{"a":"1"}}' + eol
+    const manifest = applyChanges(JSON.parse(original), [['a', '2']])
+    expect(stringifyManifest(manifest, original)).to.equal('{"dependencies":{"a":"2"}}' + eol)
+  })
+
   it('keeps the indentation and line endings', () => {
     const original = '{\r\n    "name": "x"\r\n}\r\n'
     expect(stringifyManifest(JSON.parse(original), original)).to.equal(original)
