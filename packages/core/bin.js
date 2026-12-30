@@ -1,16 +1,22 @@
 #!/usr/bin/env node
 
 import { Context } from 'cordis'
-import { pathToFileURL } from 'node:url'
-import Loader from '@cordisjs/plugin-loader'
+import Fs from '@cordisjs/fs'
+import NodeFs from '@cordisjs/fs-node'
+import Include from '@cordisjs/include'
+import { Spec } from '@cordisjs/spec'
 
 const ctx = new Context()
-ctx.baseUrl = pathToFileURL(process.cwd()).href + '/'
 
-await ctx.plugin(Loader)
-await ctx.loader.create({
-  name: '@cordisjs/plugin-include',
-  config: {
+try {
+  await ctx.use(Fs)
+  await ctx.use(NodeFs)
+  const fiber = await ctx.use(Include, {
     path: './cordis.yml',
-  },
-})
+  })
+  await fiber.ctx[Spec.hostKey].settle()
+} catch (error) {
+  console.error(error)
+  await ctx.fiber.dispose()
+  process.exitCode = 1
+}

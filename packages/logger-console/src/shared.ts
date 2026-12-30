@@ -1,59 +1,78 @@
-import { Context, Exporter, Formatter, Logger, Message } from 'cordis'
+import { Context } from 'cordis'
+import { Exporter, Formatter, Logger, Message } from '@cordisjs/logger'
 import { Time } from 'cosmokit'
 import z from 'schemastery'
 
 export type ColorSupportLevel = 0 | 1 | 2 | 3
 
 export interface LabelStyle {
+  /** Minimum padded width of logger names. */
   width?: number
+  /** Number of spaces separating the type prefix, logger name and message. */
   margin?: number
+  /** Horizontal alignment of logger names within `width`. */
   align?: 'left' | 'right'
 }
 
 export namespace ConsoleExporter {
   export interface Config {
+    /** Color support level (`false` or `0` for none, `1` for 16 colors, `2` or `3` for 256 colors). */
     colors?: false | ColorSupportLevel
+    /** Maximum rendered line length before truncation. */
     maxLength?: number
+    /** Per-logger maximum log levels; `default` applies to unlisted loggers. */
     levels?: Record<string, number>
+    /** Append the elapsed time since the previous rendered message. */
     showDiff?: boolean
+    /** Timestamp format template prefixed to each message; empty string omits timestamps. */
     showTime?: string
+    /** Layout options for logger name labels. */
     label?: LabelStyle
   }
 }
 
+/** Log exporter that formats and prints Cordis log messages to the console. */
 export class ConsoleExporter implements Exporter {
+  /** Component name. */
   static readonly name = 'logger-console'
+  /** Services required by `ConsoleExporter`. */
+  static inject = ['std:logger']
 
-  static readonly Config: z<ConsoleExporter.Config> = z.object({
-    colors: z.union([z.const(false), z.number()]),
-    maxLength: z.number(),
-    levels: z.dict(z.number()),
-    showDiff: z.boolean().default(false),
-    showTime: z.string().default('yyyy-MM-dd hh:mm:ss '),
+  /** Configuration schema for `ConsoleExporter`. */
+  static readonly schema: z<ConsoleExporter.Config> = z.object({
+    colors: z.union([z.const(false), z.number()]).description('The color support level: `false` or `0` for no colors, `1` for 16 colors, and `2` or `3` for 256 colors with text decorations.'),
+    maxLength: z.number().description('The maximum length of a line, beyond which the line is truncated. Defaults to 10240.'),
+    levels: z.dict(z.number()).description('The maximum levels of the messages to print, keyed by logger name. The `default` key applies to the loggers that are not listed.'),
+    showDiff: z.boolean().default(false).description('Append the time elapsed since the previous message.'),
+    showTime: z.string().default('yyyy-MM-dd hh:mm:ss ').description('The template of the timestamp prefixed to each message. An empty string omits the timestamp.'),
     label: z.object({
-      width: z.number(),
-      margin: z.number(),
-      align: z.union(['left', 'right']),
-    }),
+      width: z.number().description('The width to which logger names are padded.'),
+      margin: z.number().description('The number of spaces that separate the type prefix, the logger name and the message. Defaults to 1.'),
+      align: z.union(['left', 'right']).description('The alignment of logger names within `width`.'),
+    }).description('The layout of logger names.'),
   }) as z<ConsoleExporter.Config>
 
   colors!: false | ColorSupportLevel
   maxLength?: number
   levels?: Record<string, number>
-  showDiff!: boolean
-  showTime!: string
+  /** Whether to append the time elapsed since the previous message. */
+  protected showDiff!: boolean
+  /** Timestamp format template prefixed to each message. */
+  protected showTime!: string
+  /** Layout options for logger name labels. */
   label?: LabelStyle
-  timestamp: number
+  private timestamp: number
 
   formatters: Record<string, Formatter> = {}
 
-  constructor(public ctx: Context, config: ConsoleExporter.Config = {}) {
+  constructor(ctx: Context.Inject<'std:logger'>, config: ConsoleExporter.Config = {}) {
     Object.assign(this, this.getDefaults(), config)
     this.timestamp = Date.now()
-    ctx.logger.exporter(this)
+    ctx['std:logger'].exporter(this)
   }
 
-  getDefaults() {
+  /** Return default exporter options merged before applying user `config`. */
+  protected getDefaults() {
     return {
       colors: false as false | ColorSupportLevel,
       showTime: 'yyyy-MM-dd hh:mm:ss ',
@@ -66,6 +85,7 @@ export class ConsoleExporter implements Exporter {
     console.log(this.render(message))
   }
 
+  /** Format a log `message` into a single console output string. */
   render(message: Message) {
     const prefix = `[${message.type[0].toUpperCase()}]`
     const space = ' '.repeat(this.label?.margin ?? 1)

@@ -1,10 +1,11 @@
 {
-  "name": "@cordisjs/plugin-hmr",
-  "description": "Hot Module Replacement Plugin for Cordis",
-  "version": "1.1.0",
+  "name": "@cordisjs/hmr",
+  "description": "Hot module replacement for Cordis",
+  "version": "2.0.0-rc.4",
+  "sideEffects": false,
   "type": "module",
   "main": "lib/index.js",
-  "typings": "lib/index.d.ts",
+  "types": "lib/index.d.ts",
   "files": [
     "lib"
   ],
@@ -21,51 +22,50 @@
   "homepage": "https://cordis.io/",
   "keywords": [
     "cordis",
-    "plugin",
+    "component",
     "hmr",
     "hot",
     "module",
     "replacement",
-    "reload",
-    "watch",
-    "development"
+    "reload"
   ],
   "yakumo": {
     "tsc": {
       "ignore": [
-        "@cordisjs/plugin-include"
+        "@cordisjs/include"
       ]
     }
   },
   "cordis": {
-    "services": {
-      "required": [
-        "timer"
-      ]
-    },
     "description": {
       "en": "Hot Module Replacement",
       "zh": "模块热替换"
     }
   },
   "peerDependencies": {
-    "@cordisjs/plugin-timer": "^1.1.3",
-    "cordis": "^4.0.0-rc.10"
+    "@cordisjs/fs": "^2.0.0-rc.4",
+    "cordis": "^4.0.0-rc.17",
+    "node-addon-require-builtin": "^0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "node-addon-require-builtin": {
+      "optional": true
+    }
   },
   "devDependencies": {
-    "@cordisjs/plugin-include": "^1.1.0",
-    "@cordisjs/plugin-loader": "^1.0.0-rc.7",
-    "@cordisjs/plugin-timer": "^1.1.3",
+    "@cordisjs/fs": "^2.0.0-rc.4",
+    "@cordisjs/fs-node": "^1.0.0-rc.2",
+    "@cordisjs/group": "^2.0.0-rc.2",
+    "@cordisjs/include": "^2.0.0-rc.4",
+    "@cordisjs/logger": "^1.0.0-rc.1",
+    "@cordisjs/logger-console": "^2.0.0-rc.2",
+    "@cordisjs/spec": "^1.0.0-rc.2",
     "@types/babel__code-frame": "^7.27.0",
-    "@types/picomatch": "^3.0.2",
-    "cordis": "^4.0.0-rc.10",
+    "cordis": "^4.0.0-rc.17",
     "esbuild": "^0.27.3"
   },
   "dependencies": {
     "@babel/code-frame": "^7.29.0",
-    "chokidar": "^4.0.3",
-    "cosmokit": "^1.8.1",
-    "picomatch": "^4.0.3",
-    "schemastery": "^3.18.0"
+    "schemastery": "^3.18.1"
   }
 }

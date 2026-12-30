@@ -1,5 +1,5 @@
 import { Context, Service } from 'cordis'
-import { Inject } from '../src'
+import { Inject } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 
@@ -27,10 +27,11 @@ describe('Decorator', () => {
     }
 
     const root = new Context()
-    await root.plugin(Bar)
+    await root.use(Bar)
     expect(callback.mock.calls).to.have.length(0)
     expect(dispose.mock.calls).to.have.length(0)
-    const fiber = await root.plugin(Foo)
+    const fiber = root.use(Foo)
+    await fiber
     expect(callback.mock.calls).to.have.length(1)
     expect(dispose.mock.calls).to.have.length(0)
     await fiber.dispose()

@@ -1,8 +1,7 @@
-import { expect, describe, it, beforeAll, afterAll, afterEach } from 'vitest'
-import { writeFile } from 'node:fs/promises'
-import { createRequire, syncBuiltinESMExports } from 'node:module'
-import * as yaml from 'js-yaml'
-import { harness, plugin } from './utils'
+import { expect, describe, it, afterEach } from 'vitest'
+import { FsError } from '@cordisjs/fs'
+import MemoryFs from '@cordisjs/fs-memory'
+import { harness, component, dump } from './utils.ts'
 
 /**
  * Failure injection for `rename`. Every scheduled failure rejects with the
@@ -12,47 +11,35 @@ import { harness, plugin } from './utils'
 const renames = {
   calls: 0,
   failures: 0,
-  code: 'EBUSY',
-  beforeFail: undefined as (() => Promise<void>) | undefined,
+  code: 'Busy' as FsError.Code,
+  beforeFail: undefined as (() => Promise<unknown>) | undefined,
 }
 
-// The loader imports the include through Node's own module loader (the tests
-// run with --expose-internals), outside vitest's module graph. Patching the
-// CJS side of the builtin and syncing the ESM bindings reaches every copy.
-const fsp = createRequire(import.meta.url)('node:fs/promises') as typeof import('node:fs/promises')
-const actualRename = fsp.rename
+class FlakyFs extends MemoryFs {
+  async rename(src: URL, dest: URL) {
+    renames.calls++
+    if (renames.failures > 0) {
+      renames.failures--
+      await renames.beforeFail?.()
+      throw new FsError(renames.code, src, `cannot rename ${src.href} to ${dest.href}`)
+    }
+    return super.rename(src, dest)
+  }
+}
 
 describe('Include write', () => {
-  const { setup } = harness()
-
-  beforeAll(() => {
-    fsp.rename = async (from, to) => {
-      renames.calls++
-      if (renames.failures > 0) {
-        renames.failures--
-        await renames.beforeFail?.()
-        throw Object.assign(new Error(`${renames.code}: resource busy`), { code: renames.code })
-      }
-      return actualRename(from, to)
-    }
-    syncBuiltinESMExports()
-  })
-
-  afterAll(() => {
-    fsp.rename = actualRename
-    syncBuiltinESMExports()
-  })
+  const { setup } = harness({ Provider: FlakyFs })
 
   afterEach(() => {
-    Object.assign(renames, { calls: 0, failures: 0, code: 'EBUSY', beforeFail: undefined })
+    Object.assign(renames, { calls: 0, failures: 0, code: 'Busy', beforeFail: undefined })
   })
 
   it('retries a rename that fails transiently', async () => {
-    const app = await setup('tmp-write-retry.yml', [plugin('a', 1)])
+    const app = await setup('tmp-write-retry.yml', [component('a', 1)])
     renames.calls = 0
     renames.failures = 2
 
-    await app.update('a', { config: { tag: 'a', value: 2 } })
+    app.update('a', { config: { tag: 'a', value: 2 } })
     await app.settle()
 
     expect(renames.calls).toBe(3)
@@ -62,12 +49,12 @@ describe('Include write', () => {
   }, 10000)
 
   it('never overwrites a change that lands while it waits to retry', async () => {
-    const app = await setup('tmp-write-race.yml', [plugin('a', 1), plugin('b', 1)])
+    const app = await setup('tmp-write-race.yml', [component('a', 1), component('b', 1)])
     renames.calls = 0
     renames.failures = 1
-    renames.beforeFail = () => writeFile(app.filename, yaml.dump([plugin('a', 1), plugin('b', 2)]))
+    renames.beforeFail = () => app.write(dump([component('a', 1), component('b', 2)]))
 
-    await app.update('a', { config: { tag: 'a', value: 2 } })
+    app.update('a', { config: { tag: 'a', value: 2 } })
     await app.settle()
 
     // the stale check before the retry sees the external edit, and the
@@ -81,13 +68,13 @@ describe('Include write', () => {
   }, 10000)
 
   it('does not retry other errors, but still flushes on dispose', async () => {
-    const app = await setup('tmp-write-fatal.yml', [plugin('a', 1)])
+    const app = await setup('tmp-write-fatal.yml', [component('a', 1)])
     const text = await app.text()
     renames.calls = 0
     renames.failures = 1
-    renames.code = 'ENOSPC'
+    renames.code = 'PermissionDenied'
 
-    await app.update('a', { config: { tag: 'a', value: 2 } })
+    app.update('a', { config: { tag: 'a', value: 2 } })
     await app.settle()
 
     expect(renames.calls).toBe(1)
@@ -100,12 +87,12 @@ describe('Include write', () => {
   }, 10000)
 
   it('gives up after a bounded number of attempts and keeps the change', async () => {
-    const app = await setup('tmp-write-bounded.yml', [plugin('a', 1)])
+    const app = await setup('tmp-write-bounded.yml', [component('a', 1)])
     const text = await app.text()
     renames.calls = 0
     renames.failures = Infinity
 
-    await app.update('a', { config: { tag: 'a', value: 2 } })
+    app.update('a', { config: { tag: 'a', value: 2 } })
     await app.settle()
 
     expect(renames.calls).toBe(11)

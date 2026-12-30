@@ -1,0 +1,50 @@
+{
+  "name": "@cordisjs/fs",
+  "description": "File system service for Cordis",
+  "version": "2.0.0-rc.4",
+  "sideEffects": false,
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "files": [
+    "lib"
+  ],
+  "author": "Shigma <shigma10826@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cordiverse/cordis.git",
+    "directory": "packages/fs/core"
+  },
+  "bugs": {
+    "url": "https://github.com/cordiverse/cordis/issues"
+  },
+  "homepage": "https://github.com/cordiverse/cordis",
+  "keywords": [
+    "cordis",
+    "component",
+    "fs",
+    "file",
+    "service"
+  ],
+  "cordis": {
+    "service": {
+      "implements": [
+        "std:fs"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "cordis": "^4.0.0-rc.17"
+  },
+  "devDependencies": {
+    "@cordisjs/logger": "^1.0.0-rc.1",
+    "@types/picomatch": "^3.0.2",
+    "cordis": "^4.0.0-rc.17"
+  },
+  "dependencies": {
+    "cosmokit": "^1.8.1",
+    "picomatch": "^4.0.3",
+    "schemastery": "^3.18.1"
+  }
+}

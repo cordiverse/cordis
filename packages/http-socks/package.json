@@ -1,0 +1,56 @@
+{
+  "name": "@cordisjs/http-socks",
+  "description": "SOCKS proxy agent support for @cordisjs/http",
+  "version": "2.0.0-rc.2",
+  "sideEffects": false,
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "files": [
+    "lib"
+  ],
+  "author": "Shigma <shigma10826@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cordiverse/cordis.git",
+    "directory": "packages/http-socks"
+  },
+  "bugs": {
+    "url": "https://github.com/cordiverse/cordis/issues"
+  },
+  "homepage": "https://github.com/cordiverse/cordis",
+  "keywords": [
+    "client",
+    "undici",
+    "fetch",
+    "axios",
+    "socks",
+    "http",
+    "https",
+    "proxy",
+    "agent",
+    "request",
+    "cordis",
+    "component"
+  ],
+  "cordis": {
+    "service": {
+      "required": [
+        "std:http"
+      ]
+    }
+  },
+  "devDependencies": {
+    "@cordisjs/http": "^2.0.0-rc.3",
+    "cordis": "^4.0.0-rc.17",
+    "undici": "^8.1.0"
+  },
+  "peerDependencies": {
+    "@cordisjs/http": "^2.0.0-rc.3",
+    "cordis": "^4.0.0-rc.17"
+  },
+  "dependencies": {
+    "socks": "^2.8.7"
+  }
+}

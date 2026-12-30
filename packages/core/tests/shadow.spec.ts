@@ -1,5 +1,6 @@
-import { Context, Service, symbols } from '../src'
+import { Context, Service, symbols } from '../src/index.ts'
 import { describe, expect, it } from 'vitest'
+import { captureErrors } from './utils.ts'
 
 describe('Traceable caller', () => {
   it('keeps caller metadata separate from the service shadow', async () => {
@@ -38,8 +39,8 @@ describe('Traceable caller', () => {
     }
 
     const root = new Context()
-    await root.plugin(Inner)
-    await root.plugin(Outer)
+    await root.use(Inner)
+    await root.use(Outer)
 
     let result!: ReturnType<Outer['inspect']>
     await root.inject(['outer'], (ctx) => {
@@ -55,6 +56,41 @@ describe('Traceable caller', () => {
     expect(direct.caller).toBe(outerOrigin!)
     expect(direct.shadow).toBe(innerOrigin!)
     expect(direct.outerShadow).toBe(outerOrigin!)
+  })
+
+  it('keeps the def site of a service read through ctx.get()', async () => {
+    let outerOrigin: Context
+
+    class Inner extends Service {
+      constructor(ctx: Context) {
+        super(ctx, 'inner')
+      }
+
+      inspect() {
+        return (this as any)[symbols.caller] as Context
+      }
+    }
+
+    class Outer extends Service {
+      constructor(ctx: Context) {
+        super(ctx, 'outer')
+        outerOrigin = ctx
+      }
+
+      inspect() {
+        return (this.ctx.get('inner') as Inner).inspect()
+      }
+    }
+
+    const root = new Context()
+    await root.use(Inner)
+    await root.use(Outer)
+
+    let caller!: Context
+    await root.inject(['outer'], (ctx) => {
+      caller = ctx['outer'].inspect()
+    })
+    expect(caller).toBe(outerOrigin!)
   })
 
   it('applies the service inject when entered from root', async () => {
@@ -80,8 +116,8 @@ describe('Traceable caller', () => {
     }
 
     const root = new Context()
-    await root.plugin(Inner)
-    await root.plugin(Outer)
+    await root.use(Inner)
+    await root.use(Outer)
 
     const message = 'cannot get property "inner" without inject'
     expect(() => root['outer'].probe()).toThrow(message)
@@ -141,8 +177,8 @@ describe('Traceable caller', () => {
     }
 
     const root = new Context()
-    await root.plugin(Inner)
-    await root.plugin(Outer)
+    await root.use(Inner)
+    await root.use(Outer)
 
     // the holder's own ctx is a shadow, but the shadow it is accessed through
     // must stay exactly one level deep
@@ -154,7 +190,43 @@ describe('Traceable caller', () => {
     })
   })
 
-  it('keeps unchecked access for services provided on the root ctx', async () => {
+  it('resolves same-name own provisions at their definition sites', async () => {
+    const first = Symbol('first')
+    const second = Symbol('second')
+    class Probe extends Service<Context.Inject<'foo'>> {
+      constructor(ctx: Context, public tag: string) {
+        super(ctx as Context.Inject<'foo'>, 'foo')
+      }
+
+      inspect() {
+        return [this.ctx.foo.tag, this.ctx[Context.isolate].foo]
+      }
+    }
+
+    class Relay extends Service<Context.Inject<'foo'>> {
+      static inject = ['foo']
+
+      constructor(ctx: Context.Inject<'foo'>) {
+        super(ctx, 'relay')
+      }
+
+      inspect() {
+        return this.ctx.foo.inspect()
+      }
+    }
+
+    const root = new Context()
+    await root.isolate('foo', first).use(Probe, 'first')
+    await root.isolate('foo', second).use(Probe, 'second')
+    await root.isolate('foo', first).use(Relay)
+    // The use site changes, while the definition sites of the relay and the
+    // probe it injects stay in the first realm.
+    expect((root.isolate('foo', second)['relay'] as Relay).inspect()).toEqual(['first', second])
+    expect(root.isolate('foo', second).get('foo')!.inspect()).toEqual(['second', second])
+    await root.fiber.dispose()
+  })
+
+  it('keeps unchecked access for objects created with the root ctx', async () => {
     class Inner extends Service {
       constructor(ctx: Context) {
         super(ctx, 'inner')
@@ -165,7 +237,7 @@ describe('Traceable caller', () => {
       }
     }
 
-    // provided outside the fiber system, so it can never declare `inject`
+    // The definition site is the root, which cannot declare `inject`.
     class Rooted {
       [Service.tracker] = {
         property: 'ctx',
@@ -179,8 +251,8 @@ describe('Traceable caller', () => {
     }
 
     const root = new Context()
-    await root.plugin(Inner)
-    root.provide('rooted', new Rooted(root))
+    await root.use(Inner)
+    await root.provide(['rooted'], (ctx) => { ctx.rooted = new Rooted(root) })
 
     expect((root['rooted'] as Rooted).probe()).toBe('hello')
   })
@@ -218,8 +290,8 @@ describe('Traceable caller', () => {
     }
 
     const root = new Context()
-    root.provide('probe', new Probe(root))
-    await root.plugin(Outer)
+    await root.provide(['probe'], (ctx) => { ctx.probe = new Probe(root) })
+    await root.use(Outer)
 
     let result!: ReturnType<Outer['inspect']>
     await root.inject(['outer'], (ctx) => {
@@ -261,8 +333,8 @@ describe('Traceable caller', () => {
     }
 
     const root = new Context()
-    await root.plugin(Callable)
-    await root.plugin(Outer)
+    await root.use(Callable)
+    await root.use(Outer)
 
     let caller!: Context
     await root.inject(['outer'], (ctx) => {
@@ -272,14 +344,14 @@ describe('Traceable caller', () => {
     expect(caller).toBe(outerOrigin!)
   })
 
-  it('strips service shadow before creating plugins', async () => {
+  it('strips service shadow before creating components', async () => {
     class Loader extends Service {
       constructor(ctx: Context) {
         super(ctx, 'loader')
       }
 
-      load(plugin: any) {
-        return this.ctx.plugin(plugin)
+      load(component: any) {
+        return this.ctx.use(component)
       }
     }
 
@@ -297,7 +369,8 @@ describe('Traceable caller', () => {
     }
 
     const root = new Context()
-    await root.plugin(Loader)
+    const errors = captureErrors(root)
+    await root.use(Loader)
     await root.inject(['loader'], async (ctx) => {
       const loader = ctx['loader'] as any
       await loader.load(Server)
@@ -305,6 +378,51 @@ describe('Traceable caller', () => {
     })
 
     expect(injected).toBe(true)
-    expect(root.logger.buffer.filter(message => message.type === 'error')).toHaveLength(0)
+    expect(errors).toHaveLength(0)
+  })
+
+  it('keeps the def site when a service derives from its own ctx', async () => {
+    let outerOrigin: Context
+
+    class Inner extends Service {
+      constructor(ctx: Context) {
+        super(ctx, 'inner')
+      }
+
+      inspect() {
+        return (this as any)[symbols.caller] as Context
+      }
+    }
+
+    class Outer extends Service {
+      static inject = ['inner']
+
+      constructor(ctx: Context) {
+        super(ctx, 'outer')
+        outerOrigin = ctx
+      }
+
+      derive() {
+        const derived = Context.extend(this.ctx, { tag: 'derived' })
+        return {
+          tag: (derived as any).tag,
+          caller: (derived['inner'] as Inner).inspect(),
+        }
+      }
+    }
+
+    const root = new Context()
+    await root.plugin(Inner)
+    await root.plugin(Outer)
+
+    let result!: ReturnType<Outer['derive']>
+    await root.inject(['outer'], (ctx) => {
+      result = (ctx['outer'] as Outer).derive()
+    })
+
+    // `this.ctx` is a shadow inside a service method; deriving from it must keep
+    // the def site, or the derived ctx resolves services from the wrong site
+    expect(result.tag).toBe('derived')
+    expect(result.caller).toBe(outerOrigin!)
   })
 })

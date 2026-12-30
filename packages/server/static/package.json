@@ -1,0 +1,54 @@
+{
+  "name": "@cordisjs/server-static",
+  "description": "Static file server for @cordisjs/server",
+  "version": "2.0.0-rc.3",
+  "sideEffects": false,
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "files": [
+    "lib"
+  ],
+  "author": "Shigma <shigma10826@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cordiverse/cordis.git",
+    "directory": "packages/server/static"
+  },
+  "bugs": {
+    "url": "https://github.com/cordiverse/cordis/issues"
+  },
+  "homepage": "https://github.com/cordiverse/cordis",
+  "keywords": [
+    "cordis",
+    "router",
+    "http",
+    "static",
+    "public",
+    "server",
+    "service",
+    "component"
+  ],
+  "peerDependencies": {
+    "@cordisjs/fs": "^2.0.0-rc.4",
+    "@cordisjs/server": "^2.0.0-rc.3",
+    "cordis": "^4.0.0-rc.17"
+  },
+  "devDependencies": {
+    "@cordisjs/fs": "^2.0.0-rc.4",
+    "@cordisjs/fs-memory": "^1.0.0-rc.1",
+    "@cordisjs/logger": "^1.0.0-rc.1",
+    "@cordisjs/logger-console": "^2.0.0-rc.2",
+    "@cordisjs/server": "^2.0.0-rc.3",
+    "@types/mime-types": "^2.1.4",
+    "cordis": "^4.0.0-rc.17"
+  },
+  "dependencies": {
+    "cosmokit": "^1.8.1",
+    "file-type": "^20.4.1",
+    "mime-types": "^2.1.35",
+    "picomatch": "^4.0.0",
+    "schemastery": "^3.18.1"
+  }
+}

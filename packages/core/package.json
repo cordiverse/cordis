@@ -1,7 +1,7 @@
 {
   "name": "cordis",
-  "description": "Meta-Framework for Modern Applications",
-  "version": "4.0.0-rc.10",
+  "description": "Meta-framework of spatiotemporal composability",
+  "version": "4.0.0-rc.17",
   "sideEffects": false,
   "type": "module",
   "main": "lib/index.js",
@@ -31,14 +31,22 @@
   "author": "Shigma <shigma10826@gmail.com>",
   "license": "MIT",
   "peerDependencies": {
-    "@cordisjs/plugin-include": "^1.1.0",
-    "@cordisjs/plugin-loader": "^1.0.0-rc.7"
+    "@cordisjs/fs": "^2.0.0-rc.4",
+    "@cordisjs/fs-node": "^1.0.0-rc.2",
+    "@cordisjs/include": "^2.0.0-rc.4",
+    "@cordisjs/spec": "^1.0.0-rc.2"
   },
   "peerDependenciesMeta": {
-    "@cordisjs/plugin-include": {
+    "@cordisjs/fs": {
       "optional": true
     },
-    "@cordisjs/plugin-loader": {
+    "@cordisjs/fs-node": {
+      "optional": true
+    },
+    "@cordisjs/include": {
+      "optional": true
+    },
+    "@cordisjs/spec": {
       "optional": true
     }
   },

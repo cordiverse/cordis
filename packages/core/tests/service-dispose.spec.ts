@@ -1,0 +1,451 @@
+import { setImmediate } from 'node:timers/promises'
+import { describe, expect, it, vi } from 'vitest'
+import { Context, Fiber, Service } from '../src/index.ts'
+
+function fixture() {
+  const root = new Context()
+  const timeline: string[] = []
+  const gate = Promise.withResolvers<void>()
+  let closed = false
+  class Provider extends Service.define({ provide: 'foo' }) {
+    * [Service.init]() {
+      closed = false
+      yield () => {
+        closed = true
+        timeline.push('provider closed')
+      }
+    }
+
+    read() {
+      timeline.push(`consumer read: ${closed ? 'closed' : 'open'}`)
+    }
+  }
+  return { root, Provider, gate, timeline, isClosed: () => closed }
+}
+
+describe('Service disposal', () => {
+  it.each(['consumer', 'provider', 'root'])('releases an injected binding after providing the same name in another realm (%s)', async (action) => {
+    const root = new Context()
+    const provider = root.provide(['foo'], (ctx) => {
+      ctx.foo = { value: 1 }
+    })
+    await provider
+    const consumer = root.inject(['foo'], async (ctx) => {
+      await ctx.isolate('foo').provide(['foo'], (inner) => {
+        inner.foo = { outer: ctx.foo }
+      })
+    })
+    await consumer
+    const task = action === 'root' ? root.fiber.dispose()
+      : action === 'provider' ? provider.dispose()
+        : consumer.dispose().then(() => provider.dispose())
+    let disposed = false
+    task.then(() => disposed = true)
+    await setImmediate()
+    expect(disposed).toBe(true)
+    await task
+    await root.fiber.dispose()
+  })
+
+  it('waits for a disposing consumer that has already left the registry', async () => {
+    const root = new Context()
+    const gate = Promise.withResolvers<void>()
+    const timeline: string[] = []
+    const provider = root.provide(['foo'], (ctx) => {
+      ctx.foo = {}
+    })
+    await provider
+    const consumer = root.inject(['foo'], () => async () => {
+      await gate.promise
+      timeline.push('consumer finished')
+    })
+    await consumer
+    const disposing = consumer.dispose()
+    const closing = provider.dispose().then(() => {
+      timeline.push('provider disposed')
+    })
+    await setImmediate()
+    const duringCleanup = timeline.slice()
+    gate.resolve()
+    await Promise.all([disposing, closing])
+    expect(duringCleanup).toEqual([])
+    expect(timeline).toEqual(['consumer finished', 'provider disposed'])
+    await root.fiber.dispose()
+  })
+
+  it('disposes a child provider without waiting for dependents of its sibling', async () => {
+    const root = new Context()
+    const gate = Promise.withResolvers<void>()
+    const owner = root.use(() => {})
+    await owner
+    const provider = owner.ctx.provide(['foo'], (ctx) => {
+      ctx.foo = {}
+    })
+    await provider
+    await owner.ctx.provide(['bar'], (ctx) => {
+      ctx.bar = {}
+    })
+    const first = root.inject(['foo'], () => {})
+    await first
+    const second = root.inject(['bar'], () => async () => {
+      await gate.promise
+    })
+    await second
+    const disposing = second.dispose()
+    let closed = false
+    const closing = provider.dispose().then(() => closed = true)
+    await setImmediate()
+    const closedDuringOtherCleanup = closed
+    gate.resolve()
+    await Promise.all([disposing, closing])
+    expect(closedDuringOtherCleanup).toBe(true)
+    await first.dispose()
+    await root.fiber.dispose()
+  })
+
+  it.each(['provider', 'root', 'provider first', 'consumer first', 'restart'])(
+    'retains resources during consumer cleanup (%s)', async (action) => {
+      const { root, Provider, gate, timeline, isClosed } = fixture()
+      const provider = root.use(Provider)
+      await provider
+      const consumer = root.inject(['foo'], (ctx) => {
+        ctx.effect(() => async () => {
+          await gate.promise
+          ctx.foo.read()
+        })
+      })
+      await consumer
+      let task: Promise<unknown>
+      if (action === 'root') {
+        task = root.fiber.dispose()
+      } else if (action === 'restart') {
+        task = Promise.resolve(provider.restart()).then(() => provider)
+      } else if (action === 'consumer first') {
+        task = Promise.all([consumer.dispose(), provider.dispose()])
+      } else if (action === 'provider first') {
+        task = Promise.all([provider.dispose(), consumer.dispose()])
+      } else {
+        task = provider.dispose()
+      }
+      await setImmediate()
+      const closedDuringDrain = isClosed()
+      gate.resolve()
+      await task
+      expect(closedDuringDrain).toBe(false)
+      expect(timeline).toEqual(['consumer read: open', 'provider closed'])
+      if (action === 'restart') {
+        await consumer
+        expect(consumer.ctx.get('foo')).toBeDefined()
+      }
+      await root.fiber.dispose()
+    },
+  )
+
+  it('retains transitive dependencies while a consumer providing another service drains', async () => {
+    const { root, Provider, gate, timeline, isClosed } = fixture()
+    const fibers: Fiber[] = []
+    const owner = root.use((ctx) => {
+      fibers.push(ctx.use(Provider))
+      fibers.push(ctx.use({
+        inject: ['foo'],
+        provide: ['bar'],
+        apply(ctx) {
+          ctx.bar = {}
+          return () => ctx.foo.read()
+        },
+      }))
+      fibers.push(ctx.inject(['bar'], () => async () => {
+        timeline.push('consumer draining')
+        await gate.promise
+        timeline.push('consumer finished')
+      }))
+    })
+    await owner
+    for (const fiber of fibers) await fiber
+    const task = owner.dispose()
+    await setImmediate()
+    const closedDuringDrain = isClosed()
+    gate.resolve()
+    await task
+    expect(closedDuringDrain).toBe(false)
+    expect(timeline).toEqual(['consumer draining', 'consumer finished', 'consumer read: open', 'provider closed'])
+  })
+
+  it.each([false, true])('retains dependencies through in-flight setup and rollback (failure: %s)', async (fail) => {
+    const { root, Provider, gate, timeline, isClosed } = fixture()
+    const error = new Error('setup failed')
+    const report = vi.fn()
+    root[Context.events].on('error', (_, error) => report(error))
+    const provider = root.use(Provider)
+    await provider
+    const consumer = root.inject(['foo'], async function* (ctx) {
+      timeline.push('setup started')
+      yield () => {
+        ctx.foo.read()
+        timeline.push('setup rolled back')
+      }
+      await gate.promise
+      ctx.foo.read()
+      if (fail) throw error
+    })
+    await setImmediate()
+    const task = provider.dispose()
+    await setImmediate()
+    const closedDuringSetup = isClosed()
+    gate.resolve()
+    await task
+    await consumer.dispose()
+    expect(closedDuringSetup).toBe(false)
+    expect(timeline).toEqual(['setup started', 'consumer read: open', 'consumer read: open', 'setup rolled back', 'provider closed'])
+    expect(report).toHaveBeenCalledTimes(fail ? 1 : 0)
+  })
+
+  it('releases dependencies after a cleanup error', async () => {
+    const { root, Provider, timeline } = fixture()
+    const error = new Error('cleanup failed')
+    // the listeners of the root fiber are removed before the error is reported
+    const report = vi.spyOn(root[Context.events], '_reportError')
+    await root.use(Provider)
+    await root.inject(['foo'], ctx => () => {
+      ctx.foo.read()
+      throw error
+    })
+    await root.fiber.dispose()
+    expect(timeline).toEqual(['consumer read: open', 'provider closed'])
+    expect(report).toHaveBeenCalledWith(expect.anything(), error)
+    report.mockRestore()
+  })
+
+  it('keeps provider effects alive through the final consumer cleanup', async () => {
+    const root = new Context()
+    let active = false
+    const observe = vi.fn(() => active)
+    await root.provide(['foo'], (ctx) => {
+      ctx.foo = {}
+      ctx.effect(() => {
+        active = true
+        return () => active = false
+      })
+    })
+    await root.inject(['foo'], ctx => async () => {
+      await setImmediate()
+      observe()
+    })
+    await root.fiber.dispose()
+    expect(observe).toHaveReturnedWith(true)
+  })
+
+  it('allows unrelated providers and sibling effects to clean up concurrently', async () => {
+    const { root, Provider, gate, isClosed } = fixture()
+    const independent = vi.fn()
+    const sibling = vi.fn()
+    await root.use(Provider)
+    await root.provide(['bar'], (ctx) => {
+      ctx.bar = {}
+      return independent
+    })
+    await root.inject(['foo'], (ctx) => {
+      ctx.effect(() => async () => {
+        await gate.promise
+        ctx.foo.read()
+      })
+      ctx.effect(() => sibling)
+    })
+    const task = root.fiber.dispose()
+    await setImmediate()
+    const duringDrain = [isClosed(), independent.mock.calls.length, sibling.mock.calls.length]
+    gate.resolve()
+    await task
+    expect(duringDrain).toEqual([false, 1, 1])
+  })
+
+  it.each([false, true])('supports composed provider effects (owner shutdown: %s)', async (ownerShutdown) => {
+    const root = new Context()
+    const gate = Promise.withResolvers<void>()
+    const timeline: string[] = []
+    let closed = false
+    let provider!: Fiber
+    let consumer!: Fiber
+    const owner = root.use((ctx) => {
+      provider = ctx.provide(['foo'], (ctx) => {
+        ctx.effect(function* () {
+          yield ctx.effect(() => () => {
+            closed = true
+            timeline.push('provider closed')
+          })
+          ctx.foo = { read: () => timeline.push(`consumer read: ${closed ? 'closed' : 'open'}`) }
+        })
+      })
+      consumer = ctx.inject(['foo'], ctx => async () => {
+        await gate.promise
+        ctx.foo.read()
+      })
+    })
+    await owner
+    await Promise.all([provider, consumer])
+    const task = ownerShutdown ? owner.dispose() : provider.dispose()
+    await setImmediate()
+    const closedDuringDrain = closed
+    gate.resolve()
+    await task
+    expect(closedDuringDrain).toBe(false)
+    expect(timeline).toEqual(['consumer read: open', 'provider closed'])
+    await owner.dispose()
+  })
+
+  it('retains an ancestor injection until its child finishes cleanup', async () => {
+    const { root, Provider, gate, timeline, isClosed } = fixture()
+    await root.use(Provider)
+    let child!: Fiber
+    await root.inject(['foo'], (ctx) => {
+      child = ctx.use(ctx => async () => {
+        await gate.promise
+        ctx.foo.read()
+      })
+    })
+    await child
+    const task = root.fiber.dispose()
+    await setImmediate()
+    const closedDuringDrain = isClosed()
+    gate.resolve()
+    await task
+    expect(closedDuringDrain).toBe(false)
+    expect(timeline).toEqual(['consumer read: open', 'provider closed'])
+  })
+
+  it('waits for a child that explicitly injects its parent service', async () => {
+    const { root, Provider, gate, timeline, isClosed } = fixture()
+    const provider = root.use(Provider)
+    await provider
+    await provider.ctx.inject(['foo'], ctx => async () => {
+      await gate.promise
+      ctx.foo.read()
+    })
+    const task = provider.dispose()
+    await setImmediate()
+    const closedDuringDrain = isClosed()
+    gate.resolve()
+    await task
+    expect(closedDuringDrain).toBe(false)
+    expect(timeline).toEqual(['consumer read: open', 'provider closed'])
+  })
+
+  it.each([false, true])('tracks same-name services in separate isolation realms (root shutdown: %s)', async (rootShutdown) => {
+    const root = new Context()
+    const gate = Promise.withResolvers<void>()
+    const first = Symbol('first')
+    const second = Symbol('second')
+    const closed = vi.fn()
+    const read = vi.fn()
+    const provider = root.isolate('foo', first).provide(['foo'], (ctx) => {
+      ctx.foo = { read }
+      return closed
+    })
+    await provider
+    await root.isolate('foo', second).provide(['foo'], (ctx) => {
+      ctx.foo = {}
+    })
+    let draining = false
+    const consumer = root.isolate('foo', first).inject(['foo'], ctx => async () => {
+      draining = true
+      await gate.promise
+      ctx.foo.read()
+    })
+    await consumer
+    const task = rootShutdown ? root.fiber.dispose() : provider.dispose()
+    await setImmediate()
+    const closedDuringDrain = closed.mock.calls.length
+    const notified = draining
+    gate.resolve()
+    await consumer.dispose()
+    await task
+    expect(closedDuringDrain).toBe(0)
+    expect(notified).toBe(true)
+    expect(read).toHaveBeenCalledOnce()
+    expect(closed).toHaveBeenCalledOnce()
+    await root.fiber.dispose()
+  })
+
+  it('retains the old value through consumer and provider cleanup before restarting', async () => {
+    const root = new Context()
+    const oldCleanup = Promise.withResolvers<void>()
+    const timeline: string[] = []
+    let version = 0
+    const provider = root.provide(['foo'], (ctx) => {
+      ctx.foo = { version: ++version }
+      timeline.push(`provide ${ctx.foo.version}`)
+      return () => { timeline.push(`close ${ctx.foo.version}`) }
+    })
+    await provider
+    const consumer = root.inject(['foo'], (ctx) => {
+      timeline.push(`consume ${ctx.foo.version}`)
+      return async () => {
+        await oldCleanup.promise
+        timeline.push(`release ${ctx.foo.version}`)
+      }
+    })
+    await consumer
+    provider.restart()
+    await setImmediate()
+    const duringCleanup = timeline.slice()
+    oldCleanup.resolve()
+    await provider
+    await consumer
+    expect(duringCleanup).toEqual(['provide 1', 'consume 1'])
+    expect(timeline).toEqual(['provide 1', 'consume 1', 'release 1', 'close 1', 'provide 2', 'consume 2'])
+    await root.fiber.dispose()
+  })
+
+  it.each(['foo', 'bar'] as const)('waits for consumers of every provided service (%s finishes first)', async (first) => {
+    const root = new Context()
+    const timeline: string[] = []
+    const gates = { foo: Promise.withResolvers<void>(), bar: Promise.withResolvers<void>() }
+    const provider = root.provide(['foo', 'bar'], (ctx) => {
+      ctx.foo = 'foo'
+      ctx.bar = 'bar'
+      return () => { timeline.push('provider closed') }
+    })
+    await provider
+    for (const name of ['foo', 'bar'] as const) {
+      await root.inject([name], ctx => async () => {
+        await gates[name].promise
+        timeline.push(ctx[name])
+      })
+    }
+    const second = first === 'foo' ? 'bar' : 'foo'
+    const task = provider.dispose()
+    gates[first].resolve()
+    await setImmediate()
+    const afterFirst = timeline.slice()
+    gates[second].resolve()
+    await task
+    expect(afterFirst).toEqual([first])
+    expect(timeline).toEqual([first, second, 'provider closed'])
+    await root.fiber.dispose()
+  })
+
+  it('drains an initializing consumer before exposing a restarted provider', async () => {
+    const root = new Context()
+    const setup = Promise.withResolvers<void>()
+    const versions: number[] = []
+    let version = 0
+    const provider = root.provide(['foo'], (ctx) => {
+      ctx.foo = { version: ++version }
+    })
+    await provider
+    const consumer = root.inject(['foo'], async (ctx) => {
+      versions.push(ctx.foo.version)
+      await setup.promise
+      versions.push(ctx.foo.version)
+      return () => { versions.push(-ctx.foo.version) }
+    })
+    await setImmediate()
+    provider.restart()
+    setup.resolve()
+    await provider
+    await consumer
+    await consumer.dispose()
+    expect(versions).toEqual([1, 1, -1, 2, 2, -2])
+    await root.fiber.dispose()
+  })
+})

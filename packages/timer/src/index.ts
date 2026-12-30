@@ -1,30 +1,45 @@
-import { Context, Service } from 'cordis'
+import { Service } from 'cordis'
 
 declare module 'cordis' {
-  interface Context extends Pick<TimerService, 'interval' | 'timeout' | 'throttle' | 'debounce' | 'setTimeout' | 'setInterval'> {
-    timer: TimerService
+  interface Services {
+    /**
+     * Scoped timer service providing timeout, interval, throttle and debounce helpers.
+     * @rename std.timer
+     */
+    'std:timer': TimerService
   }
 }
 
-type WithDispose<T> = T & { dispose: () => void }
+export type Scheduled<F extends (...args: any[]) => any> =
+  & ((...args: Parameters<F>) => void)
+  & { dispose: () => void }
 
-export class TimerService extends Service {
-  constructor(ctx: Context) {
-    super(ctx, 'timer')
-    ctx.mixin('timer', ['timeout', 'interval', 'throttle', 'debounce', 'setTimeout', 'setInterval'])
-  }
-
-  /** @deprecated use `ctx.timeout()` instead */
+/**
+ * Service managing context-scoped timers that automatically clear when the calling fiber is disposed.
+ * @instance timer
+ */
+export class TimerService extends Service.define({
+  provide: 'std:timer',
+}) {
+  /**
+   * @deprecated use `ctx.std.timer.timeout()` instead
+   * @hidden
+   */
   setTimeout(callback: () => void, delay: number) {
     return this.timeout(callback, delay)
   }
 
-  /** @deprecated use `ctx.interval()` instead */
+  /**
+   * @deprecated use `ctx.std.timer.interval()` instead
+   * @hidden
+   */
   setInterval(callback: () => void, delay: number) {
     return this.interval(callback, delay)
   }
 
+  /** Invoke `callback` once after `delay` milliseconds, returning a disposer that cancels the timer. */
   timeout(callback: () => void, delay: number): () => void
+  /** Resolve after `delay` milliseconds, rejecting if the calling fiber is disposed first. */
   timeout(delay: number): Promise<void>
   timeout(...args: any[]): any {
     const callback = typeof args[0] === 'function' ? args.shift() : undefined
@@ -36,7 +51,7 @@ export class TimerService extends Service {
           callback()
         }, delay)
         return () => clearTimeout(timer)
-      }, 'ctx.timeout()')
+      }, 'ctx.std.timer.timeout()')
       return dispose
     } else {
       const { promise, resolve, reject } = Promise.withResolvers<void>()
@@ -46,12 +61,14 @@ export class TimerService extends Service {
           clearTimeout(timer)
           reject(new Error('Context has been disposed'))
         }
-      }, 'ctx.timeout()')
+      }, 'ctx.std.timer.timeout()')
       return promise.finally(dispose)
     }
   }
 
+  /** Invoke `callback` repeatedly every `delay` milliseconds, returning a disposer that stops the interval. */
   interval(callback: () => void, delay: number): () => void
+  /** Yield every `delay` milliseconds as an async iterator, rejecting pending reads if the calling fiber is disposed. */
   interval<R = any>(delay: number): AsyncIterableIterator<void, R, void>
   interval(...args: any[]): any {
     const callback = typeof args[0] === 'function' ? args.shift() : undefined
@@ -60,7 +77,7 @@ export class TimerService extends Service {
       return this.ctx.effect(() => {
         const timer = setInterval(callback, delay)
         return () => clearInterval(timer)
-      }, 'ctx.interval()')
+      }, 'ctx.std.timer.interval()')
     } else {
       let done: { kind: 'return'; value: any } | { kind: 'throw'; reason: any } | undefined
       const nextTasks: PromiseWithResolvers<IteratorResult<void>>[] = []
@@ -74,7 +91,7 @@ export class TimerService extends Service {
           done = { kind: 'throw', reason: new Error('Context has been disposed') }
           for (const task of nextTasks.splice(0)) task.reject(done.reason)
         }
-      }, 'ctx.interval()')
+      }, 'ctx.std.timer.interval()')
       return {
         next: () => {
           if (!done) {
@@ -104,40 +121,53 @@ export class TimerService extends Service {
     }
   }
 
-  private _schedule(label: string, trigger: (args: any[], isDisposed: boolean) => any, isDisposed = false) {
+  private _schedule(label: string, trigger: (args: any[]) => number | NodeJS.Timeout | undefined) {
     let timer: number | NodeJS.Timeout | undefined
+    let isDisposed = false
     const dispose = this.ctx.effect(() => () => {
       isDisposed = true
       clearTimeout(timer)
+      timer = undefined
     }, label)
     const wrapper: any = (...args: any[]) => {
+      if (isDisposed) return
       clearTimeout(timer)
-      timer = trigger(args, isDisposed)
+      timer = undefined
+      const next = trigger(args)
+      // A re-entering callback may schedule a trailing call before `trigger` returns; keep its handle.
+      if (next !== undefined) timer = next
     }
     wrapper.dispose = dispose
     return wrapper
   }
 
-  throttle<F extends (...args: any[]) => void>(callback: F, delay: number, noTrailing?: boolean): WithDispose<F> {
+  /**
+   * Wrap `callback` so it executes at most once per `delay` milliseconds, scheduling a trailing call unless `noTrailing` is set.
+   * @expandType Scheduled
+   */
+  throttle<F extends (...args: any[]) => any>(callback: F, delay: number, noTrailing?: boolean): Scheduled<F> {
     let lastCall = -Infinity
     const execute = (...args: any[]) => {
-      lastCall = Date.now()
+      lastCall = performance.now()
       callback(...args)
     }
-    return this._schedule('ctx.throttle()', (args, isDisposed) => {
-      const now = Date.now()
+    return this._schedule('ctx.std.timer.throttle()', (args) => {
+      const now = performance.now()
       const remaining = delay - now + lastCall
       if (remaining <= 0) {
         execute(...args)
-      } else if (!isDisposed) {
+      } else if (!noTrailing) {
         return setTimeout(execute, remaining, ...args)
       }
-    }, noTrailing)
+    })
   }
 
-  debounce<F extends (...args: any[]) => void>(callback: F, delay: number): WithDispose<F> {
-    return this._schedule('ctx.debounce()', (args, isDisposed) => {
-      if (isDisposed) return
+  /**
+   * Wrap `callback` so it executes `delay` milliseconds after the most recent invocation.
+   * @expandType Scheduled
+   */
+  debounce<F extends (...args: any[]) => any>(callback: F, delay: number): Scheduled<F> {
+    return this._schedule('ctx.std.timer.debounce()', (args) => {
       return setTimeout(callback, delay, ...args)
     })
   }

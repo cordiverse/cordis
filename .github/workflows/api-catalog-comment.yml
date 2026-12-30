@@ -1,0 +1,19 @@
+name: API Catalog Comment
+
+on:
+  workflow_run:
+    workflows: [API Catalog]
+    types: [completed]
+
+permissions:
+  actions: read
+  pull-requests: write
+
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Post Comment
+        uses: cordiverse/api-catalog/comment@v0
