@@ -738,12 +738,16 @@ export class Include implements SpecHost {
     }
     // step 2: the file under the accepted patches
     const patches = this._applied?.patches ?? this.config.patches ?? []
-    const { data: tree, index } = applyPatches(data, patches)
-    const treeIssues = this._checkTree(tree, index, 'file', snapshot, patches)
-    if (treeIssues.length) throw fail(treeIssues)
+    let index: PatchIndex | undefined
+    if (patches.length) {
+      const patched = applyPatches(data, patches)
+      index = patched.index
+      const treeIssues = this._checkTree(patched.data, index, 'file', snapshot, patches)
+      if (treeIssues.length) throw fail(treeIssues)
+    }
 
     if (this.cache) {
-      const conflicts = reconcile(this.journal, flatten(this.cache.data), flatten(data), (id, key) => index.fileOwned(id, key))
+      const conflicts = reconcile(this.journal, flatten(this.cache.data), flatten(data), (id, key) => !index || index.fileOwned(id, key))
       for (const { id, reason } of conflicts) {
         this.ctx.get('std:logger')?.error('config conflict in %C: entry %C %s; file wins', this.filename, id, reason)
       }
