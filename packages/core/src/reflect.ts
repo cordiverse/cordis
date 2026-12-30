@@ -109,7 +109,7 @@ export class ServiceRegistry {
    */
   static _handler: ProxyHandler<Context> = {
     get: (target, prop, ctx: Context) => {
-      if (prop === symbols.events) {
+      if (prop === symbols.events && ctx !== target[symbols.root]) {
         return getTraceable(ctx, Reflect.get(target, prop, ctx))
       }
       if (typeof prop === 'symbol' || isSpecialProperty(prop)) {
