@@ -125,6 +125,8 @@ export namespace EventEmitter {
   }
 }
 
+const EMPTY_HOOKS: Hook[] = []
+
 /**
  * Typed event subscription and dispatch with automatic listener cleanup when a component unloads.
  *
@@ -162,9 +164,14 @@ export class EventEmitter<E = Events> {
   private _resolve(args: any[]) {
     const thisArg = typeof args[0] === 'object' || typeof args[0] === 'function' ? args.shift() : null
     const name: string | symbol = args.shift()
+    let hooks = this._hooks[name]
+    if (!hooks?.length) return [thisArg, EMPTY_HOOKS, name] as const
     const filter = thisArg?.[symbols.filter]
-    const hooks = (this._hooks[name] || [])
-      .filter(hook => hook.global || !filter || filter.call(thisArg, hook.ctx))
+    if (filter) {
+      hooks = hooks.filter(hook => hook.global || filter.call(thisArg, hook.ctx))
+    } else {
+      hooks = hooks.slice()
+    }
     return [thisArg, hooks, name] as const
   }
 
@@ -192,7 +199,8 @@ export class EventEmitter<E = Events> {
   emit<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): void
   emit(...args: any[]) {
     const [thisArg, hooks, name] = this._resolve(args)
-    const errors: any[] = []
+    if (!hooks.length) return
+    let errors: any[] | undefined
     for (const hook of hooks) {
       if (hook.removed) continue
       try {
@@ -201,10 +209,10 @@ export class EventEmitter<E = Events> {
           Promise.resolve(result).catch((error) => hook.ctx[symbols.events]._reportError(hook.ctx.fiber, error))
         }
       } catch (error) {
-        errors.push(error)
+        (errors ??= []).push(error)
       }
     }
-    aggregate(name, errors)
+    if (errors) aggregate(name, errors)
   }
 
   /**
@@ -218,11 +226,12 @@ export class EventEmitter<E = Events> {
   emitAsync<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): Promise<void>
   async emitAsync(...args: any[]) {
     const [thisArg, hooks, name] = this._resolve(args)
+    if (!hooks.length) return
     const results = await Promise.allSettled(hooks.map(async (hook) => {
       if (!hook.removed) return Reflect.apply(hook.callback, thisArg, args)
     }))
     const errors = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-    aggregate(name, errors.map(error => error.reason))
+    if (errors.length) aggregate(name, errors.map(error => error.reason))
   }
 
   /**
@@ -235,6 +244,7 @@ export class EventEmitter<E = Events> {
   bail<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): ReturnType<E[K]>
   bail(...args: any[]) {
     const [thisArg, hooks] = this._resolve(args)
+    if (!hooks.length) return
     for (const hook of hooks) {
       if (hook.removed) continue
       const result = Reflect.apply(hook.callback, thisArg, args)
@@ -252,6 +262,7 @@ export class EventEmitter<E = Events> {
   bailAsync<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): Promisify<ReturnType<E[K]>>
   async bailAsync(...args: any[]) {
     const [thisArg, hooks] = this._resolve(args)
+    if (!hooks.length) return
     for (const hook of hooks) {
       if (hook.removed) continue
       const result = await Reflect.apply(hook.callback, thisArg, args)
@@ -271,6 +282,7 @@ export class EventEmitter<E = Events> {
   cascade(...args: any[]) {
     const [thisArg, hooks] = this._resolve(args)
     const inner = args.pop()
+    if (!hooks.length) return inner()
     let index = 0
     const dispatch = () => {
       while (hooks[index]?.removed) index++
