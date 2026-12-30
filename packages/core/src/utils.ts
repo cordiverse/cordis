@@ -196,14 +196,21 @@ export function getTraceable<T>(ctx: Context, value: T): T {
 
 /** @internal */
 export function bindTraceable<T extends Function>(ctx: Context, callback: T): T {
-  return new Proxy(callback, {
-    apply: (target, thisArg, args) => {
-      return Reflect.apply(target, getTraceable(ctx, thisArg), args.map(arg => getTraceable(ctx, arg)))
-    },
-    construct: (target, args, newTarget) => {
-      return Reflect.construct(target, args.map(arg => getTraceable(ctx, arg)), newTarget)
-    },
-  })
+  const trace = (value: any) => getTraceable(ctx, value)
+  const bound = function (this: any, ...args: any[]) {
+    let traced: any[] | undefined
+    for (let i = 0; i < args.length; i++) {
+      const value = args[i]
+      const next = trace(value)
+      if (next !== value) {
+        if (!traced) traced = args.slice()
+        traced[i] = next
+      }
+    }
+    if (new.target) return Reflect.construct(callback, traced ?? args, new.target)
+    return Reflect.apply(callback, trace(this), traced ?? args)
+  }
+  return bound as unknown as T
 }
 
 /** @internal */
