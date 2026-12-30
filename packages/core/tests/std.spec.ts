@@ -1,4 +1,4 @@
-import { Context, Inject, type Namespace, Service, symbols } from '../src/index.ts'
+import { Context, Inject, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 
 class Foo extends Service<Context, Foo.Config> {
@@ -27,60 +27,30 @@ declare module '../src/index.ts' {
     'std:bar': number
     'std:receiver': () => unknown
     'std:foo:qux': number
-    'tools:counter': { value: number, read(): number }
-    'tools:read': () => number
-  }
-
-  interface Context {
-    tools: Namespace<this, 'tools'>
   }
 }
 
 describe('Standard namespace', () => {
-  it('retains the accessing context for each view of the namespace', () => {
+  it('retains the accessing context for each view of the namespace', async () => {
     const root = new Context() as Context.Inject<'std:bar'>
     const left = root.isolate('std:bar') as Context.Inject<'std:bar'>
     const right = root.isolate('std:bar') as Context.Inject<'std:bar'>
-    left.provide('std:bar', 1)
-    right.provide('std:bar', 2)
+    await left.provide(['std:bar'], (ctx) => { ctx.std.bar = 1 })
+    await right.provide(['std:bar'], (ctx) => { ctx.std.bar = 2 })
     const a = left.std
     const b = right.std
     expect(a.bar).to.equal(1)
     expect(b.bar).to.equal(2)
-    const target = Reflect.get(a, symbols.original)
-    expect(target).to.be.ok
-    expect(Reflect.get(b, symbols.original)).to.equal(target)
   })
 
-  it('forwards a function value with its ordinary call receiver', () => {
+  it('forwards a function value with its ordinary call receiver', async () => {
     const root = new Context() as Context.Inject<'std:receiver'>
     function receiver(this: unknown) { return this }
-    root.provide('std:receiver', receiver)
+    await root.provide(['std:receiver'], (ctx) => { ctx.std.receiver = receiver })
     const std = root.std
     expect(std.receiver).to.equal(receiver)
     expect(std.receiver()).to.equal(std)
     expect(root['std:receiver']()).to.equal(root)
-  })
-
-  it('exposes services and mixins in a plugin namespace', async () => {
-    const root = new Context()
-    const plugin = root.use(ctx => {
-      ctx[Context.services].namespace('tools')
-      ctx[Context.services].mixin('tools:counter', { read: 'tools:read' })
-    })
-    await plugin
-    const counter = { value: 42, read() { return this.value } }
-    await root.use(ctx => { ctx.provide('tools:counter', counter) })
-    await root.inject(['tools:counter'], ctx => {
-      expect(ctx.tools.counter).to.equal(counter)
-      expect((ctx as Context.Inject<'tools:counter' | 'tools:read'>).tools.read()).to.equal(42)
-    })
-    await root.use(ctx => {
-      expect(() => (ctx as Context.Inject<'tools:read'>).tools.read()).to.throw('cannot get property "tools:counter" without inject')
-    })
-    await plugin.dispose()
-    expect('tools' in root).to.equal(false)
-    expect(root.get('tools:counter')).to.equal(counter)
   })
 
   it('service access', async () => {
@@ -101,9 +71,8 @@ describe('Standard namespace', () => {
   })
 
   it('property injection', async () => {
-    const root = new Context() as Context.Inject<never, 'std:bar'>
-    root.provide('std:bar')
-    root.std.bar = 1
+    const root = new Context()
+    await root.provide(['std:bar'], (ctx) => { ctx.std.bar = 1 })
     expect(root.get('std:bar')).to.equal(1)
     await root.inject(['std:bar'], (ctx) => {
       expect(ctx.std.bar).to.equal(1)
@@ -148,8 +117,8 @@ describe('Standard namespace', () => {
   it('associated service', async () => {
     const root = new Context()
     await root.use(Foo)
-    await root.use((ctx) => {
-      ctx.provide('std:foo:qux', 1)
+    await root.provide(['std:foo:qux'], (ctx) => {
+      ctx['std:foo:qux'] = 1
     })
 
     await root.inject(['std:foo', 'std:foo:qux'], (ctx) => {
@@ -178,11 +147,10 @@ describe('Standard namespace', () => {
     expect(config).to.deep.equal({ value: 2 })
   })
 
-  it('reserved name', async () => {
+  it('does not allow replacing the standard namespace', async () => {
     const root = new Context()
     await root.use((ctx) => {
-      expect(() => ctx.std = {} as any).to.throw(TypeError)
+      expect(() => (ctx as any).std = {}).to.throw()
     })
-    expect(() => root.provide('std')).to.throw('property "std" is already declared as accessor')
   })
 })

@@ -1,10 +1,9 @@
-import { defineProperty, Dict } from 'cosmokit'
+import { defineProperty, Dict, isNullable } from 'cosmokit'
 import { StandardSchemaV1 } from '@standard-schema/spec'
 import { Context } from './context.ts'
-import { EventEmitter } from './events.ts'
-import { Fiber, FiberState } from './fiber.ts'
+import { Fiber } from './fiber.ts'
 import type { ServiceKeys, Services } from './reflect.ts'
-import { buildStack, isObject, symbols, withProps } from './utils.ts'
+import { symbols, withProps } from './utils.ts'
 
 function isApplicable(object: Component) {
   return object && typeof object === 'object' && typeof object.apply === 'function'
@@ -21,27 +20,14 @@ export type InjectKeys<T> =
   ? string extends K ? never : K & ServiceKeys
   : string extends keyof T ? never : keyof T & ServiceKeys
 
-export type Provide<M = Services> = (keyof M & string) | readonly (keyof M & string)[]
+export type Provide<M = Services> = readonly (keyof M & string)[]
 
-export type ProvideKeys<T> =
-  | T extends readonly (infer K)[]
-  ? string extends K ? never : K & ServiceKeys
-  : string extends T ? never : T & ServiceKeys
+export type ProvideKeys<T extends readonly string[]> = string extends T[number] ? never : T[number] & ServiceKeys
 
 export type ExactInject<T, M = Services> =
   | T extends readonly any[]
   ? unknown
   : Record<Exclude<keyof T, keyof M & string>, never>
-
-type ConfigArgs<T> =
-  | undefined extends T ? [config?: T]
-  // Retained for schemastery object schemas whose input type omits undefined; may be removed in the future.
-  : {} extends T ? [config?: T]
-  : [config: T]
-
-type UseArgs<T> = [...ConfigArgs<T>, options?: Fiber.Options]
-
-type ThisContext<C> = C extends Context ? C : Context
 
 export type InjectKey = keyof {
   [K in ServiceKeys as Services[K] extends { [symbols.metadata]: any } ? K : never]: any
@@ -79,29 +65,69 @@ export function Inject<K extends InjectKey>(name: K, config?: Services[K] extend
   }
 }
 
+function assertServiceName(name: string) {
+  // Every context has a fiber, but the root and its children define it on instances.
+  if (name === 'fiber' || name in Context.prototype) throw new TypeError(`service name "${name}" is reserved`)
+}
+
 export namespace Inject {
   /**
    * Normalize an array, object or decorator-inherited `Inject` declaration into
    * a plain map from service name to intercept metadata (or `null`).
+   * Throws a `TypeError` for an invalid declaration or a reserved name.
    */
   export function resolve(inject: Inject<Dict> | null | undefined, result: Dict = Object.create(null)) {
-    if (!inject) return result
+    if (isNullable(inject)) return result
     if (Array.isArray(inject)) {
       for (const name of inject) {
+        if (typeof name !== 'string') throw new TypeError('inject must be an array of service names or an object')
+        assertServiceName(name)
         result[name] = null
       }
-    } else if (Reflect.has(inject, symbols.checkProto)) {
-      Object.assign(result, resolve(Object.getPrototypeOf(inject)))
+    } else if (typeof inject === 'object') {
+      if (Reflect.has(inject, symbols.checkProto)) {
+        resolve(Object.getPrototypeOf(inject), result)
+      }
       for (const name of Object.keys(inject)) {
+        assertServiceName(name)
         result[name] = inject[name] ?? null
       }
     } else {
-      for (const name of Object.keys(inject)) {
-        result[name] = inject[name] ?? null
-      }
+      throw new TypeError('inject must be an array of service names or an object')
     }
     return result
   }
+}
+
+export namespace Provide {
+  /**
+   * Normalize a `Provide` declaration into an array of distinct service names in declaration order.
+   * Throws a `TypeError` for an invalid declaration or a reserved name.
+   * @experimental
+   */
+  export function resolve(provide: Provide<Dict> | null | undefined): readonly string[] {
+    if (isNullable(provide)) return []
+    if (!Array.isArray(provide)) throw new TypeError('provide must be an array of service names')
+    for (const name of provide) {
+      if (typeof name !== 'string') throw new TypeError('provide must be an array of service names')
+      assertServiceName(name)
+    }
+    return [...new Set(provide)]
+  }
+}
+
+/** @internal */
+export function assertDisjoint(inject: Dict, provide: readonly string[]) {
+  for (const name of provide) {
+    if (name in inject) throw new TypeError(`cannot inject and provide the same service "${name}"`)
+  }
+}
+
+function resolveServices(component: Component) {
+  const inject = Inject.resolve(component.inject)
+  const provide = Provide.resolve(component.provide)
+  assertDisjoint(inject, provide)
+  return { inject, provide }
 }
 
 /**
@@ -146,9 +172,9 @@ export namespace Component {
      * @hidden
      */
     Config?: StandardSchemaV1<T, U>
-    /** Services provided by this component, as a service name or an array of service names. */
+    /** Services provided by this component; must be disjoint from `inject`. */
     provide?: P
-    /** Services required before the component activates, as an array of service names or a map from service name to interception metadata. */
+    /** Services required before the component activates, as an array of service names or a map from service name to interception metadata; must be disjoint from `provide`. */
     inject?: I
   }
 
@@ -217,6 +243,12 @@ export namespace Component {
       : Fallback
     : Fallback
 
+  export type ConfigArgs<T> =
+    | undefined extends T ? [config?: T]
+    // Retained for schemastery object schemas whose input type omits undefined; may be removed in the future.
+    : {} extends T ? [config?: T]
+    : [config: T]
+
   export type Config<P> = SchemaInput<P, 'schema', SchemaInput<P, 'Config', Parameters<P>[0]>>
 
   // the value that an awaited fiber of the component resolves to when it is active
@@ -230,62 +262,22 @@ export namespace Component {
   /** Define an object component with contextual typing and preserved component shape. */
   export function define<
     const P extends Provide = never,
-    const I extends Inject = never,
+    const I extends Inject<Omit<Services, ProvideKeys<P>>> = never,
     T = never,
     U = unknown,
     R = any,
   >(component: Omit<Component.Object<
     Context.Inject<InjectKeys<NoInfer<I>>, ProvideKeys<NoInfer<P>>>,
-    T, U, I & ExactInject<I>, P, R
+    T, U, I & ExactInject<I, Omit<Services, ProvideKeys<P>>>, P, R
   >, 'Config'>): {
     readonly name?: string
-    apply(ctx: Context.Inject<InjectKeys<I>, ProvideKeys<P>>, ...args: ConfigArgs<U>): R
-  } & ([P] extends [never] ? unknown : { readonly provide: P })
+    readonly apply: (this: void, ctx: Context.Inject<InjectKeys<I>, ProvideKeys<P>>, ...args: ConfigArgs<U>) => R
+  } & ([P] extends [never] ? unknown : { readonly provide: NoInfer<P> })
     & ([I] extends [never] ? unknown : { readonly inject: I })
     & ([T] extends [never] ? unknown : { readonly schema: StandardSchemaV1<T, U> }) {
     return component as any
   }
 }
-
-declare module './context.ts' {
-  interface Context extends Pick<ComponentRegistry, 'inject' | 'use' | 'plugin'> {}
-}
-
-export namespace ComponentRegistry {
-  export interface Events {
-    /**
-     * A component fiber was registered in the registry, or removed on disposal.
-     * Listeners must not change the fiber's state.
-     * @experimental
-     * @dispatch emit
-     */
-    fiber(fiber: Fiber): void
-    /**
-     * A fiber was reassigned to a replacement component by {@link ComponentRegistry.replace},
-     * after its dependencies are re-checked and before the fiber restarts.
-     * Listeners must not change the fiber's state.
-     * @experimental
-     * @dispatch emit
-     */
-    replace(fiber: Fiber): void
-    /**
-     * A fiber transitioned to a new {@linkcode FiberState}.
-     * Listeners must not change the fiber's state.
-     * @experimental
-     * @dispatch emit
-     */
-    status(fiber: Fiber, oldValue: FiberState): void
-    /**
-     * An error that cannot be thrown to a caller occurred in `fiber`, such as a failed disposal or a rejected asynchronous listener.
-     * Errors thrown and promises rejected by the listeners of this event are dropped.
-     * @experimental
-     * @dispatch emit
-     */
-    error(fiber: Fiber, error: unknown): void
-  }
-}
-
-export interface ComponentRegistry extends Pick<EventEmitter<ComponentRegistry.Events>, 'on'> {}
 
 /**
  * Component registry installed as `ctx[Context.components]`, managing registered components and their fibers.
@@ -295,35 +287,6 @@ export class ComponentRegistry {
   private _counter = 0
   private _internal = new Map<Function, Component.Runtime>()
   private _aliases = new WeakMap<Function, Component>()
-  private _events: EventEmitter<ComponentRegistry.Events>
-
-  static {
-    EventEmitter.mixin(this.prototype, '_events', ['on'])
-  }
-
-  /** @internal */
-  constructor(private ctx: Context) {
-    defineProperty(this, symbols.tracker, {
-      property: 'ctx',
-      noShadow: true,
-    })
-
-    this._events = new EventEmitter(ctx, { label: 'ctx[Context.components]' })
-  }
-
-  // Dispatch the `error` event without the error handling of `emit()`,
-  // which would report a failure of a listener as another `error` event.
-  /** @internal */
-  _reportError(fiber: Fiber, error: unknown) {
-    const [, hooks] = this._events['_resolve'](['error'])
-    for (const hook of hooks) {
-      if (hook.removed) continue
-      try {
-        const result: unknown = hook.callback(fiber, error)
-        if (isObject(result)) Promise.resolve(result).catch(() => {})
-      } catch {}
-    }
-  }
 
   /** @internal */
   _allocateId() {
@@ -405,6 +368,7 @@ export class ComponentRegistry {
     if (!source) throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof oldComponent)
     const key = this.resolve(newComponent)
     if (!key) throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof newComponent)
+    const { inject, provide } = resolveServices(newComponent)
 
     // `next` is an implementation of its own again
     this._aliases.delete(key)
@@ -421,7 +385,7 @@ export class ComponentRegistry {
     target ??= this._create(key, newComponent)
 
     for (const fiber of fibers) {
-      fiber._replace(target, Inject.resolve(newComponent.inject))
+      fiber._replace(target, inject, provide)
     }
     return fibers
   }
@@ -462,73 +426,16 @@ export class ComponentRegistry {
     return this._internal.forEach(callback)
   }
 
-  /**
-   * Run `callback` as a child component whenever all services in `deps` are
-   * available, unloading and re-running it when a dependency changes.
-   * Shorthand for `ctx.use({ inject: deps, apply: callback })`.
-   */
-  inject<C extends Context | ComponentRegistry, const T extends Inject>(
-    this: C,
-    deps: T & ExactInject<T>,
-    callback: (ctx: Context.Inject<(keyof ThisContext<C> & ServiceKeys) | InjectKeys<T>>) => any,
-  ): Fiber<void>
-  inject(deps: Inject<Dict>, callback: Component.Function<Context, void>): Fiber<void> {
-    return this.use({ inject: deps, apply: callback, name: callback.name })
-  }
-
-  /**
-   * @deprecated Use {@linkcode Context.use} instead.
-   * @hidden
-   */
-  plugin<P extends Component>(component: P, ...args: UseArgs<Component.Config<P>>): Fiber<Component.Instance<P>>
-  plugin(component: Component, config?: any, options?: Fiber.Options) {
-    return this.use(component, config, options)
-  }
-
-  /**
-   * Instantiate `component` in the current context and return its {@linkcode Fiber}.
-   * Awaiting the returned fiber waits until it settles; see {@link Fiber.then}.
-   * @hidden
-   */
-  use<
-    C extends Context | ComponentRegistry,
-    const P extends Provide<Dict> = never,
-    const I extends Inject<Dict> = never,
-    T = never,
-    U = unknown,
-  >(
-    this: C,
-    component: Component.Function<
-      Context.Inject<(keyof ThisContext<C> & ServiceKeys) | InjectKeys<NoInfer<I>>, ProvideKeys<NoInfer<P>>>,
-      T, U, I, P
-    >,
-    ...args: UseArgs<[T] extends [never] ? NoInfer<U> : NoInfer<T>>
-  ): Fiber<void>
-  /** @hidden */
-  use<
-    C extends Context | ComponentRegistry,
-    const P extends Provide<Dict> = never,
-    const I extends Inject<Dict> = never,
-    T = never,
-    U = unknown,
-  >(
-    this: C,
-    component: Component.Object<
-      Context.Inject<(keyof ThisContext<C> & ServiceKeys) | InjectKeys<NoInfer<I>>, ProvideKeys<NoInfer<P>>>,
-      T, U, I, P
-    >,
-    ...args: UseArgs<[T] extends [never] ? NoInfer<U> : NoInfer<T>>
-  ): Fiber<void>
-  use<F extends Component>(component: F, ...args: UseArgs<Component.Config<F>>): Fiber<Component.Instance<F>>
-  use(component: Component, config?: any, options: Fiber.Options = {}) {
-    const getStack = options.getStack ?? buildStack(ComponentRegistry.prototype.use)
+  /** @internal */
+  _use(ctx: Context, component: Component, config: any, options: Fiber.Options) {
     // check if it's a valid component
     const forwarded = this._forward(component)
     if (!forwarded) throw new Error('invalid component, expect function or object with an "apply" method, received ' + typeof component)
-    this.ctx.fiber.assertLive()
+    ctx.fiber.assertLive()
 
     const [callback, target] = forwarded
+    const { inject, provide } = resolveServices(target)
     const runtime = this._internal.get(callback) ?? this._create(callback, target)
-    return new Fiber(this.ctx, config, Inject.resolve(target.inject), runtime, { ...options, getStack })
+    return new Fiber(ctx, config, inject, provide, runtime, options)
   }
 }

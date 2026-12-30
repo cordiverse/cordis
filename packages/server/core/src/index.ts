@@ -1,4 +1,4 @@
-import { EventEmitter, Fiber, Service, ValidationError } from 'cordis'
+import { EventEmitter, Fiber, mixin, Service, ValidationError } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { Awaitable, defineProperty, Dict, trimSlash } from 'cosmokit'
 import * as http from 'node:http'
@@ -36,6 +36,10 @@ function isEncoded(path: string) {
   } catch {
     return false
   }
+}
+
+function withParams(req: Request, params: any): Request & { params: any } {
+  return Object.create(req, { params: { value: params, writable: true, enumerable: true, configurable: true } })
 }
 
 /** Base class for registered HTTP and WebSocket routes. */
@@ -106,7 +110,7 @@ export abstract class Route {
       params = capture
     }
     this.server['ctx'].get('std:logger')?.('server:route').debug('match %s with params', this.path, params)
-    const matched = Object.assign(Object.create(req), { params })
+    const matched = withParams(req, params)
     if (this.server['_events'].bail(this.server, 'route-check', matched, this)) return
     return params
   }
@@ -203,7 +207,7 @@ class Server extends Service.define({
   static readonly methods = ['all', 'get', 'delete', 'head', 'post', 'put', 'patch'] as const
 
   static {
-    EventEmitter.mixin(this.prototype, '_events', ['on'])
+    mixin<EventEmitter>(this.prototype, '_events', ['on'])
     for (const method of Server.methods) {
       defineProperty(Server.prototype, method, function (this: Server, path: string | RegExp, middleware: Middleware, options?: Route.Options) {
         return new HttpRoute(this, method, path, middleware, options)
@@ -270,7 +274,7 @@ class Server extends Service.define({
           if (route.method !== 'all' && req.method.toLowerCase() !== route.method) continue
           const params = route.check(req)
           if (!params) continue
-          const matched = Object.assign(Object.create(req), { params })
+          const matched = withParams(req, params)
           return this._events.cascade(this, 'route-request', matched, res, route, () => {
             return route['callback'](matched, res, () => runRoute(i + 1))
           })
@@ -324,7 +328,7 @@ class Server extends Service.define({
         for (const route of this.wsRoutes) {
           const params = route.check(req)
           if (!params) continue
-          const matched = Object.assign(Object.create(req), { params })
+          const matched = withParams(req, params)
           let connection: WebSocket | undefined
           const accept = () => new Promise<WebSocket>((resolve) => {
             // handleUpgrade calls the callback synchronously upon success

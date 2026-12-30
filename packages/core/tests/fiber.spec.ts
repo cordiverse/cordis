@@ -90,7 +90,7 @@ describe('fiber.dispose()', () => {
   it.each(['sync', 'async'])('completes the unload when the dispose option fails (%s)', async (mode) => {
     const root = new Context()
     const errors = captureErrors(root)
-    const fiber = root[Context.components].use(() => {}, {}, {
+    const fiber = root.use(() => {}, {}, {
       dispose() {
         if (mode === 'sync') throw new Error('dispose')
         return Promise.reject(new Error('dispose'))
@@ -107,7 +107,7 @@ describe('fiber.dispose()', () => {
     const root = new Context()
     const fiber = root.inject(['never-provided'], () => {})
     const transitions: [FiberState, FiberState][] = []
-    const off = root[Context.components].on('status', (current, oldState) => {
+    const off = root[Context.events].on('internal/status', (current, oldState) => {
       if (current === fiber) {
         transitions.push([oldState, current.state])
       }
@@ -139,7 +139,7 @@ describe('fiber.dispose()', () => {
     await expect(fiber).rejects.toThrow('boom')
     expect(fiber.state).to.equal(FiberState.FAILED)
 
-    const off = root[Context.components].on('status', (current, oldState) => {
+    const off = root[Context.events].on('internal/status', (current, oldState) => {
       if (current === fiber) {
         transitions.push([oldState, current.state])
       }
@@ -183,7 +183,7 @@ describe('fiber.dispose()', () => {
     await fiber
 
     const transitions: [FiberState, FiberState][] = []
-    const off = root[Context.components].on('status', (current, oldState) => {
+    const off = root[Context.events].on('internal/status', (current, oldState) => {
       if (current === fiber) {
         transitions.push([oldState, current.state])
       }
@@ -276,18 +276,19 @@ describe('fiber.restart()', () => {
     const callback = mock.fn(() => {
       if (shouldFail) throw new Error('boom')
     })
-    const withdraw = root.provide('dep', 1)
+    const provider = root.provide(['dep'], (ctx) => { ctx.dep = 1 })
+    await provider
     const fiber = root.inject(['dep'], callback)
     await expect(fiber).rejects.toThrow('boom')
     expect(fiber.state).to.equal(FiberState.FAILED)
 
-    await withdraw()
+    await provider.dispose()
     shouldFail = false
     fiber.restart()
     expect(fiber.state).to.equal(FiberState.PENDING)
     expect(callback.mock.calls).to.have.length(1)
 
-    root.provide('dep', 2)
+    await root.provide(['dep'], (ctx) => { ctx.dep = 2 })
     await fiber
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     expect(callback.mock.calls).to.have.length(2)
@@ -328,14 +329,17 @@ describe('Fiber: lifecycle states', () => {
     expect(pending.isLive).to.equal(false)
     expect(pending.isReady).to.equal(false)
 
-    const fiber = root[Context.components].use(async (ctx) => {
-      ctx.provide('svc', { value: 1 })
-      ctx.fiber.on('update', async () => {
-        updateStarted.resolve()
-        await updateGate.promise
-      })
-      await loadGate.promise
-      return () => unloadGate.promise
+    const fiber = root.use({
+      provide: ['svc'],
+      async apply(ctx) {
+        ctx.svc = { value: 1 }
+        ctx.fiber.on('update', async () => {
+          updateStarted.resolve()
+          await updateGate.promise
+        })
+        await loadGate.promise
+        return () => unloadGate.promise
+      },
     }, undefined, { async config() {} })
     expect(fiber.snapshot).toEqual({ state: FiberState.VALIDATING, inertia: fiber.inertia })
     expect(fiber.isLive).toBe(false)
@@ -377,7 +381,7 @@ describe('Fiber: lifecycle states', () => {
     expect(fiber.isReady).to.equal(true)
     expect(root.get('svc')).to.deep.equal({ value: 1 })
 
-    root.provide('other', 1)
+    await root.provide(['other'], (ctx) => { ctx.other = 1 })
     await consumer
     expect(consumer.state).to.equal(FiberState.ACTIVE)
 
@@ -406,7 +410,7 @@ describe('Fiber: lifecycle states', () => {
     const expectNotLive = (ctx: Context) => {
       const child = mock.fn()
       const fiberEvents = mock.fn()
-      const off = root[Context.components].on('fiber', fiberEvents)
+      const off = root[Context.events].on('internal/fiber', fiberEvents)
       try {
         expect(() => ctx.fiber.assertLive()).to.throw(FiberError).with.property('code', 'NOT_LIVE')
         expect(() => ctx.effect(() => () => {})).to.throw(FiberError).with.property('code', 'NOT_LIVE')
@@ -484,7 +488,7 @@ describe('Fiber: lifecycle states', () => {
 })
 
 describe('Fiber: registration', () => {
-  it('emits registry fiber events after registry membership changes and before status transitions', async () => {
+  it('emits internal/fiber after registry membership changes and before status transitions', async () => {
     const root = new Context()
     const events: (
       | ['fiber', boolean, boolean, FiberState]
@@ -492,13 +496,13 @@ describe('Fiber: registration', () => {
     )[] = []
     const component = () => {}
 
-    root[Context.components].on('fiber', (fiber) => {
+    root[Context.events].on('internal/fiber', (fiber) => {
       if (fiber.runtime?.callback !== component) return
       const inRegistry = root[Context.components].has(component)
       const inFibers = fiber.runtime.fibers.has(fiber)
       events.push(['fiber', inRegistry, inFibers, fiber.state])
     })
-    root[Context.components].on('status', (fiber, oldState) => {
+    root[Context.events].on('internal/status', (fiber, oldState) => {
       if (fiber.runtime?.callback !== component) return
       events.push(['status', oldState, fiber.state])
     })
@@ -517,13 +521,13 @@ describe('Fiber: registration', () => {
     ])
   })
 
-  it('reports errors from registry fiber listeners without interrupting registration or disposal', async () => {
+  it('reports errors from internal/fiber listeners without interrupting registration or disposal', async () => {
     const root = new Context()
     const errors = captureErrors(root)
     const disposed = mock.fn()
     const component = () => disposed
 
-    root[Context.components].on('fiber', (fiber) => {
+    root[Context.events].on('internal/fiber', (fiber) => {
       if (fiber.runtime?.callback !== component) return
       throw new Error(fiber.runtime.fibers.has(fiber) ? 'add boom' : 'remove boom')
     })
@@ -574,10 +578,10 @@ describe('await fiber', () => {
       static inject = ['foo']
     }
     const pending = root.use(Consumer, { value: 1 })
-    expect(await pending.settle()).toEqual({ state: FiberState.PENDING, missing: ['foo'] })
+    expect(await pending.settle()).toEqual({ state: FiberState.PENDING, inject: ['foo'], provide: [] })
     const error = await pending.then(undefined, reason => reason)
     expect(FiberError.is(error)).toBe(true)
-    expect(error).toMatchObject({ code: 'PENDING', missing: ['foo'] })
+    expect(error).toMatchObject({ code: 'PENDING', inject: ['foo'], provide: [], message: 'fiber is pending: missing foo' })
   })
 
   it('rejects for a disposed fiber', async () => {
@@ -618,9 +622,10 @@ describe('fiber.then()', () => {
 })
 
 describe('Fiber: service changes', () => {
-  it.each(['loading', 'unloading'])('reloads after cleanup when a binding is replaced during %s', async (phase) => {
+  it.each(['loading', 'unloading'])('reloads after cleanup when a replacement provider is requested during %s', async (phase) => {
     const root = new Context()
-    const withdraw = root.provide('foo', 1)
+    const provider = root.provide(['foo'], (ctx) => { ctx.foo = 1 })
+    await provider
     const loaded = Promise.withResolvers<void>()
     const cleaned = Promise.withResolvers<void>()
     const values: number[] = []
@@ -631,20 +636,22 @@ describe('Fiber: service changes', () => {
     })
     await setImmediate()
     expect(fiber.state).to.equal(FiberState.LOADING)
-    const disposal = withdraw()
-    if (phase === 'loading') root.provide('foo', 2)
+    const disposal = provider.dispose()
+    const replace = () => root.provide(['foo'], (ctx) => { ctx.foo = 2 })
+    let replacement = phase === 'loading' ? replace() : undefined
     expect(fiber.state).to.equal(FiberState.LOADING)
 
     loaded.resolve()
     await setImmediate()
     expect(fiber.state).to.equal(FiberState.UNLOADING)
-    if (phase === 'unloading') root.provide('foo', 2)
+    replacement ??= replace()
     await setImmediate()
     expect(fiber.state).to.equal(FiberState.UNLOADING)
     expect(values).to.deep.equal([1])
 
     cleaned.resolve()
     await disposal
+    await replacement
     await fiber
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     expect(values).to.deep.equal([1, 2])
@@ -653,7 +660,9 @@ describe('Fiber: service changes', () => {
   it('finishes the same load when a held service recovers before commit', async () => {
     const root = new Context()
     let available = true
-    root.provide('foo', 1, () => available)
+    await root.use(class extends Service.define({ provide: 'foo' }) {
+      [Service.check]() { return available }
+    })
     const started = Promise.withResolvers<void>()
     const gate = Promise.withResolvers<void>()
     const steps: string[] = []
@@ -667,9 +676,9 @@ describe('Fiber: service changes', () => {
     await started.promise
     const signal = fiber.signal
     available = false
-    root[Context.services].notify(['foo'])
+    root[Context.services].notifyInjectors(['foo'], () => true)
     available = true
-    root[Context.services].notify(['foo'])
+    root[Context.services].notifyInjectors(['foo'], () => true)
     gate.resolve()
     await fiber
     expect(signal.aborted).toBe(false)
@@ -679,7 +688,8 @@ describe('Fiber: service changes', () => {
 
   it('finishes the iterator before unloading when a service stays unavailable', async () => {
     const root = new Context()
-    const withdraw = root.provide('foo', 1)
+    const provider = root.provide(['foo'], (ctx) => { ctx.foo = 1 })
+    await provider
     const started = Promise.withResolvers<void>()
     const gate = Promise.withResolvers<void>()
     const steps: string[] = []
@@ -692,7 +702,7 @@ describe('Fiber: service changes', () => {
     await started.promise
     const signal = fiber.signal
     signal.addEventListener('abort', () => { steps.push('aborted') })
-    const disposal = withdraw()
+    const disposal = provider.dispose()
     expect(signal.aborted).toBe(false)
     gate.resolve()
     await disposal
@@ -704,7 +714,7 @@ describe('Fiber: service changes', () => {
 
   it('returns an active consumer to PENDING when its provider is disposed', async () => {
     const root = new Context()
-    const provider = root.use((ctx: Context) => { ctx.provide('foo', 1) })
+    const provider = root.provide(['foo'], (ctx) => { ctx.foo = 1 })
     await provider
     const gate = Promise.withResolvers<void>()
     const fiber = root.inject(['foo'], () => () => gate.promise)
@@ -716,18 +726,19 @@ describe('Fiber: service changes', () => {
     expect(fiber.state).to.equal(FiberState.UNLOADING)
     gate.resolve()
     await disposal
-    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, missing: ['foo'] })
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, inject: ['foo'], provide: [] })
   })
 
   it('does not retry a failed load when a service is replaced', async () => {
     const root = new Context()
     const apply = mock.fn(() => { throw new Error('boom') })
-    const dispose = root.provide('foo', 1)
+    const provider = root.provide(['foo'], (ctx) => { ctx.foo = 1 })
+    await provider
     const fiber = root.inject(['foo'], apply)
     await fiber.settle()
     expect(fiber.state).to.equal(FiberState.FAILED)
-    await dispose()
-    root.provide('foo', 2)
+    await provider.dispose()
+    await root.provide(['foo'], (ctx) => { ctx.foo = 2 })
     await fiber.settle()
     expect(apply.mock.calls).to.have.length(1)
     expect(fiber.state).to.equal(FiberState.FAILED)
@@ -783,9 +794,9 @@ describe('fiber.setInject()', () => {
 
   it('releases removed services without reloading', async () => {
     const root = new Context()
-    const provider = root.use((ctx: Context) => { ctx.provide('a', 1) })
+    const provider = root.provide(['a'], (ctx) => { ctx.a = 1 })
     await provider
-    await root.use((ctx: Context) => { ctx.provide('b', 2) })
+    await root.provide(['b'], (ctx) => { ctx.b = 2 })
     const apply = vi.fn()
     const fiber = root.use({ inject: ['a', 'b'], apply })
     await fiber
@@ -802,26 +813,26 @@ describe('fiber.setInject()', () => {
   it('unloads before acquiring an available service from its own child', async () => {
     const root = new Context()
     const fiber = root.use(async (ctx: Context) => {
-      await ctx.use((child: Context) => { child.provide('b', 2) })
+      await ctx.provide(['b'], (child) => { child.b = 2 })
     })
     await fiber
     fiber.setInject(['b'])
     await fiber.settle()
-    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, missing: ['b'] })
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, inject: ['b'], provide: [] })
   })
 
   it('resumes when a newly declared service becomes available', async () => {
     const root = new Context()
-    root.provide('a', {})
+    await root.provide(['a'], (ctx) => { ctx.a = {} })
     const apply = vi.fn()
     const fiber = root.use({ inject: ['a'], apply })
     await fiber
 
     fiber.setInject(['a', 'b'])
     await fiber.settle()
-    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, missing: ['b'] })
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, inject: ['b'], provide: [] })
 
-    root.provide('b', {})
+    await root.provide(['b'], (ctx) => { ctx.b = {} })
     await fiber
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     expect(apply).toHaveBeenCalledTimes(2)
@@ -830,14 +841,16 @@ describe('fiber.setInject()', () => {
   it('re-resolves the services of all names', async () => {
     const root = new Context()
     let available = true
-    root.provide('a', {}, () => available)
+    await root.use(class extends Service.define({ provide: 'a' }) {
+      [Service.check]() { return available }
+    })
     const fiber = root.use({ inject: ['a'], apply() {} })
     await fiber
 
     available = false
     fiber.setInject({ a: { foo: 1 } })
     await fiber.settle()
-    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, missing: ['a'] })
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, inject: ['a'], provide: [] })
   })
 
   it.each([false, true])('reloads only if an addition survives until the load commits (keep: %s)', async (keep) => {
@@ -852,7 +865,7 @@ describe('fiber.setInject()', () => {
     })
     await started.promise
     fiber.setInject(['b'])
-    await root.use((ctx: Context) => { ctx.provide('b', 2) })
+    await root.provide(['b'], (ctx) => { ctx.b = 2 })
     expect(() => (fiber.ctx as any).b).to.throw(/without inject/)
     if (!keep) fiber.setInject([])
     gate.resolve()
@@ -864,7 +877,7 @@ describe('fiber.setInject()', () => {
 
   it.each(['before', 'after'])('keeps the execution when setInject removes a service %s withdrawal during an update', async (order) => {
     const root = new Context()
-    const provider = root.use((ctx: Context) => { ctx.provide('a', 1) })
+    const provider = root.provide(['a'], (ctx) => { ctx.a = 1 })
     await provider
     const gate = Promise.withResolvers<void>()
     let loads = 0
@@ -893,8 +906,8 @@ describe('fiber.setInject()', () => {
 
   it('keeps the execution when a removed name is restored with the same binding before commit', async () => {
     const root = new Context()
-    root.provide('a', 1)
-    root.provide('b', 2)
+    await root.provide(['a'], (ctx) => { ctx.a = 1 })
+    await root.provide(['b'], (ctx) => { ctx.b = 2 })
     const gate = Promise.withResolvers<void>()
     const fiber = root.inject(['a', 'b'], (ctx) => {
       ctx.fiber.on('update', () => gate.promise)
@@ -910,9 +923,10 @@ describe('fiber.setInject()', () => {
     expect(signal.aborted).toBe(false)
   })
 
-  it('reloads if a removed name is added back with another implementation before commit', async () => {
+  it('reloads if a removed name is restored while its provider is unloading', async () => {
     const root = new Context()
-    const withdraw = root.provide('a', 1)
+    const provider = root.provide(['a'], (ctx) => { ctx.a = 1 })
+    await provider
     const gate = Promise.withResolvers<void>()
     const values: number[] = []
     const fiber = root.use({
@@ -925,18 +939,19 @@ describe('fiber.setInject()', () => {
     await fiber
     await fiber.update({})
     fiber.setInject([])
-    const disposal = withdraw()
-    root.provide('a', 2)
+    const disposal = provider.dispose()
+    const replacement = root.provide(['a'], (ctx) => { ctx.a = 2 })
     fiber.setInject(['a'])
     gate.resolve()
-    await fiber
     await disposal
+    await replacement
+    await fiber
     expect(values).to.deep.equal([1, 2])
   })
 
   it('unloads with the previous view if an addition is still missing after an update', async () => {
     const root = new Context()
-    await root.use((ctx: Context) => { ctx.provide('a', 1) })
+    await root.provide(['a'], (ctx) => { ctx.a = 1 })
     const gate = Promise.withResolvers<void>()
     const values: number[] = []
     const fiber = root.use({
@@ -951,7 +966,7 @@ describe('fiber.setInject()', () => {
     fiber.setInject(['b'])
     gate.resolve()
     await fiber.settle()
-    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, missing: ['b'] })
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, inject: ['b'], provide: [] })
     expect(values).to.deep.equal([1])
   })
 
@@ -971,10 +986,10 @@ describe('fiber.setInject()', () => {
     expect(fiber.state).to.equal(FiberState.UNLOADING)
     gate.resolve()
     await fiber.settle()
-    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, missing: ['b'] })
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, inject: ['b'], provide: [] })
     expect(loads).to.equal(1)
 
-    root.provide('b', 2)
+    await root.provide(['b'], (ctx) => { ctx.b = 2 })
     await fiber
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     expect(loads).to.equal(2)
@@ -1067,19 +1082,20 @@ describe('fiber.snapshot', () => {
     const root = new Context()
     const fiber = root.inject(['foo', 'bar'], () => {})
     await fiber.settle()
-    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, missing: ['foo', 'bar'] })
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, inject: ['foo', 'bar'], provide: [] })
 
-    const dispose = root.provide('foo', 1)
+    const provider = root.provide(['foo'], (ctx) => { ctx.foo = 1 })
+    await provider
     await fiber.settle()
-    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, missing: ['bar'] })
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, inject: ['bar'], provide: [] })
 
-    root.provide('bar', 1)
+    await root.provide(['bar'], (ctx) => { ctx.bar = 1 })
     await fiber
     expect(fiber.snapshot.state).to.equal(FiberState.ACTIVE)
 
-    dispose()
+    await provider.dispose()
     await fiber.settle()
-    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, missing: ['foo'] })
+    expect(fiber.snapshot).to.deep.equal({ state: FiberState.PENDING, inject: ['foo'], provide: [] })
   })
 
   it('reports the failure until a failed fiber is disposed', async () => {
@@ -1091,10 +1107,10 @@ describe('fiber.snapshot', () => {
     await expect(fiber).rejects.toBe(error)
 
     const snapshots: unknown[] = []
-    root[Context.components].on('fiber', (current) => {
+    root[Context.events].on('internal/fiber', (current) => {
       if (current === fiber) snapshots.push(fiber.snapshot)
     })
-    root[Context.components].on('status', (current) => {
+    root[Context.events].on('internal/status', (current) => {
       if (current === fiber) snapshots.push(fiber.snapshot)
     })
     await fiber.dispose()

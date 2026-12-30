@@ -1,4 +1,4 @@
-import { EventEmitter, Service } from 'cordis'
+import { EventEmitter, mixin, Service } from 'cordis'
 import { Dict, hyphenate, Time } from 'cosmokit'
 import z from 'schemastery'
 import { CliSyntaxError, Command, CommandConfig, ParseArgument } from './command.ts'
@@ -107,7 +107,7 @@ export class Cli extends Service.define({
   schema,
 }) {
   static {
-    EventEmitter.mixin(this.prototype, '_events', ['on'])
+    mixin<EventEmitter>(this.prototype, '_events', ['on'])
   }
 
   private _events = new EventEmitter<Cli.Events>(this.ctx, { label: 'ctx.std.cli' })

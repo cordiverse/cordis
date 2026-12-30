@@ -10,7 +10,7 @@ describe('Fiber tasks', () => {
     const fiber = root.inject(['foo'], (ctx) => {
       ctx.effect(() => () => timeline.push('disposed'))
     })
-    root.provide('foo', { value: 1 })
+    await root.provide(['foo'], (ctx) => { ctx.foo = { value: 1 } })
     await fiber
     const task = fiber.task(async () => {
       await gate.promise
@@ -28,13 +28,13 @@ describe('Fiber tasks', () => {
     const root = new Context()
     const gate = Promise.withResolvers<void>()
     const timeline: string[] = []
-    const provider = root.plugin((ctx) => {
-      ctx.provide('foo', {
+    const provider = root.provide(['foo'], (ctx) => {
+      ctx.foo = {
         async run() {
           await gate.promise
           timeline.push('run')
         },
-      })
+      }
       ctx.effect(() => () => timeline.push('provider disposed'))
     })
     await provider

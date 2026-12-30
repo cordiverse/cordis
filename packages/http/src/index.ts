@@ -1,4 +1,4 @@
-import { EventEmitter, Service } from 'cordis'
+import { EventEmitter, mixin, Service } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { Awaitable, Binary, defineProperty, Dict, isNullable } from 'cosmokit'
 import { createRequire, isBuiltin } from 'node:module'
@@ -17,10 +17,6 @@ declare module 'cordis' {
      * @rename std.http
      */
     'std:http': Http
-  }
-
-  interface Intercept {
-    http: Http.Intercept
   }
 }
 
@@ -269,16 +265,21 @@ function normalizeMethod(method: string) {
 // we don't use `raw.ok` because it may be a 3xx redirect
 const validateStatus = (status: number) => status < 400
 
-function mergeConfig(target: Http.Config, source?: Http.Config): Http.Config {
-  const headers = new Headers(target?.headers)
-  for (const [name, value] of new Headers(source?.headers)) {
-    headers.set(name, value)
+function mergeConfig(...configs: Http.RequestConfig[]): Http.RequestConfig {
+  const result: Http.RequestConfig = Object.assign({}, ...configs)
+  let headers: Headers | undefined
+  for (const config of configs) {
+    if (!config?.headers) continue
+    if (!headers) {
+      headers = new Headers(config.headers)
+      continue
+    }
+    for (const [name, value] of new Headers(config.headers)) {
+      headers.set(name, value)
+    }
   }
-  return {
-    ...target,
-    ...source,
-    headers: Object.fromEntries(headers),
-  }
+  if (headers) result.headers = Object.fromEntries(headers)
+  return result
 }
 
 /** Configuration schema for the `Http` service. */
@@ -307,7 +308,7 @@ export class Http extends Service.define({
   private static _undici: typeof import('undici')
 
   static {
-    EventEmitter.mixin(this.prototype, '_events', ['on'])
+    mixin<EventEmitter>(this.prototype, '_events', ['on'])
 
     const require = createRequire(import.meta.url)
     try {
@@ -426,18 +427,12 @@ export class Http extends Service.define({
     }, 'ctx.std.http.proxy()')
   }
 
-  /**
-   * Derive a child `Http` client with `config` merged over this instance's defaults.
-   * @experimental
-   */
-  extend(config: Http.Config = {}) {
-    return this[Service.extend]({
-      config: mergeConfig(this.config, config),
-    })
+  [Service.mergeIntercept](...values: Http.Intercept[]): Http.Intercept {
+    return mergeConfig(...values)
   }
 
-  private resolveConfig(init?: Http.RequestConfig): Http.RequestConfig {
-    return mergeConfig(mergeConfig(this.config, this[Service.resolveIntercept]()), init)
+  private resolveConfig(init: Http.RequestConfig = {}): Http.RequestConfig {
+    return mergeConfig(this.config, this[Service.resolveIntercept](), init)
   }
 
   private resolveURL(url: string | URL, config: Http.RequestConfig, isWebSocket = false) {

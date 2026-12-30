@@ -1,4 +1,4 @@
-import { Context, EventEmitter, FiberError, Service } from '../src/index.ts'
+import { Context, EventEmitter, FiberError, mixin, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { captureErrors, event, Events, EventService, Filter, Session } from './utils.ts'
@@ -23,7 +23,7 @@ class Ticker extends Service {
   events: EventEmitter<TickEvents>
 
   static {
-    EventEmitter.mixin(this.prototype, 'events', ['on'])
+    mixin<EventEmitter>(this.prototype, 'events', ['on'])
   }
 
   constructor(ctx: Context, options?: EventEmitter.Options) {
@@ -52,7 +52,7 @@ class Plain {
   events: EventEmitter<TickEvents>
 
   static {
-    EventEmitter.mixin(this.prototype, 'events', ['on', 'once'])
+    mixin<EventEmitter>(this.prototype, 'events', ['on', 'once'])
   }
 
   constructor(ctx: Context, options?: EventEmitter.Options) {
@@ -370,7 +370,7 @@ describe('Events', () => {
     const { root } = await setup()
     await root.events.emitAsync(event)
     const callback = mock.fn()
-    root.extend(new Filter(true)).events.on(event, callback)
+    Context.extend(root, new Filter(true)).events.on(event, callback)
 
     await root.events.emitAsync(event)
     expect(callback.mock.calls).to.have.length(1)
@@ -413,7 +413,7 @@ describe('Events', () => {
     const { root } = await setup()
     root.events.emit(event)
     const callback = mock.fn()
-    root.extend(new Filter(true)).events.on(event, callback)
+    Context.extend(root, new Filter(true)).events.on(event, callback)
 
     root.events.emit(event)
     expect(callback.mock.calls).to.have.length(1)
@@ -475,10 +475,10 @@ describe('Events', () => {
 
   it('drops errors of the listeners of the error event', async () => {
     const { root } = await setup()
-    root[Context.components].on('error', () => {
+    root[Context.events].on('error', () => {
       throw new Error('sync')
     })
-    root[Context.components].on('error', async () => {
+    root[Context.events].on('error', async () => {
       throw new Error('async')
     })
     const errors = captureErrors(root)
@@ -502,7 +502,7 @@ describe('Events', () => {
     const { root } = await setup()
     root.events.bailAsync(event)
     const callback = mock.fn<(...args: any[]) => any>()
-    root.extend(new Filter(true)).events.on(event, callback)
+    Context.extend(root, new Filter(true)).events.on(event, callback)
 
     root.events.bailAsync(event)
     expect(callback.mock.calls).to.have.length(1)
@@ -529,7 +529,7 @@ describe('Events', () => {
     const { root } = await setup()
     root.events.bail(event)
     const callback = mock.fn<(...args: any[]) => any>()
-    root.extend(new Filter(true)).events.on(event, callback)
+    Context.extend(root, new Filter(true)).events.on(event, callback)
 
     root.events.bail(event)
     expect(callback.mock.calls).to.have.length(1)
@@ -657,7 +657,19 @@ describe('EventEmitter', () => {
     })
 
     it('rejects a method that the prototype already defines', () => {
-      expect(() => EventEmitter.mixin({ on() {} }, 'events', ['on'])).to.throw()
+      expect(() => mixin<EventEmitter>(Ticker.prototype, 'events', ['on'])).to.throw()
+    })
+
+    it('keeps the static EventEmitter entry point for existing hosts', () => {
+      const proto = {}
+      EventEmitter.mixin(proto, '_events', ['on'])
+      const host = Object.create(proto)
+      host._events = new EventEmitter<TickEvents>(new Context())
+      const listener = mock.fn()
+      const off = host.on('tick', listener)
+      host._events.emit('tick', 1)
+      off()
+      expect(listener.mock.callCount()).to.equal(1)
     })
   })
 
@@ -673,14 +685,14 @@ describe('EventEmitter', () => {
       await expectOwner(ticker.events, 'tick', caller)
     })
 
-    it('is the accessing context through a mixin method of a host without shadow', async () => {
+    it('is the accessing context for context event subscriptions', async () => {
       const root = new Context()
       let caller!: Context
       await root.use((ctx) => {
         caller = ctx
-        ctx[Context.components].on('status', () => {})
+        ctx[Context.events].on('internal/status', () => {})
       })
-      await expectOwner(root[Context.components]['_events'], 'status', caller)
+      await expectOwner(root[Context.events], 'internal/status', caller)
     })
 
     it('is the accessing context through the emitter held as a field of a service host', async () => {
@@ -810,34 +822,25 @@ describe('EventEmitter', () => {
     })
   })
 
-  describe('deprecated internal events', () => {
-    const hosts = {
-      fiber: (root: Context) => root.fiber['_events'],
-      components: (root: Context) => root[Context.components]['_events'],
-      services: (root: Context) => root[Context.services]['_events'],
-    }
-
-    it.each([
-      ['internal/update', 'fiber', 'update'],
-      ['internal/fiber', 'components', 'fiber'],
-      ['internal/replace', 'components', 'replace'],
-      ['internal/status', 'components', 'status'],
-      ['internal/get', 'services', 'get'],
-      ['internal/set', 'services', 'set'],
-      ['internal/service', 'services', 'service'],
-    ] as const)('forwards %s to the %s event %s', (name, host, event) => {
+  describe('context events', () => {
+    it('forwards deprecated internal/update listeners to the current fiber', async () => {
       const root = new Context()
-      const count = getContexts(hosts[host](root), event).length
-      root.on(name, () => {})
-      expect(getContexts(hosts[host](root), event)).to.have.length(count + 1)
+      const updates: number[] = []
+      const fiber = root.use(ctx => {
+        ctx.on('internal/update', config => { updates.push(config) })
+      })
+      await fiber
+      await fiber.update(1)
+      expect(updates).toEqual([1])
+      await fiber.dispose()
     })
 
-    it('keeps the global option of a forwarded listener', async () => {
+    it('keeps the global option of a legacy context subscription', async () => {
       const root = new Context()
       const names: string[] = []
       root.on('internal/service', (name) => { names.push(name) }, { global: true })
-      await root.isolate('foo').use((ctx) => {
-        ctx.provide('foo', {})
+      await root.isolate('foo').provide(['foo'], (ctx) => {
+        ctx.foo = {}
       })
       expect(names).to.include('foo')
     })

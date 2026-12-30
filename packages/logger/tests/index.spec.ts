@@ -92,9 +92,9 @@ describe('Logger', () => {
   it('uses service name when called from inside a Service method (regression)', async () => {
     const { ctx, captured } = await setup()
 
-    class FooService extends Service {
+    class FooService extends Service.define({ provide: 'foo' }) {
       static name = 'foo:driver'
-      constructor(ctx: Context) { super(ctx, 'foo') }
+
       action() {
         this.ctx.get('std:logger')!.debug('from action')
       }
@@ -110,9 +110,9 @@ describe('Logger', () => {
   it('still lets outer caller intercept override the service-derived name', async () => {
     const { ctx, captured } = await setup()
 
-    class FooService extends Service {
+    class FooService extends Service.define({ provide: 'foo' }) {
       static name = 'foo:driver'
-      constructor(ctx: Context) { super(ctx, 'foo') }
+
       action() {
         this.ctx.get('std:logger')!.debug('from action')
       }
@@ -128,18 +128,17 @@ describe('Logger', () => {
   it('uses the innermost service name and restores the outer service', async () => {
     const { ctx, captured } = await setup()
 
-    class BarService extends Service {
+    class BarService extends Service.define({ provide: 'bar' }) {
       static name = 'bar:driver'
-      constructor(ctx: Context) { super(ctx, 'bar') }
+
       action() {
         this.ctx.get('std:logger')!.debug('from bar')
       }
     }
 
-    class FooService extends Service<Context.Inject<'bar'>> {
+    class FooService extends Service.define({ provide: 'foo', inject: ['bar'] }) {
       static name = 'foo:driver'
-      static inject = ['bar']
-      constructor(ctx: Context.Inject<'bar'>) { super(ctx, 'foo') }
+
       action() {
         this.ctx.bar.action()
         this.ctx.get('std:logger')!.debug('from foo')
@@ -159,9 +158,9 @@ describe('Logger', () => {
   it('uses service name when called from inside [Service.init] (unchanged behaviour)', async () => {
     const { ctx, captured } = await setup()
 
-    class FooService extends Service {
+    class FooService extends Service.define({ provide: 'foo' }) {
       static name = 'foo:driver'
-      constructor(ctx: Context) { super(ctx, 'foo') }
+
       async [Service.init]() {
         this.ctx.get('std:logger')!.debug('from init')
       }

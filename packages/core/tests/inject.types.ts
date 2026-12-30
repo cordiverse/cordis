@@ -50,7 +50,7 @@ export function checkMinimalContext() {
   root.intercept('alpha', { prefix: 'ok' })
 }
 
-// 2. Context.Inject, ctx.inject() and ctx.isolate()
+// 2. Context.Inject, ctx.inject(), ctx.provide() and ctx.isolate()
 export function checkInject(
   both: Context.Inject<'alpha' | 'std:beta'>,
 ) {
@@ -75,15 +75,15 @@ export function checkInject(
 
   const dynName: string = 'alpha'
   const isoDyn = both.isolate(dynName)
-  isoDyn.extend()
+  Context.extend(isoDyn)
   // @ts-expect-error dynamic isolate strips all injected services
   void isoDyn.alpha
 
   // Read/write capability transitions across child contexts
   const mixed = null as unknown as Context.Inject<'alpha', 'std:beta'>
 
-  // extend() preserves (I, P)
-  const extended = mixed.extend()
+  // Context.extend() preserves (I, P)
+  const extended = Context.extend(mixed)
   extended.alpha.ping()
   extended.std.beta = mixed.std.beta
   // @ts-expect-error extend keeps injected service readonly
@@ -128,6 +128,18 @@ export function checkInject(
     child.gamma = child.gamma
   })
 
+  // provide(Q) produces ((I U P) - Q, Q)
+  const provider: Fiber<void> = mixed.provide(['gamma'], (child) => {
+    child.alpha.ping()
+    child.std.beta.count.toFixed()
+    child.gamma = child.gamma
+    // @ts-expect-error inherited injections remain readonly
+    child.alpha = mixed.alpha
+    // @ts-expect-error inherited provisions are readonly across provide()
+    child.std.beta = mixed.std.beta
+  })
+  void provider
+
   // use() without provide demotes parent provided keys to readonly
   mixed.use((child) => {
     child.alpha.ping()
@@ -139,7 +151,7 @@ export function checkInject(
   // use({ inject: D, provide: Q }) produces ((I U P U D) - Q, Q)
   mixed.use({
     inject: ['gamma'],
-    provide: 'alpha',
+    provide: ['alpha'],
     apply(child) {
       child.alpha = mixed.alpha
       child.std.beta.count.toFixed()
@@ -171,16 +183,6 @@ export function checkInject(
     })
   })
 
-  root[Context.components].inject(['alpha'], (ctx) => {
-    ctx.alpha.ping()
-    // @ts-expect-error injected service via ComponentRegistry is readonly
-    ctx.alpha = both.alpha
-  })
-  root[Context.components].use((ctx) => {
-    // @ts-expect-error ComponentRegistry.use inline fn gets minimal Context
-    void ctx.alpha
-  })
-
   root.inject({ alpha: { prefix: 'x' }, 'std:beta': null }, (ctx) => {
     ctx.alpha.ping()
     ctx.std.beta.count.toFixed()
@@ -200,6 +202,19 @@ export function checkInject(
   const dynamicDeps: string[] = ['alpha']
   // @ts-expect-error unnarrowed string[] is rejected by ctx.inject
   root.inject(dynamicDeps, () => {})
+
+  // @ts-expect-error even a single provision requires an array
+  root.provide('alpha', () => {})
+  // @ts-expect-error component metadata requires an array
+  root.use({ provide: 'alpha', apply() {} })
+  // @ts-expect-error all provided service names must be known
+  root.provide(['alpha', 'nonexistent'], () => {})
+  // @ts-expect-error unnarrowed string[] is rejected by ctx.provide
+  root.provide(dynamicDeps, () => {})
+  // @ts-expect-error a callback is required
+  root.provide(['alpha'])
+  // @ts-expect-error ctx.provide does not accept a raw service value
+  root.provide(['std:beta'], { count: 1 })
 }
 
 // 3. Component.define
@@ -273,8 +288,11 @@ export function checkComponentDefine() {
   // @ts-expect-error schema input type still applies when apply takes 1 arg
   root.use(schemaOneArg, { port: 'bad' })
 
+  // @ts-expect-error Component.define requires an array even for one service
+  Component.define({ provide: 'alpha', apply() {} })
+
   const singleProvide = Component.define({
-    provide: 'alpha',
+    provide: ['alpha'],
     inject: ['std:beta'],
     apply(ctx) {
       ctx.alpha.ping()
@@ -287,6 +305,8 @@ export function checkComponentDefine() {
     },
   })
   root.use(singleProvide)
+  // @ts-expect-error Component.define returns a readonly apply property
+  singleProvide.apply = () => {}
 
   const multiProvide = Component.define({
     provide: ['alpha', 'std:beta'],
@@ -301,8 +321,36 @@ export function checkComponentDefine() {
   root.use(multiProvide)
 
   Component.define({
+    provide: ['alpha'],
+    // @ts-expect-error array inject cannot request the provided service
+    inject: ['alpha'],
+    apply() {},
+  })
+
+  Component.define({
+    provide: ['alpha'],
+    // @ts-expect-error map inject cannot include a provided key alongside valid keys
+    inject: { gamma: null, alpha: null },
+    apply() {},
+  })
+
+  Component.define({
+    provide: ['alpha', 'std:beta'],
+    // @ts-expect-error array inject must exclude every provided key
+    inject: ['gamma', 'std:beta'],
+    apply() {},
+  })
+
+  Component.define({
+    provide: ['alpha', 'std:beta'],
+    // @ts-expect-error map inject must exclude every provided key
+    inject: { gamma: null, 'std:beta': null },
+    apply() {},
+  })
+
+  Component.define({
     // @ts-expect-error unknown service name in provide is rejected
-    provide: 'nonexistent',
+    provide: ['nonexistent'],
     apply() {},
   })
 
@@ -527,7 +575,7 @@ export function checkServiceDefine() {
 
   const fiber: Fiber<AlphaImpl> = root.use(AlphaImpl)
   void fiber
-  const provideAlpha: 'alpha' = AlphaImpl.provide
+  const provideAlpha: readonly ['alpha'] = AlphaImpl.provide
   const injectBeta: readonly ['std:beta'] = AlphaImpl.inject
   void provideAlpha
   void injectBeta

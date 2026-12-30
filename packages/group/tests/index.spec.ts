@@ -5,6 +5,12 @@ import Fs from '@cordisjs/fs'
 import { getImporter, setImporter, Spec, SpecConfig } from '@cordisjs/spec'
 import { Group } from '../src/index.ts'
 
+declare module 'cordis' {
+  interface Services {
+    foo: { value: number }
+  }
+}
+
 describe('Group', () => {
   const initialImporter = getImporter()
   let root!: Context
@@ -51,7 +57,7 @@ describe('Group', () => {
     })
     modules.group = Group
     for (const name of ['a', 'b', 'c']) modules[name] = record(name)
-    hosted = root.extend({
+    hosted = Context.extend(root, {
       [Spec.hostKey]: {
         ctx: root,
         report(type, fiber, spec) {
@@ -111,7 +117,7 @@ describe('Group', () => {
     })
 
     it('runs when the group isolates std:fs', async () => {
-      hosted.use(Spec, {
+      hosted.isolate('spec').use(Spec, {
         id: 'g',
         name: 'group',
         isolate: { 'std:fs': true },
@@ -205,11 +211,11 @@ describe('Group', () => {
 
   describe('raw values', () => {
     it('keeps the expressions of the children from the outer evaluation after a write-back', async () => {
-      root.provide('foo', { value: 1 })
-      root.isolate('foo', Symbol.for('cordis.isolate.foo@x')).provide('foo', { value: 2 })
+      await root.provide(['foo'], (ctx) => { ctx.foo = { value: 1 } })
+      await root.isolate('foo', Symbol.for('cordis.isolate.foo@x')).provide(['foo'], (ctx) => { ctx.foo = { value: 2 } })
       // `foo` evaluates to 2 in the child, and to 1 in the context of the group
       const b = { id: 'b', name: 'b', inject: ['foo'], isolate: { foo: 'x' }, config: { v: { __jsExpr: 'foo.value' } } }
-      hosted.use(Spec, {
+      hosted.isolate('spec').use(Spec, {
         id: 'g',
         name: 'group',
         config: { __rawValue: [{ id: 'a', name: 'a', config: { v: 1 } }, b] },
@@ -229,9 +235,9 @@ describe('Group', () => {
 
     it('re-evaluates sibling expressions only on replacement after a write-back', async () => {
       const foo = { value: 1 }
-      root.provide('foo', foo)
-      hosted.use(Spec, {
-        id: 'g', name: 'group', config: [
+      await root.provide(['foo'], (ctx) => { ctx.foo = foo })
+      hosted.isolate('spec').use(Spec, {
+        id: 'g', name: 'group', inject: ['foo'], config: [
           { id: 'a', name: 'a', config: { v: 1 } },
           { id: 'b', name: 'b', config: { v: { __jsExpr: 'foo.value' } } },
         ],
@@ -274,7 +280,7 @@ describe('Group', () => {
           { id: 'h', name: 'group', config: [{ id: 'c', name: 'c' }] },
         ],
       }
-      const fiber = hosted.use(Spec, decl)
+      const fiber = hosted.isolate('spec').use(Spec, decl)
       await tick()
       const spec = fiber.ctx[Spec.key]!
 
@@ -292,7 +298,7 @@ describe('Group', () => {
 
   describe('isolation and interception', () => {
     it('applies isolate and intercept of a group to all children through nested groups', async () => {
-      root.provide('foo', { value: 1 })
+      await root.provide(['foo'], (ctx) => { ctx.foo = { value: 1 } })
       const seen: Record<string, [any, any]> = {}
       const probe = (name: string) => (ctx: Context) => {
         const { x, y } = ctx[Context.intercept]
@@ -301,7 +307,7 @@ describe('Group', () => {
       modules.a = probe('a')
       modules.c = probe('c')
       modules.b = probe('b')
-      hosted.use(Spec, {
+      hosted.isolate('spec').use(Spec, {
         id: 'g',
         name: 'group',
         isolate: { foo: true },
@@ -311,7 +317,7 @@ describe('Group', () => {
           { id: 'h', name: 'group', intercept: { y: 2 }, config: [{ id: 'c', name: 'c' }] },
         ],
       })
-      hosted.use(Spec, { id: 'b', name: 'b' })
+      hosted.isolate('spec').use(Spec, { id: 'b', name: 'b' })
       await tick()
       expect(seen.a).toEqual([undefined, { x: 1, y: undefined }])
       expect(seen.c).toEqual([undefined, { x: 1, y: 2 }])

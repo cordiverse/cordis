@@ -4,7 +4,7 @@ import { Context } from 'cordis'
 import assert from 'node:assert'
 import Timer from '../src/index.js'
 
-function withContext(callback: (ctx: Context) => any, config?: { now?: number | Date }) {
+function withContext(callback: (ctx: Context.Inject<'std:timer'>) => any, config?: { now?: number | Date }) {
   return async () => {
     const ctx = new Context()
     vi.useFakeTimers(config)
@@ -18,10 +18,10 @@ function withContext(callback: (ctx: Context) => any, config?: { now?: number | 
 }
 
 describe('ctx.std.timer', () => {
-  describe('ctx.timeout()', () => {
+  describe('ctx.std.timer.timeout()', () => {
     it('basic support', withContext(async (ctx) => {
       const callback = mock.fn()
-      ctx.timeout(callback, 1000)
+      ctx.std.timer.timeout(callback, 1000)
       assert.strictEqual(callback.mock.calls.length, 0)
       await vi.advanceTimersByTimeAsync(1000)
       assert.strictEqual(callback.mock.calls.length, 1)
@@ -31,7 +31,7 @@ describe('ctx.std.timer', () => {
 
     it('dispose', withContext(async (ctx) => {
       const callback = mock.fn()
-      const dispose = ctx.timeout(callback, 1000)
+      const dispose = ctx.std.timer.timeout(callback, 1000)
       assert.strictEqual(callback.mock.calls.length, 0)
       dispose()
       await vi.advanceTimersByTimeAsync(2000)
@@ -42,7 +42,7 @@ describe('ctx.std.timer', () => {
       const resolve = mock.fn()
       const reject = mock.fn()
       const fiber = ctx.use((ctx) => {
-        ctx.timeout(1000).then(resolve, reject)
+        ctx.std.timer.timeout(1000).then(resolve, reject)
       })
       await fiber
       await vi.advanceTimersByTimeAsync(500)
@@ -58,10 +58,10 @@ describe('ctx.std.timer', () => {
     }))
   })
 
-  describe('ctx.interval()', () => {
+  describe('ctx.std.timer.interval()', () => {
     it('basic support', withContext(async (ctx) => {
       const callback = mock.fn()
-      const dispose = ctx.interval(callback, 1000)
+      const dispose = ctx.std.timer.interval(callback, 1000)
       assert.strictEqual(callback.mock.calls.length, 0)
       await vi.advanceTimersByTimeAsync(1000)
       assert.strictEqual(callback.mock.calls.length, 1)
@@ -74,7 +74,7 @@ describe('ctx.std.timer', () => {
 
     it('async iterator (manual return)', withContext(async (ctx) => {
       const callback = mock.fn()
-      const iterator = ctx.interval(1000)
+      const iterator = ctx.std.timer.interval(1000)
       async function iterate() {
         for await (const _ of iterator) {
           callback()
@@ -96,7 +96,7 @@ describe('ctx.std.timer', () => {
     }))
 
     it('async iterator (concurrent reads)', withContext(async (ctx) => {
-      const iterator = ctx.interval(1000)
+      const iterator = ctx.std.timer.interval(1000)
       const first = iterator.next()
       const second = iterator.next()
       const firstResolve = mock.fn()
@@ -118,7 +118,7 @@ describe('ctx.std.timer', () => {
     }))
 
     it('async iterator (return with concurrent reads)', withContext(async (ctx) => {
-      const iterator = ctx.interval<number>(1000)
+      const iterator = ctx.std.timer.interval<number>(1000)
       const reads = [iterator.next(), iterator.next(), iterator.next()]
 
       assert.deepStrictEqual(await iterator.return!(42), { done: true, value: 42 })
@@ -131,7 +131,7 @@ describe('ctx.std.timer', () => {
     }))
 
     it('async iterator (throw with concurrent reads)', withContext(async (ctx) => {
-      const iterator = ctx.interval(1000)
+      const iterator = ctx.std.timer.interval(1000)
       const reads = [iterator.next(), iterator.next(), iterator.next()]
       const reason = new Error('test')
 
@@ -142,7 +142,7 @@ describe('ctx.std.timer', () => {
 
     it('async iterator (manual throw)', withContext(async (ctx) => {
       const callback = mock.fn()
-      const iterator = ctx.interval(1000)
+      const iterator = ctx.std.timer.interval(1000)
       async function iterate() {
         for await (const _ of iterator) {
           callback()
@@ -165,7 +165,7 @@ describe('ctx.std.timer', () => {
 
     it('async iterator (break return)', withContext(async (ctx) => {
       const callback = mock.fn()
-      const iterator = ctx.interval(1000)
+      const iterator = ctx.std.timer.interval(1000)
       async function iterate() {
         let i = 0
         for await (const _ of iterator) {
@@ -189,7 +189,7 @@ describe('ctx.std.timer', () => {
 
     it('async iterator (break throw)', withContext(async (ctx) => {
       const callback = mock.fn()
-      const iterator = ctx.interval(1000)
+      const iterator = ctx.std.timer.interval(1000)
       async function iterate() {
         let i = 0
         for await (const _ of iterator) {
@@ -217,7 +217,7 @@ describe('ctx.std.timer', () => {
       const fiber = ctx.use({
         inject: ['std:timer'],
         apply: (ctx) => {
-          iterator = ctx.interval(1000)
+          iterator = ctx.std.timer.interval(1000)
         },
       })
       await fiber
@@ -246,7 +246,7 @@ describe('ctx.std.timer', () => {
       const fiber = ctx.use({
         inject: ['std:timer'],
         apply: (ctx) => {
-          iterator = ctx.interval(1000)
+          iterator = ctx.std.timer.interval(1000)
         },
       })
       await fiber
@@ -258,10 +258,10 @@ describe('ctx.std.timer', () => {
     }))
   })
 
-  describe('ctx.throttle()', () => {
+  describe('ctx.std.timer.throttle()', () => {
     it('basic support', withContext(async (ctx) => {
       const callback = mock.fn()
-      const throttled = ctx.throttle(callback, 1000)
+      const throttled = ctx.std.timer.throttle(callback, 1000)
       throttled()
       assert.strictEqual(callback.mock.calls.length, 1)
       await vi.advanceTimersByTimeAsync(600)
@@ -276,7 +276,7 @@ describe('ctx.std.timer', () => {
 
     it('trailing mode', withContext(async (ctx) => {
       const callback = mock.fn()
-      const throttled = ctx.throttle(callback, 1000)
+      const throttled = ctx.std.timer.throttle(callback, 1000)
       throttled()
       assert.strictEqual(callback.mock.calls.length, 1)
       await vi.advanceTimersByTimeAsync(500)
@@ -290,7 +290,7 @@ describe('ctx.std.timer', () => {
 
     it('no trailing mode', withContext(async (ctx) => {
       const callback = mock.fn()
-      const throttled = ctx.throttle(callback, 1000, true)
+      const throttled = ctx.std.timer.throttle(callback, 1000, true)
       throttled()
       assert.strictEqual(callback.mock.calls.length, 1)
       await vi.advanceTimersByTimeAsync(500)
@@ -304,7 +304,7 @@ describe('ctx.std.timer', () => {
 
     it('uses elapsed time when the wall clock moves backwards', withContext(async (ctx) => {
       const callback = mock.fn()
-      const throttled = ctx.throttle(callback, 1000)
+      const throttled = ctx.std.timer.throttle(callback, 1000)
       throttled()
       await vi.advanceTimersByTimeAsync(400)
       vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
@@ -315,7 +315,7 @@ describe('ctx.std.timer', () => {
 
     it('does not release the throttle early when the wall clock moves forwards', withContext(async (ctx) => {
       const callback = mock.fn()
-      const throttled = ctx.throttle(callback, 1000)
+      const throttled = ctx.std.timer.throttle(callback, 1000)
       throttled()
       await vi.advanceTimersByTimeAsync(400)
       vi.setSystemTime(new Date('2026-01-01T01:00:00Z'))
@@ -331,7 +331,7 @@ describe('ctx.std.timer', () => {
       const fiber = ctx.use({
         inject: ['std:timer'],
         apply: (ctx) => {
-          throttled = ctx.throttle(callback, 1000)
+          throttled = ctx.std.timer.throttle(callback, 1000)
         },
       })
       await fiber
@@ -348,7 +348,7 @@ describe('ctx.std.timer', () => {
 
     it('disposed', withContext(async (ctx) => {
       const callback = mock.fn()
-      const throttled = ctx.throttle(callback, 1000)
+      const throttled = ctx.std.timer.throttle(callback, 1000)
       throttled.dispose()
       throttled()
       assert.strictEqual(callback.mock.calls.length, 0)
@@ -360,7 +360,7 @@ describe('ctx.std.timer', () => {
 
     it('disposed with noTrailing', withContext(async (ctx) => {
       const callback = mock.fn()
-      const throttled = ctx.throttle(callback, 1000, true)
+      const throttled = ctx.std.timer.throttle(callback, 1000, true)
       throttled.dispose()
       throttled()
       assert.strictEqual(callback.mock.calls.length, 0)
@@ -375,7 +375,7 @@ describe('ctx.std.timer', () => {
       const fiber = ctx.use({
         inject: ['std:timer'],
         apply: (ctx) => {
-          throttled = ctx.throttle(() => {
+          throttled = ctx.std.timer.throttle(() => {
             callback()
             throttled()
           }, 1000)
@@ -390,10 +390,10 @@ describe('ctx.std.timer', () => {
     }))
   })
 
-  describe('ctx.debounce()', () => {
+  describe('ctx.std.timer.debounce()', () => {
     it('basic support', withContext(async (ctx) => {
       const callback = mock.fn()
-      const debounced = ctx.debounce(callback, 1000)
+      const debounced = ctx.std.timer.debounce(callback, 1000)
       debounced()
       assert.strictEqual(callback.mock.calls.length, 0)
       await vi.advanceTimersByTimeAsync(400)
@@ -408,7 +408,7 @@ describe('ctx.std.timer', () => {
 
     it('disposed', withContext(async (ctx) => {
       const callback = mock.fn()
-      const debounced = ctx.debounce(callback, 1000)
+      const debounced = ctx.std.timer.debounce(callback, 1000)
       debounced.dispose()
       debounced()
       assert.strictEqual(callback.mock.calls.length, 0)
@@ -422,7 +422,7 @@ describe('ctx.std.timer', () => {
       const fiber = ctx.use({
         inject: ['std:timer'],
         apply: (ctx) => {
-          debounced = ctx.debounce(callback, 1000)
+          debounced = ctx.std.timer.debounce(callback, 1000)
         },
       })
       await fiber

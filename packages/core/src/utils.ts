@@ -3,6 +3,25 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { Context } from './context.ts'
 import type { Service } from './service.ts'
 
+type MethodKey<T> = {
+  [K in keyof T]-?: T[K] extends (...args: any[]) => any ? K : never
+}[keyof T]
+
+/**
+ * Define methods on `proto` that forward calls to `this[property]` of type `T`.
+ * For example, `mixin<EventEmitter>(proto, '_events', ['on'])` forwards `on` to the emitter.
+ * Throws if a method already exists on the prototype or its prototype chain.
+ * @experimental
+ */
+export function mixin<T>(proto: object, property: PropertyKey, methods: readonly NoInfer<MethodKey<T>>[]) {
+  for (const key of methods) {
+    if (key in proto) throw new Error(`property "${String(key)}" is already defined on the prototype`)
+    defineProperty(proto, key, function (this: any, ...args: any[]) {
+      return this[property][key](...args)
+    })
+  }
+}
+
 const kValidationError = Symbol.for('ValidationError')
 
 function formatPath(path: StandardSchemaV1.Issue['path']) {
@@ -52,7 +71,17 @@ Object.defineProperties(ValidationError.prototype, {
   [kValidationError]: { value: true },
 })
 
+const RESERVED_WORDS = ['prototype', 'then']
+
+/** @internal */
+export function isSpecialProperty(prop: string) {
+  return RESERVED_WORDS.includes(prop)
+    || prop.startsWith('_')
+    || parseInt(prop).toString() === prop
+}
+
 export interface Tracker {
+  /** Resolve missing ordinary properties as services under this prefix. */
   associate?: string
   property?: string
   noShadow?: boolean
@@ -66,7 +95,6 @@ export const symbols = {
   // internal symbols
   shadow: Symbol.for('cordis.shadow'),
   caller: Symbol.for('cordis.caller'),
-  receiver: Symbol.for('cordis.receiver'),
   original: Symbol.for('cordis.original'),
   decorator: Symbol.for('cordis.decorator'),
   initHooks: Symbol.for('cordis.initHooks'),
@@ -86,7 +114,6 @@ export const symbols = {
   check: Symbol.for('cordis.check') as typeof Service.check,
   invoke: Symbol.for('cordis.invoke') as typeof Service.invoke,
   metadata: Symbol.for('cordis.metadata') as typeof Service.metadata,
-  extend: Symbol.for('cordis.extend') as typeof Service.extend,
   tracker: Symbol.for('cordis.tracker') as typeof Service.tracker,
   mergeIntercept: Symbol.for('cordis.mergeIntercept') as typeof Service.mergeIntercept,
   resolveIntercept: Symbol.for('cordis.resolveIntercept') as typeof Service.resolveIntercept,
@@ -168,6 +195,18 @@ export function getTraceable<T>(ctx: Context, value: T): T {
 }
 
 /** @internal */
+export function bindTraceable<T extends Function>(ctx: Context, callback: T): T {
+  return new Proxy(callback, {
+    apply: (target, thisArg, args) => {
+      return Reflect.apply(target, getTraceable(ctx, thisArg), args.map(arg => getTraceable(ctx, arg)))
+    },
+    construct: (target, args, newTarget) => {
+      return Reflect.construct(target, args.map(arg => getTraceable(ctx, arg)), newTarget)
+    },
+  })
+}
+
+/** @internal */
 export function withProps(target: any, props?: {}) {
   if (!props) return target
   return new Proxy(target, {
@@ -202,7 +241,8 @@ function createShadow(useSite: Context, target: any, property: string | undefine
   const value = getPropertyDescriptor(target, property)?.value
   if (!value) return receiver
   const defSite = (value[symbols.shadow] as Context | undefined) ?? value
-  return withProp(receiver, property, useSite.extend({ [symbols.shadow]: defSite }))
+  const shadow = Object.assign(Object.create(useSite), { [symbols.shadow]: defSite })
+  return withProp(receiver, property, shadow)
 }
 
 function createShadowMethod(ctx: Context, value: any, outer: any, shadow: {}) {
@@ -230,8 +270,8 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       }
       // `ctx` rather than `useSite`, so that `ctx.foo.bar` and `ctx['foo:bar']` are
       // governed by the same def site
-      if (tracker.associate && useSite[symbols.services]['props'][`${tracker.associate}:${prop}`]) {
-        return Reflect.get(ctx, `${tracker.associate}:${prop}`, withProp(ctx, symbols.receiver, receiver))
+      if (tracker.associate && !Reflect.has(target, prop) && !isSpecialProperty(prop)) {
+        return Reflect.get(ctx, `${tracker.associate}:${prop}`)
       }
       let shadow: any, innerValue: any
       const desc = getPropertyDescriptor(target, prop)
@@ -258,11 +298,15 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       if (typeof prop === 'symbol') {
         return Reflect.set(target, prop, value, receiver)
       }
-      if (tracker.associate && useSite[symbols.services]['props'][`${tracker.associate}:${prop}`]) {
-        return Reflect.set(ctx, `${tracker.associate}:${prop}`, value, withProp(ctx, symbols.receiver, receiver))
+      if (tracker.associate && !Reflect.has(target, prop) && !isSpecialProperty(prop)) {
+        return Reflect.set(ctx, `${tracker.associate}:${prop}`, value)
       }
       const shadow = createShadow(useSite, target, tracker.property, receiver)
       return Reflect.set(target, prop, value, shadow)
+    },
+    has: (target, prop) => {
+      if (Reflect.has(target, prop)) return true
+      return !!tracker.associate && typeof prop === 'string' && !isSpecialProperty(prop) && `${tracker.associate}:${prop}` in ctx
     },
     apply: (target, thisArg, args) => {
       const receiver = tracker.noShadow

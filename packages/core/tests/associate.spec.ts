@@ -28,36 +28,41 @@ describe('Association', () => {
     expect(root.foo.bar).to.be.undefined
   })
 
-  it('property injection', async () => {
-    const root = new Context() as Context.Inject<'foo' | 'bar' | 'baz' | 'qux'>
+  it('uses an empty service as a namespace', async () => {
+    const root = new Context()
+    class Foo extends Service.define({ provide: 'foo' }) {}
 
-    class Foo extends Service {
-      constructor(ctx: Context) {
-        super(ctx, 'foo')
-      }
-    }
-
-    root.provide('foo:bar')
-    root.provide('foo:baz')
     await root.use(Foo)
-    const rootFoo = root as Context.Inject<'foo'>
-    expect(rootFoo.foo).to.be.instanceof(Foo)
-    rootFoo.foo.qux = 2
-    rootFoo.foo.bar = 3
-    rootFoo.foo.baz = function () {
-      return this
-    }
+    await root.inject(['foo'], (ctx) => {
+      expect('bar' in ctx.foo).to.equal(false)
+      expect(() => ctx.foo.bar).to.throw()
+      expect(() => ctx.foo.bar = 1).to.throw()
+      expect(ctx.foo.then).to.be.undefined
+    })
+    await root.use({
+      inject: ['foo'],
+      provide: ['foo:bar', 'foo:baz'],
+      apply(ctx) {
+        expect(ctx.foo).to.be.instanceof(Foo)
+        ctx.foo.bar = 3
+        ctx.foo.baz = function () {
+          return this
+        }
+      },
+    })
 
     await root.inject(['foo'], (ctx) => {
-      expect(ctx.foo.qux).to.equal(2)
+      expect('bar' in ctx.foo).to.equal(true)
+      expect(() => ctx.foo.bar).to.throw()
+    })
+    await root.inject(['foo', 'foo:bar', 'foo:baz'], (ctx) => {
       expect(ctx.foo.bar).to.equal(3)
-      expect(() => ctx[`foo:qux`]).to.throw('cannot get property "foo:qux" without inject')
-      expect(ctx[`foo:bar`]).to.equal(3)
+      expect(ctx['foo:bar']).to.equal(3)
       expect(ctx.foo.baz()).to.be.instanceof(Foo)
     })
   })
 
-  it('associated type - service injection', async () => {
+  it('resolves services on tracked objects returned by a service', async () => {
     class Session {
       [Service.tracker] = {
         property: 'ctx',
@@ -77,102 +82,50 @@ describe('Association', () => {
       }
     }
 
-    interface Session {
-      bar(): this
-    }
-
-    class Bar extends Service {
-      inject = ['foo']
-
-      constructor(ctx: Context) {
-        super(ctx, 'bar')
-        ctx[Context.services].mixin('bar', {
-          answer: 'session:answer',
-        })
-      }
-
-      answer() {
-        return 42
-      }
-    }
-
     const root = new Context()
     await root.use(Foo)
-
-    await root.inject(['foo'], async (ctx) => {
-      const session = ctx.foo.createSession()
-      expect(session).to.be.instanceof(Session)
-      expect(session.bar).to.be.undefined
-
-      await ctx.use(Bar)
-      await ctx.inject(['bar'], (ctx) => {
-        const session = ctx.foo.createSession()
-        expect(session).to.be.instanceof(Session)
-        expect(session.answer()).to.equal(42)
-      })
+    await root.provide(['session:answer'], (ctx) => { ctx['session:answer'] = 42 })
+    await root.inject(['foo'], (ctx) => {
+      expect(() => ctx.foo.createSession().answer).to.throw()
+    })
+    await root.inject(['foo', 'session:answer'], (ctx) => {
+      expect(ctx.foo.createSession().answer).to.equal(42)
     })
   })
 
-  it('associated type - accessor injection', async () => {
-    class Session {
-      [Service.tracker] = {
-        property: 'ctx',
-        associate: 'session',
+  it('keeps own and inherited members when associated services are declared', async () => {
+    class Foo extends Service.define({ provide: 'foo' }) {
+      bar: number | undefined = undefined
+
+      get baz(): number | undefined {
+        return this.bar
       }
 
-      constructor(public ctx: Context) {}
-    }
-
-    class Foo extends Service {
-      constructor(ctx: Context) {
-        super(ctx, 'foo')
-      }
-
-      session() {
-        return new Session(this.ctx)
-      }
-    }
-
-    interface Session {
-      bar: number
-    }
-
-    interface Bar extends Session {
-      secret: number
-    }
-
-    class Bar {
-      constructor(ctx: Context) {
-        ctx.provide('bar', this)
-        ctx[Context.services].mixin('bar', {
-          bar: 'session:bar',
-        })
-      }
-
-      get bar() {
-        return this.secret
-      }
-
-      set bar(value: number) {
-        this.secret = value + 1
+      set baz(value: number) {
+        this.bar = value + 1
       }
     }
 
     const root = new Context()
     await root.use(Foo)
-    await root.use(Bar)
-
     await root.inject(['foo'], async (ctx) => {
-      const session = ctx.foo.session()
-      expect(session).to.be.instanceof(Session)
-      expect(() => session.bar).to.throw()
-
-      await ctx.inject(['bar'], (ctx) => {
-        const session = ctx.foo.session()
-        expect(session.bar).to.be.undefined
-        session.bar = 100
-        expect(session.bar).to.equal(101)
+      const { foo } = ctx
+      expect('bar' in foo).to.equal(true)
+      expect('baz' in foo).to.equal(true)
+      const provider = root.provide(['foo:bar', 'foo:baz'], (ctx) => {
+        ctx['foo:bar'] = 10
+        ctx['foo:baz'] = 20
       })
+      await provider
+      expect(foo.bar).to.be.undefined
+      foo.bar = 1
+      expect(foo.baz).to.equal(1)
+      foo.baz = 2
+      expect(foo.bar).to.equal(3)
+      expect(ctx.get('foo:bar')).to.equal(10)
+      expect(ctx.get('foo:baz')).to.equal(20)
+      await provider.dispose()
+      expect(foo.baz).to.equal(3)
     })
   })
 

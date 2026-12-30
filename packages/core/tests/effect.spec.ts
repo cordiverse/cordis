@@ -448,7 +448,7 @@ describe('Effects', () => {
   it('keeps the setup error when synchronous rollback fails', () => {
     const root = new Context()
     const logged: unknown[] = []
-    const off = root[Context.components].on('error', (_, reason) => { logged.push(reason) })
+    const off = root[Context.events].on('error', (_, reason) => { logged.push(reason) })
     const seq: number[] = []
     const e1 = new Error('first')
     const e2 = new Error('second')
@@ -492,7 +492,7 @@ describe('Effects', () => {
 
   it.each(['before', 'during', 'after'])('waits for async rollback of a failing synchronous effect (unload timing: %s)', (timing) => withTimers(async (root) => {
     const logged: unknown[] = []
-    root[Context.components].on('error', (_, reason) => { logged.push(reason) })
+    root[Context.events].on('error', (_, reason) => { logged.push(reason) })
     const seq: number[] = []
     const rollbackError = new Error('rollback')
     const setupError = new Error('setup')
