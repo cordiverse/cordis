@@ -191,10 +191,10 @@ export class EventEmitter<E = Events> {
       try {
         const result = Reflect.apply(hook.callback, thisArg, args)
         if (isObject(result)) {
-          Promise.resolve(result).catch((error) => hook.ctx[symbols.events]._reportError(hook.ctx.fiber, error))
+          Promise.resolve(result).catch((error) => hook.ctx[symbols.root][symbols.events]._reportError(hook.ctx.fiber, error))
         }
       } catch (error) {
-        hook.ctx[symbols.events]._reportError(hook.ctx.fiber, error)
+        hook.ctx[symbols.root][symbols.events]._reportError(hook.ctx.fiber, error)
       }
     }
   }
@@ -215,7 +215,7 @@ export class EventEmitter<E = Events> {
       try {
         await Reflect.apply(hook.callback, thisArg, args)
       } catch (error) {
-        hook.ctx[symbols.events]._reportError(hook.ctx.fiber, error)
+        hook.ctx[symbols.root][symbols.events]._reportError(hook.ctx.fiber, error)
       }
     }))
   }

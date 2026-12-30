@@ -390,7 +390,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
         parent[symbols.components]._register(component, this)
         this._setProvide(provide)
         this._setInject(inject)
-        this.ctx[symbols.events].emit('internal/fiber', this)
+        this.ctx[symbols.root][symbols.events].emit('internal/fiber', this)
         this._validateConfig()
         this._advanceInactive()
         return async () => {
@@ -403,7 +403,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
           const services = this.ctx[symbols.services]
           for (const name in this._inject) services._injectors.untrack(this, name)
           for (const name of this._provide) services._providers.untrack(this, name)
-          this.ctx[symbols.events].emit('internal/fiber', this)
+          this.ctx[symbols.root][symbols.events].emit('internal/fiber', this)
           this._bump()
           this._callback(this.options.dispose)
           // `_load`, `_update` and `_unload` log their own work errors
@@ -661,7 +661,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     this._component = component
     this._setProvide(provide)
     this._setInject(inject)
-    this.ctx[symbols.events].emit('internal/replace', this)
+    this.ctx[symbols.root][symbols.events].emit('internal/replace', this)
     this._validation = { status: 'pending', raw: this.config }
     this._validateConfig()
     // A synchronous rejection removes the update from the queue.
@@ -768,7 +768,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     interrupt?.()
     if (oldState === this._state) return
     if (this._state === FiberState.UNLOADING) this._controller?.abort()
-    this.ctx[symbols.events].emit('internal/status', this, oldState)
+    this.ctx[symbols.root][symbols.events].emit('internal/status', this, oldState)
 
     if (wasReady === this.isReady) return
     const services = this.ctx[symbols.services]
@@ -780,7 +780,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
       services.notifyInjectors([name], filter)
       const self = this.ctx.isolate(name, isolate)
       self[symbols.filter] = filter
-      this.ctx[symbols.events].emit(self, 'internal/service', name, this.isReady ? impl.value : undefined)
+      this.ctx[symbols.root][symbols.events].emit(self, 'internal/service', name, this.isReady ? impl.value : undefined)
     }
   }
 
@@ -1081,7 +1081,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     try {
       if (impl.check && !impl.check.call(getTraceable(this.ctx, impl.value))) return
     } catch (error) {
-      impl.ctx[symbols.events]._reportError(impl.ctx.fiber, error)
+      impl.ctx[symbols.root][symbols.events]._reportError(impl.ctx.fiber, error)
       return
     }
     return impl
@@ -1347,6 +1347,6 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   }
 
   private _reportError(error: unknown) {
-    this.ctx[symbols.events]._reportError(this, error)
+    this.ctx[symbols.root][symbols.events]._reportError(this, error)
   }
 }
