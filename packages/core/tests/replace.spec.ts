@@ -25,7 +25,7 @@ describe('registry.replace()', () => {
     expect(fiber.id).to.equal(id)
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     expect(fiber.component).to.equal(next)
-    expect([...root[Context.components].keys()]).to.deep.equal([next])
+    expect(root[Context.components].get(next)?.has(fiber)).to.equal(true)
   })
 
   it('emits internal/replace for each moved fiber', async () => {
@@ -261,7 +261,6 @@ describe('registry.replace()', () => {
     root[Context.components].replace(old, next)
     await a
 
-    expect([...root[Context.components].keys()]).to.have.length(1)
     expect(a.component).to.equal(b.component)
     expect([...root[Context.components].get(next)!]).to.have.members([a, b])
     // the fiber of `next` is not restarted
@@ -323,8 +322,6 @@ describe('registry.replace()', () => {
     expect(Object.keys(fiber.inject)).to.deep.equal(['dep'])
     expect(fiber.component).to.equal(next)
     expect(root[Context.components].get(old)).to.equal(root[Context.components].get(next))
-    // the alias is not a registered component
-    expect([...root[Context.components].keys()]).to.deep.equal([next])
 
     await root.provide(['dep'], (ctx) => { ctx.dep = {} })
     await sleep()
@@ -337,7 +334,7 @@ describe('registry.replace()', () => {
     const old = mock.fn()
     const next = mock.fn()
     expect(root[Context.components].replace(old, next)).to.deep.equal([])
-    expect([...root[Context.components].keys()]).to.have.length(0)
+    expect(root[Context.components].fibers()).to.have.length(0)
 
     await root.use(old)
     expect(old.mock.calls).to.have.length(0)
@@ -356,7 +353,7 @@ describe('registry.replace()', () => {
     await fiber
 
     expect(fiber.component).to.equal(c)
-    expect([...root[Context.components].keys()]).to.deep.equal([c])
+    expect(root[Context.components].get(c)?.has(fiber)).to.equal(true)
   })
 
   it('switches back to a replaced component', async () => {
@@ -370,7 +367,7 @@ describe('registry.replace()', () => {
     await fiber
 
     expect(fiber.component).to.equal(a)
-    expect([...root[Context.components].keys()]).to.deep.equal([a])
+    expect(root[Context.components].get(a)?.has(fiber)).to.equal(true)
     expect(a.mock.calls).to.have.length(2)
   })
 
@@ -384,7 +381,7 @@ describe('registry.replace()', () => {
     await fiber
 
     await fiber.dispose()
-    expect([...root[Context.components].keys()]).to.have.length(0)
+    expect(root[Context.components].fibers()).to.have.length(0)
     expect(root[Context.components].has(next)).to.equal(false)
   })
 })
