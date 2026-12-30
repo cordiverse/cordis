@@ -80,7 +80,9 @@ describe('registry.replace()', () => {
 
     expect(fiber.state).to.equal(FiberState.ACTIVE)
     expect(next.mock.calls).to.have.length(1)
-    expect(errors.flatMap(e => e.error.errors.map((error: Error) => error.message))).to.deep.equal(['replace boom'])
+    expect(errors.map(e => ({ fiber: e.fiber, message: e.error.message }))).to.deep.equal([
+      { fiber: root.fiber, message: 'replace boom' },
+    ])
   })
 
   it('adopts the new metadata even when the apply function is unchanged', async () => {

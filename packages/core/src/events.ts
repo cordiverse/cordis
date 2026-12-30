@@ -3,12 +3,6 @@ import type { Context } from './context.ts'
 import type { Disposable, Fiber, FiberState } from './fiber.ts'
 import { bindTraceable, getUseSite, isObject, mixin, symbols } from './utils.ts'
 
-function aggregate(name: string | symbol, errors: any[]) {
-  if (!errors.length) return
-  const label = typeof name === 'symbol' ? String(name) : `"${name}"`
-  throw new AggregateError(errors, `one or more listeners of event ${label} failed`)
-}
-
 export type Parameters<F> = F extends (...args: infer P) => any ? P : never
 export type ReturnType<F> = F extends (...args: any) => infer R ? R : never
 export type ThisType<F> = F extends (this: infer T, ...args: any) => any ? T : never
@@ -165,7 +159,7 @@ export class EventEmitter<E = Events> {
     const filter = thisArg?.[symbols.filter]
     const hooks = (this._hooks[name] || [])
       .filter(hook => hook.global || !filter || filter.call(thisArg, hook.ctx))
-    return [thisArg, hooks, name] as const
+    return [thisArg, hooks] as const
   }
 
   /** @internal */
@@ -184,15 +178,14 @@ export class EventEmitter<E = Events> {
   /**
    * Dispatch an event synchronously to all matching listeners.
    *
-   * - Every matching listener still registered when reached runs even if an earlier listener throws.
-   * - Thrown errors are collected and rethrown together as an `AggregateError`.
+   * - Every matching listener still registered when reached runs even if an earlier listener fails.
+   * - Synchronous throws and rejected promises from listeners are reported on the listener's fiber rather than thrown to the caller.
    */
   emit<K extends keyof E>(name: K, ...args: Parameters<E[K]>): void
   /** @hidden */
   emit<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): void
   emit(...args: any[]) {
-    const [thisArg, hooks, name] = this._resolve(args)
-    const errors: any[] = []
+    const [thisArg, hooks] = this._resolve(args)
     for (const hook of hooks) {
       if (hook.removed) continue
       try {
@@ -201,28 +194,30 @@ export class EventEmitter<E = Events> {
           Promise.resolve(result).catch((error) => hook.ctx[symbols.events]._reportError(hook.ctx.fiber, error))
         }
       } catch (error) {
-        errors.push(error)
+        hook.ctx[symbols.events]._reportError(hook.ctx.fiber, error)
       }
     }
-    aggregate(name, errors)
   }
 
   /**
    * Dispatch an event asynchronously to all matching listeners concurrently.
    *
    * - Every matching listener still registered when reached runs even if an earlier listener fails.
-   * - Failures are collected and rejected together as an `AggregateError` after all listeners settle.
+   * - Synchronous throws and rejected promises from listeners are reported on the listener's fiber rather than rejecting the returned promise.
    */
   emitAsync<K extends keyof E>(name: K, ...args: Parameters<E[K]>): Promise<void>
   /** @hidden */
   emitAsync<K extends keyof E>(thisArg: NoInfer<ThisType<E[K]>>, name: K, ...args: Parameters<E[K]>): Promise<void>
   async emitAsync(...args: any[]) {
-    const [thisArg, hooks, name] = this._resolve(args)
-    const results = await Promise.allSettled(hooks.map(async (hook) => {
-      if (!hook.removed) return Reflect.apply(hook.callback, thisArg, args)
+    const [thisArg, hooks] = this._resolve(args)
+    await Promise.all(hooks.map(async (hook) => {
+      if (hook.removed) return
+      try {
+        await Reflect.apply(hook.callback, thisArg, args)
+      } catch (error) {
+        hook.ctx[symbols.events]._reportError(hook.ctx.fiber, error)
+      }
     }))
-    const errors = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-    aggregate(name, errors.map(error => error.reason))
   }
 
   /**
@@ -388,7 +383,7 @@ export class EventEmitter<E = Events> {
 
 export interface Events {
   /**
-   * An error that cannot be thrown to a caller occurred in `fiber`, such as a failed disposal or a rejected asynchronous listener.
+   * An error that cannot be thrown to a caller occurred in `fiber`, such as a failed disposal or a listener failing during `emit()` or `emitAsync()`.
    * Errors thrown and promises rejected by the listeners of this event are dropped.
    * @experimental
    * @dispatch emit
