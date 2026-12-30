@@ -7,7 +7,7 @@ export const name = 'component-multi'
 export let version = 'multi-v1'
 
 /**
- * Loaded by two entries at once, so its runtime holds two fibers. Each
+ * Instantiated by two entries at once. Each
  * instance answers only for its own label, which lets a test query them
  * independently and check that each kept its own config across a reload.
  */

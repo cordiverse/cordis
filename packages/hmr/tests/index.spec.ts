@@ -127,7 +127,7 @@ function liveNested(stats: any) {
 }
 
 function liveIds(gate: Gate) {
-  return gate.fibers.filter(fiber => fiber.runtime!.fibers.has(fiber)).map(fiber => fiber.id)
+  return gate.fibers.filter(fiber => !fiber.isDisposed).map(fiber => fiber.id)
 }
 
 function dropCached(name: string) {
@@ -285,7 +285,7 @@ describe('HMR', () => {
 
     it('should rebuild every fiber, each keeping its own config', async () => {
       const stats = (globalThis as any).__hmrTest
-      // both entries resolve to the same file, so one runtime holds two fibers
+      // both entries resolve to the same file, so the two fibers share a component
       await waitFor(() => ctx.events.bail('hmr-test/get-multi', 'a') === 'multi-v1')
       expect(ctx.events.bail('hmr-test/get-multi', 'b')).to.equal('multi-v1')
 
@@ -318,7 +318,7 @@ describe('HMR', () => {
     beforeEach(() => {
       for (let i = gate.fibers.length - 1; i >= 0; i--) {
         const fiber = gate.fibers[i]
-        if (!fiber.runtime!.fibers.has(fiber)) gate.fibers.splice(i, 1)
+        if (fiber.isDisposed) gate.fibers.splice(i, 1)
       }
       gate.acquired = gate.fibers.length
       gate.applies = 0
@@ -466,7 +466,7 @@ describe('HMR', () => {
         await waitFor(() => gate.acquired === 0)
 
         include.update('host', { disabled: true })
-        await waitFor(() => !hostRoot.runtime!.fibers.has(hostRoot))
+        await waitFor(() => hostRoot.isDisposed)
         include.update('host', { disabled: false })
 
         gate.release?.()

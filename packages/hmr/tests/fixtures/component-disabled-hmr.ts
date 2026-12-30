@@ -17,8 +17,8 @@ function gate(): Gate | undefined {
 }
 
 export function apply(ctx: Context) {
-  // A host that does not import this file can still mount the same callback.
-  ;(globalThis as any).__hmrShared = apply
+  // A host that does not import this file can still mount the same component.
+  ;(globalThis as any).__hmrShared = ctx.fiber.component
   const current = gate()
   if (current) {
     current.acquired++

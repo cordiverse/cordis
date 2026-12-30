@@ -1,6 +1,6 @@
 import { defineProperty, Dict, isNullable } from 'cosmokit'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
-import type { ExactInject, Inject, InjectKeys, ProvideKeys } from './component.ts'
+import { Component, ExactInject, Inject, InjectKeys, ProvideKeys } from './component.ts'
 import { Context } from './context.ts'
 import { locate, type Services } from './reflect.ts'
 import { createCallable, joinPrototype, symbols, Tracker } from './utils.ts'
@@ -71,7 +71,7 @@ export abstract class Service<C extends Context = Context, out T = never> {
     self.name = name
     defineProperty(self, symbols.tracker, tracker)
 
-    if (!('provide' in new.target) && ctx.fiber.runtime?.callback === new.target) {
+    if (!('provide' in new.target) && Component.callback(ctx.fiber.component) === new.target) {
       ctx.fiber._setProvideCompat(name)
     }
     ctx[symbols.services]._setCompat(ctx, name, self, this[symbols.check])
