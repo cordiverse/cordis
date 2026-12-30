@@ -271,6 +271,9 @@ export class Response {
     if (isNullable(this._bodyInit)) {
       return this._res.end()
     }
+    if (typeof this._bodyInit === 'string' || this._bodyInit instanceof Uint8Array) {
+      return this._res.end(this._bodyInit)
+    }
     const body = new globalThis.Response(this._bodyInit).body! as any
     Readable.fromWeb(body).pipe(this._res, { end: true })
   }
