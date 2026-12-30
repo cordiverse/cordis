@@ -96,7 +96,7 @@ describe('Hmr with fs', () => {
   }
 
   async function mount(name: string) {
-    const f = ctx.extend({ [Spec.hostKey]: { ctx } }).use(Spec, { name })
+    const f = Context.extend(ctx, { [Spec.hostKey]: { ctx } }).isolate('spec').use(Spec, { name })
     specs.push(f)
     await f
   }

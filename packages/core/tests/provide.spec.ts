@@ -1,0 +1,297 @@
+import { describe, expect, it, vi } from 'vitest'
+import { Context, FiberError, FiberState, Inject, Provide, Service } from '../src/index.ts'
+import { captureErrors, schema } from './utils.ts'
+
+describe('fiber-scoped provision', () => {
+  it('rejects a legacy string declaration instead of treating it as an array of characters', () => {
+    const root = new Context()
+    expect(() => root.provide('foo' as any, () => {})).toThrow(TypeError)
+  })
+
+  it.each([
+    { inject: ['http', 'logger'], provide: [], details: 'missing http, logger' },
+    { inject: [], provide: ['server', 'timer'], details: 'conflicting server, timer' },
+    { inject: ['http', 'logger'], provide: ['server', 'timer'], details: 'missing http, logger; conflicting server, timer' },
+  ])('reports pending requirements: $details', async ({ inject, provide, details }) => {
+    const root = new Context()
+    const errors = captureErrors(root)
+    if (provide.length) await root.use({ provide, apply() {} })
+    const fiber = root.use({ inject, provide, apply() {} })
+    expect(await fiber.settle()).toEqual({ state: FiberState.PENDING, inject, provide })
+    const error = await fiber.then(undefined, reason => reason)
+    expect(error).toBeInstanceOf(FiberError)
+    expect(error).toMatchObject({ code: 'PENDING', inject, provide, message: `fiber is pending: ${details}` })
+    expect(errors).toEqual([])
+    await root.fiber.dispose()
+  })
+
+  it('takes no partial ownership and reports only current conflicts', async () => {
+    const root = new Context()
+    const a = root.provide(['a'], () => {})
+    const both = root.provide(['a', 'b', 'a'], (ctx) => {
+      ctx.a = 1
+      ctx.b = 2
+    })
+    expect(both.provide).toEqual(['a', 'b'])
+    const initial = await both.settle()
+    const error = await both.then(undefined, reason => reason)
+    const b = root.provide(['b'], () => {})
+    await b
+    expect(both.snapshot).toMatchObject({ provide: ['a', 'b'] })
+    await a.dispose()
+    expect(both.snapshot).toMatchObject({ provide: ['b'] })
+    await b.dispose()
+    await both
+    expect([root.get('a'), root.get('b')]).toEqual([1, 2])
+    expect(initial).toEqual({ state: FiberState.PENDING, inject: [], provide: ['a'] })
+    expect(error).toMatchObject({ provide: ['a'] })
+    await root.fiber.dispose()
+  })
+
+  it('skips blocked requests and transfers ownership between competing waiters', async () => {
+    const root = new Context()
+    const owner = root.use({ inject: ['missing'], provide: ['a'], apply() {} })
+    const b = root.provide(['b'], () => {})
+    const both = root.provide(['a', 'b'], () => {})
+    const waiters = [root.provide(['a'], () => {}), root.provide(['a'], () => {})]
+    expect(owner.snapshot).toEqual({ state: FiberState.PENDING, inject: ['missing'], provide: [] })
+    for (const waiter of waiters) expect(waiter.snapshot).toMatchObject({ provide: ['a'] })
+    await owner.dispose()
+    await Promise.all(waiters.map(fiber => fiber.settle()))
+    const [winner, other] = waiters[0].isReady ? waiters : waiters.reverse()
+    expect(winner.state).toBe(FiberState.ACTIVE)
+    expect(other.snapshot).toMatchObject({ provide: ['a'] })
+    await winner.dispose()
+    await other
+    await other.dispose()
+    await b.dispose()
+    await both
+    await root.fiber.dispose()
+  })
+
+  it('keeps ownership through validation, execution, restart, failure and recovery', async () => {
+    const root = new Context()
+    const validation = Promise.withResolvers<void>()
+    const setup = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<void>()
+    const error = new Error('failed to load')
+    let fail = false
+    const owner = root.use({
+      provide: ['foo'],
+      schema: schema(async value => {
+        await validation.promise
+        return { value }
+      }),
+      async apply() {
+        started.resolve()
+        await setup.promise
+        if (fail) throw error
+      },
+    })
+    const waiter = root.provide(['foo'], () => {})
+    const check = (state: FiberState) => {
+      expect(owner.state).toBe(state)
+      expect(waiter.snapshot).toEqual({ state: FiberState.PENDING, inject: [], provide: ['foo'] })
+    }
+    check(FiberState.VALIDATING)
+    validation.resolve()
+    await started.promise
+    check(FiberState.LOADING)
+    setup.resolve()
+    await owner
+    check(FiberState.ACTIVE)
+    fail = true
+    owner.restart()
+    check(FiberState.UNLOADING)
+    await expect(Promise.resolve(owner)).rejects.toBe(error)
+    check(FiberState.FAILED)
+    fail = false
+    await owner.update({})
+    await owner
+    check(FiberState.ACTIVE)
+    await owner.dispose()
+    await waiter
+    await root.fiber.dispose()
+  })
+
+  it('does not mask a validation failure when a contested slot becomes available', async () => {
+    const root = new Context()
+    const error = new Error('invalid config')
+    const owner = root.provide(['foo'], () => {})
+    const failed = root.use({ provide: ['foo'], schema: schema(() => { throw error }), apply() {} })
+    expect(failed.snapshot).toEqual({ state: FiberState.FAILED, reason: error })
+    await owner.dispose()
+    expect(failed.snapshot).toEqual({ state: FiberState.FAILED, reason: error })
+    const waiter = root.provide(['foo'], () => {})
+    expect(waiter.snapshot).toMatchObject({ provide: ['foo'] })
+    await failed.dispose()
+    await waiter
+    await root.fiber.dispose()
+  })
+
+  it.each([false, true])('reconciles only after the old execution drains (updating: %s)', async (updating) => {
+    const root = new Context()
+    const update = Promise.withResolvers<void>()
+    const cleanup = Promise.withResolvers<void>()
+    const draining = Promise.withResolvers<void>()
+    const old = {
+      provide: ['a', 'b'],
+      apply(ctx: Context) {
+        ctx.fiber.on('update', () => update.promise)
+        return () => {
+          draining.resolve()
+          return cleanup.promise
+        }
+      },
+    }
+    const owner = root.use(old)
+    await owner
+    const a = root.provide(['a'], () => {})
+    const b = root.provide(['b'], () => {})
+    if (updating) await owner.update({})
+    expect(owner.state).toBe(updating ? FiberState.UPDATING : FiberState.ACTIVE)
+    expect(a.snapshot).toMatchObject({ provide: ['a'] })
+    root[Context.components].replace(old, { provide: ['b', 'other'], apply() {} })
+    expect(owner.provide).toEqual(['b', 'other'])
+    const other = root.provide(['other'], () => {})
+    await other
+    update.resolve()
+    await draining.promise
+    expect(a.snapshot).toMatchObject({ provide: ['a'] })
+    expect(b.snapshot).toMatchObject({ provide: ['b'] })
+    await other.dispose()
+    cleanup.resolve()
+    await owner
+    await a
+    expect(b.snapshot).toMatchObject({ provide: ['b'] })
+    expect(root.provide(['other'], () => {}).snapshot).toMatchObject({ provide: ['other'] })
+    await root.fiber.dispose()
+  })
+
+  it('releases even common slots on a contested replacement', async () => {
+    const root = new Context()
+    const left = { provide: ['a'], apply() {} }
+    const right = { provide: ['b'], apply() {} }
+    const a = root.use(left)
+    const b = root.use(right)
+    await Promise.all([a, b])
+    const both = { provide: ['a', 'b'], apply() {} }
+    root[Context.components].replace(left, both)
+    root[Context.components].replace(right, both)
+    await Promise.all([a.settle(), b.settle()])
+    const [winner, waiting] = a.isReady ? [a, b] : [b, a]
+    expect(winner.state).toBe(FiberState.ACTIVE)
+    expect(waiting.snapshot).toEqual({ state: FiberState.PENDING, inject: [], provide: ['a', 'b'] })
+    await winner.dispose()
+    await waiting
+    await root.fiber.dispose()
+  })
+
+  it('tracks only current declarations while waiting', async () => {
+    const root = new Context()
+    const a = root.provide(['a'], () => {})
+    const b = root.provide(['b'], () => {})
+    const old = { provide: ['a'], apply: vi.fn() }
+    const waiting = root.use(old)
+    const disposed = root.provide(['b'], () => {})
+    await disposed.dispose()
+    root[Context.components].replace(old, { provide: ['b'], apply() {} })
+    await a.dispose()
+    expect(waiting.snapshot).toMatchObject({ provide: ['b'] })
+    await b.dispose()
+    await waiting
+    expect(old.apply).not.toHaveBeenCalled()
+    expect(disposed.state).toBe(FiberState.DISPOSED)
+    await root.fiber.dispose()
+  })
+
+  it('rejects overlapping declarations synchronously before changing registry or fiber state', async () => {
+    const root = new Context()
+    const registry = root[Context.components]
+    const invalid = { inject: { foo: null }, provide: ['bar', 'foo'], apply() {} }
+    const old = { provide: ['foo'], apply() {} }
+    expect(() => root.use(invalid)).toThrow(TypeError)
+    expect(registry.has(invalid)).toBe(false)
+    expect(() => registry.replace(old, invalid)).toThrow(TypeError)
+    const owner = root.use(old)
+    await owner
+    const runtime = owner.runtime
+    expect(() => registry.replace(old, invalid)).toThrow(TypeError)
+    expect(() => owner.setInject(['foo'])).toThrow(TypeError)
+    expect(registry.get(old)).toBe(runtime)
+    expect(registry.has(invalid)).toBe(false)
+    expect(owner.inject).toEqual({})
+    expect(owner.state).toBe(FiberState.ACTIVE)
+    await root.fiber.dispose()
+  })
+
+  it('rejects reserved names before registering or replacing a component', async () => {
+    const root = new Context()
+    const registry = root[Context.components]
+    const old = { provide: ['foo'], apply() {} }
+    const owner = root.use(old)
+    await owner
+    const invalid = { provide: ['foo', 'std'], apply() {} }
+    expect(() => root.use(invalid)).toThrow(TypeError)
+    expect(() => registry.replace(old, invalid)).toThrow(TypeError)
+    expect(registry.has(invalid)).toBe(false)
+    expect(registry.get(old)).toBe(owner.runtime)
+    expect(owner.provide).toEqual(['foo'])
+    expect(() => owner.setInject(['fiber'])).toThrow(TypeError)
+    expect(owner.inject).toEqual({})
+    expect(owner.state).toBe(FiberState.ACTIVE)
+    await root.fiber.dispose()
+  })
+
+  it('validates inject and provide declarations in resolve()', () => {
+    expect(Inject.resolve(undefined)).toEqual({})
+    expect(Inject.resolve(null)).toEqual({})
+    expect(Provide.resolve(undefined)).toEqual([])
+    expect(Provide.resolve(null)).toEqual([])
+
+    for (const invalid of [false, 0, '', 'foo', () => {}, ['foo', 123]]) {
+      expect(() => Inject.resolve(invalid as any)).toThrow(TypeError)
+    }
+    for (const invalid of [false, 0, '', 'foo', {}, () => {}, ['foo', 123]]) {
+      expect(() => Provide.resolve(invalid as any)).toThrow(TypeError)
+    }
+    for (const name of ['fiber', 'std', 'get', 'effect', 'on', 'toString']) {
+      expect(() => Inject.resolve([name])).toThrow(TypeError)
+      expect(() => Inject.resolve({ [name]: null })).toThrow(TypeError)
+      expect(() => Provide.resolve([name])).toThrow(TypeError)
+    }
+  })
+
+  it('filters notifications independently of the caller and emits service only on readiness changes', async () => {
+    const root = new Context()
+    let ready = false
+    class Guard extends Service.define({ provide: 'foo' }) {
+      [Service.check]() { return ready }
+    }
+    const scoped = root.isolate('foo').isolate('bar')
+    await root.use(Guard)
+    await scoped.use(Guard)
+    const outside = root.inject(['foo'], () => {})
+    const inside = scoped.inject(['foo'], () => {})
+    await root.provide(['bar'], () => {})
+    const pending = root.isolate('bar', root[Context.isolate].bar)
+    const provider = pending.provide(['bar'], () => {})
+    expect(provider.state).toBe(FiberState.PENDING)
+    // Change only the request's realm so it becomes eligible without releasing a slot.
+    pending[Context.isolate].bar = scoped[Context.isolate].bar
+    const events: string[] = []
+    scoped[Context.events].on('internal/service', name => events.push(name))
+    ready = true
+    const inScope = (ctx: Context, name: string) => ctx[Context.isolate][name] === scoped[Context.isolate][name]
+    root[Context.services].notifyProviders(['bar'], () => false)
+    expect(provider.state).toBe(FiberState.PENDING)
+    root[Context.services].notifyProviders(['bar'], inScope)
+    expect(events).toEqual([])
+    await provider
+    root[Context.services].notifyInjectors(['foo'], inScope)
+    await inside
+    expect(outside.state).toBe(FiberState.PENDING)
+    expect(events).toEqual(['bar'])
+    await root.fiber.dispose()
+  })
+})

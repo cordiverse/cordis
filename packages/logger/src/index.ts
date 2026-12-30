@@ -382,7 +382,7 @@ export class LoggerService extends Service.define({
       },
     })
 
-    this.ctx[Context.components].on('error', (fiber, error) => {
+    this.ctx[Context.events].on('error', (fiber, error) => {
       if (fiber.ctx[Context.isolate]['std:logger'] !== this.ctx[Context.isolate]['std:logger']) return
       fiber.ctx.get('std:logger')?.error(error)
     })

@@ -1,4 +1,4 @@
-import { EventEmitter, Service } from 'cordis'
+import { EventEmitter, mixin, Service } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { Awaitable, Binary, defineProperty, Dict, isNullable } from 'cosmokit'
 import { createRequire, isBuiltin } from 'node:module'
@@ -17,10 +17,6 @@ declare module 'cordis' {
      * @rename std.http
      */
     'std:http': Http
-  }
-
-  interface Intercept {
-    http: Http.Intercept
   }
 }
 
@@ -269,17 +265,6 @@ function normalizeMethod(method: string) {
 // we don't use `raw.ok` because it may be a 3xx redirect
 const validateStatus = (status: number) => status < 400
 
-function mergeConfig(target: Http.Config, source?: Http.Config): Http.Config {
-  return {
-    ...target,
-    ...source,
-    headers: {
-      ...target?.headers,
-      ...source?.headers,
-    },
-  }
-}
-
 /** Configuration schema for the `Http` service. */
 const schema: z<Http.Config> = z.object({
   timeout: z.natural().role('ms').description('The time to wait for a response before the request is aborted, in milliseconds.'),
@@ -306,7 +291,7 @@ export class Http extends Service.define({
   private static _undici: typeof import('undici')
 
   static {
-    EventEmitter.mixin(this.prototype, '_events', ['on'])
+    mixin<EventEmitter>(this.prototype, '_events', ['on'])
 
     const require = createRequire(import.meta.url)
     try {
@@ -423,16 +408,6 @@ export class Http extends Service.define({
         }
       }
     }, 'ctx.std.http.proxy()')
-  }
-
-  /**
-   * Derive a child `Http` client with `config` merged over this instance's defaults.
-   * @experimental
-   */
-  extend(config: Http.Config = {}) {
-    return this[Service.extend]({
-      config: mergeConfig(this.config, config),
-    })
   }
 
   private resolveConfig(init?: Http.RequestConfig): Http.RequestConfig {

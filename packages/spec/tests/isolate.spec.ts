@@ -23,7 +23,7 @@ describe('Spec: isolate', () => {
     specs = []
     values = []
     await root.use(Fs, { baseUrl: 'file:///app/' })
-    hosted = root.extend({ [Spec.hostKey]: { ctx: root } })
+    hosted = Context.extend(root, { [Spec.hostKey]: { ctx: root } })
     setImporter(async (specifier, parentURL) => {
       imported.push({ specifier, parentURL })
       if (specifier in modules) return { default: modules[specifier] }
@@ -36,12 +36,15 @@ describe('Spec: isolate', () => {
       return dispose
     }), { inject: ['bar'] })
     modules.foo = foo
-    modules.bar = (ctx: Context, config: any = {}) => {
-      ctx.provide('bar', config)
+    modules.bar = {
+      provide: ['bar'],
+      apply(ctx: Context.Inject<never, 'bar'>, config: any = {}) {
+        ctx.bar = config
+      },
     }
     // a component that hosts the specs of its config, as a group does
     modules.group = (ctx: Context, config: SpecConfig[]) => {
-      for (const decl of config) ctx.plugin(Spec, decl)
+      for (const decl of config) ctx.isolate('spec').use(Spec, decl)
     }
   })
 
@@ -51,7 +54,7 @@ describe('Spec: isolate', () => {
   })
 
   async function mount(config: SpecConfig) {
-    const fiber = hosted.use(Spec, config)
+    const fiber = hosted.isolate('spec').use(Spec, config)
     // settle only the spec fiber without unwrapping the `Spec`
     await fiber.then(() => {})
     const spec = fiber.ctx[Spec.key]!
@@ -248,15 +251,81 @@ describe('Spec: isolate', () => {
   })
 
   describe('provider migration', () => {
+    it('unloads the whole provision on conflict and retries it in a vacant realm', async () => {
+      const gate = Promise.withResolvers<void>()
+      modules.multi = {
+        provide: ['dep', 'bar', 'other'],
+        apply(ctx: Context.Inject<never, 'dep' | 'bar' | 'other'>) {
+          ctx.dep = ctx.bar = ctx.other = 'moving'
+          return () => gate.promise
+        },
+      }
+      await root.provide(['bar'], ctx => { ctx.bar = 'incumbent' })
+      const { spec } = await mount({ name: 'multi', isolate: { bar: true } })
+      await spec
+      const waiting = root.provide(['dep', 'other'], () => {})
+      expect(waiting.state).toBe(FiberState.PENDING)
+
+      await spec.update({ name: 'multi', isolate: { dep: true } })
+      try {
+        expect(spec.state).toBe(FiberState.UNLOADING)
+        // The vacant destination must not be reserved even during cleanup.
+        await root.isolate('dep', spec.ctx[Context.isolate].dep).provide(['dep'], () => {})
+      } finally {
+        gate.resolve()
+      }
+      await spec
+      expect(root.get('bar')).toBe('incumbent')
+      await waiting
+      expect(spec.snapshot).toEqual({ state: FiberState.PENDING, inject: [], provide: ['dep', 'bar', 'other'] })
+
+      await spec.update({ name: 'multi', isolate: { dep: 'B', bar: 'B', other: true } })
+      await spec
+      expect(spec.state).toBe(FiberState.ACTIVE)
+      for (const name of ['dep', 'bar', 'other']) expect(spec.ctx.get(name)).toBe('moving')
+    })
+
+    it('reconciles ownership without retrying a failed execution', async () => {
+      const error = new Error('failed to load')
+      const apply = mock.fn(() => { throw error })
+      modules.failed = { provide: ['bar'], apply }
+      const { spec } = await mount({ name: 'failed' })
+      await expect(Promise.resolve(spec)).rejects.toBe(error)
+      const waiting = root.provide(['bar'], () => {})
+      expect(waiting.state).toBe(FiberState.PENDING)
+      await root.isolate('bar', Symbol.for('cordis.isolate.bar@B')).provide(['bar'], () => {})
+
+      await spec.update({ name: 'failed', isolate: { bar: 'B' } })
+      await waiting
+      await spec.update({ name: 'failed', isolate: { bar: true } })
+      const contender = spec.ctx.provide(['bar'], () => {})
+      expect(contender.state).toBe(FiberState.PENDING)
+      expect(spec.snapshot).toEqual({ state: FiberState.FAILED, reason: error })
+      expect(apply.mock.calls).toHaveLength(1)
+    })
+
+    it('wakes a provider left in the source realm when the owner moves', async () => {
+      const { spec } = await mount({ name: 'bar' })
+      await spec
+      const waiting = root.provide(['bar'], ctx => { ctx.bar = 'next' })
+      expect(waiting.state).toBe(FiberState.PENDING)
+      await spec.update({ name: 'bar', isolate: { bar: true } })
+      await waiting
+      expect(root.get('bar')).toBe('next')
+    })
+
     it('keeps the provided instance and retains it until its consumers finish cleanup', async () => {
       const gate = Promise.withResolvers<void>()
       const timeline: string[] = []
       const provided: any[] = []
-      modules.provider = (ctx: Context, config: any) => {
-        const value = { tag: config.tag }
-        provided.push(value)
-        ctx.provide('svc', value)
-        return () => { timeline.push(`closed: ${config.tag}`) }
+      modules.provider = {
+        provide: ['svc'],
+        apply(ctx: Context.Inject<never, 'svc'>, config: any) {
+          const value = { tag: config.tag }
+          provided.push(value)
+          ctx.svc = value
+          return () => { timeline.push(`closed: ${config.tag}`) }
+        },
       }
       const seen: any[] = []
       modules.consumer = Object.assign((ctx: Context) => {
@@ -286,26 +355,43 @@ describe('Spec: isolate', () => {
       expect(timeline).toEqual(['read: t', 'closed: t'])
     })
 
-    it('reports the service of each side when a provider moves to another realm', async () => {
-      modules.provider = (ctx: Context) => {
-        ctx.provide('svc', { tag: 'p' })
+    it('reports readiness in the owned realm, not a change of isolation alone', async () => {
+      modules.provider = {
+        provide: ['svc'],
+        apply(ctx: Context.Inject<never, 'svc'>) { ctx.svc = { tag: 'p' } },
       }
-      const { spec: provider } = await mount({ name: 'provider' })
-      await sleep()
-
       const outside: unknown[] = []
       const inside: unknown[] = []
-      root[Context.services].on('service', (name, value) => {
+      const events: Context[] = []
+      root[Context.events].on('internal/service', function (name) {
+        if (name === 'svc') events.push(this)
+      }, { global: true })
+      root[Context.events].on('internal/service', (name, value) => {
         if (name === 'svc') outside.push(value?.tag)
       })
       // the symbol of a global realm is shared with the loader
-      root.isolate('svc', Symbol.for('cordis.isolate.svc@A'))[Context.services].on('service', (name, value) => {
+      root.isolate('svc', Symbol.for('cordis.isolate.svc@A'))[Context.events].on('internal/service', (name, value) => {
         if (name === 'svc') inside.push(value?.tag)
       })
+      const { spec: provider } = await mount({ name: 'provider' })
+      await provider
+      expect(outside).toEqual(['p'])
+      expect(inside).toEqual([])
+
       await provider.update({ name: 'provider', isolate: { svc: 'A' } })
+      await provider
       expect(root.get('svc')).toBeUndefined()
-      expect(outside).toEqual([undefined])
-      expect(inside).toEqual(['p'])
+      expect(outside).toEqual(['p'])
+      expect(inside).toEqual([])
+
+      await root.provide(['svc'], ctx => { ctx.svc = { tag: 'q' } })
+      await provider.update({ name: 'provider' })
+      await provider
+      expect(outside).toEqual(['p', 'q'])
+      expect(inside).toEqual([undefined])
+      expect(events).toHaveLength(3)
+      expect(events[2].fiber).toBe(provider.fiber)
+      expect(events[2][Context.isolate].svc).toBe(Symbol.for('cordis.isolate.svc@A'))
     })
   })
 
@@ -319,7 +405,7 @@ describe('Spec: isolate', () => {
           read = error
         }
       }
-      const fiber = hosted.use(Spec, { name: './worker', isolate: { 'std:fs': true } })
+      const fiber = hosted.isolate('spec').use(Spec, { name: './worker', isolate: { 'std:fs': true } })
       await fiber
       const spec = fiber.ctx[Spec.key]!
       await spec
@@ -335,12 +421,8 @@ describe('Spec: isolate', () => {
       modules.worker = (ctx: Context) => {
         seen.push((ctx as any).dep.read())
       }
-      root.provide('env', { ns: 'n1' })
-      await root.use(class Dep extends Service {
-        constructor(ctx: Context) {
-          super(ctx, 'dep')
-        }
-
+      await root.provide(['env'], (ctx) => { ctx.env = { ns: 'n1' } })
+      await root.use(class Dep extends Service.define({ provide: 'dep' }) {
         read() {
           return this[Service.resolveIntercept]()
         }
@@ -350,7 +432,7 @@ describe('Spec: isolate', () => {
       await root.inject(['env'], (ctx) => {
         ctx[Spec.hostKey] = { ctx: root as Context.Inject<'std:fs'> }
         for (const isolate of [undefined, { env: true as const }]) {
-          const fiber = ctx.use(Spec, {
+          const fiber = ctx.isolate('spec').use(Spec, {
             name: 'worker',
             inject: { dep: { ns: { __jsExpr: 'env.ns' } } },
             isolate,
@@ -367,9 +449,7 @@ describe('Spec: isolate', () => {
     })
 
     it('reloads the outer fiber with the implementation selected by a change of isolate', async () => {
-      modules.provider = (ctx: Context, config: any) => {
-        ctx.provide('bar', config)
-      }
+      modules.provider = modules.bar
       await mount({ name: 'provider', isolate: { bar: 'alpha' }, config: { value: 'alpha', off: false } })
       await mount({ name: 'provider', isolate: { bar: 'beta' }, config: { value: 'beta', off: true } })
       const worker = mock.fn()

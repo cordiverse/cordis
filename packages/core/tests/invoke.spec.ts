@@ -29,12 +29,6 @@ describe('Functional Service', () => {
       invoke() {
         return this()
       }
-
-      extend(config?: Config) {
-        return this[Service.extend]({
-          config: { ...this.config, ...config },
-        })
-      }
     }
 
     const root = new Context() as Context.Inject<'foo'>
@@ -47,19 +41,11 @@ describe('Functional Service', () => {
     const foo1 = ctx1.foo
     expect(foo1).to.be.instanceof(Foo)
 
-    // create extension
-    const foo2 = root.foo.extend({ c: 3 })
-    expect(foo2).to.be.instanceof(Foo)
-    expect(foo2()).to.deep.equal({ a: 1, c: 3 })
-    const foo3 = foo1.extend({ d: 4 })
-    expect(foo3).to.be.instanceof(Foo)
-    expect(foo3.invoke()).to.deep.equal({ a: 1, b: 2, d: 4 })
-
     // context traceability
     expect(foo1.invoke()).to.deep.equal({ a: 1, b: 2 })
   })
 
-  it('uses the service shadow for callable extensions', async () => {
+  it('uses the service shadow when invoking a callable service', async () => {
     class Dependency extends Service {
       constructor(ctx: Context) {
         super(ctx, 'dependency')
@@ -68,7 +54,6 @@ describe('Functional Service', () => {
 
     interface Callable {
       (): Dependency
-      extend(): Callable
     }
 
     class Callable extends Service {
@@ -81,10 +66,6 @@ describe('Functional Service', () => {
       protected [Service.invoke]() {
         return this.ctx['dependency'] as Dependency
       }
-
-      extend() {
-        return this[Service.extend]() as Callable
-      }
     }
 
     class Outer extends Service {
@@ -96,7 +77,7 @@ describe('Functional Service', () => {
 
       call() {
         const callable = this.ctx['callable'] as Callable
-        return [callable(), callable.extend()()]
+        return callable()
       }
     }
 
@@ -110,7 +91,6 @@ describe('Functional Service', () => {
       result = ctx['outer'].call()
     })
 
-    expect(result[0]).toBeInstanceOf(Dependency)
-    expect(result[1]).toBeInstanceOf(Dependency)
+    expect(result).toBeInstanceOf(Dependency)
   })
 })

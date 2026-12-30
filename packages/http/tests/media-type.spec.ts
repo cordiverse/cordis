@@ -42,6 +42,17 @@ describe('HTTP response media types', () => {
     expect(await ctx.std.http.get(url)).to.equal('hello')
   })
 
+  it('leaves the original header and body available to explicit decoders', async () => {
+    contentType = 'Application/JSON; charset=UTF-8'
+    body = 'not JSON'
+
+    expect(await ctx.std.http.get(url, { responseType: 'text' })).to.equal(body)
+    const type = await ctx.std.http.get(url, {
+      responseType: response => response.headers.get('content-type'),
+    })
+    expect(type).to.equal(contentType)
+  })
+
   it('continues to return binary media types as an ArrayBuffer', async () => {
     contentType = 'APPLICATION/OCTET-STREAM'
     body = 'binary'

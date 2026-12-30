@@ -12,7 +12,7 @@ A fiber operates as a state machine with eight `FiberState` values:
 
 | State | Settled | `isLive` | `isReady` | Meaning |
 | --- | --- | --- | --- | --- |
-| `PENDING` | Yes | No | No | Waiting for required services in `inject` to become ready. |
+| `PENDING` | Yes | No | No | Waiting for required services to become available or for other providers to release slots. |
 | `VALIDATING` | No | No | No | Waiting for asynchronous configuration validation before loading. |
 | `LOADING` | No | Yes | No | Executing the component and its initialization effect. |
 | `ACTIVE` | Yes | Yes | Yes | Loaded and providing its services. |
@@ -89,7 +89,7 @@ Use `await fiber.settle()` instead to wait for the fiber to settle and inspect t
 | State | `await fiber` | `await fiber.settle()` |
 | --- | --- | --- |
 | `ACTIVE` | Resolves to the class instance or `undefined` for a non-class component | `{ state, value }` |
-| `PENDING` | Rejects with a `FiberError` with code `PENDING` and the missing services in `missing` | `{ state, missing }` |
+| `PENDING` | Rejects with a `FiberError` with code `PENDING` and the same `inject` and `provide` lists as the snapshot | `{ state, inject, provide }` |
 | `FAILED` | Rejects with the original failure reason | `{ state, reason }` |
 | `DISPOSED` | Rejects with a `FiberError` with code `DISPOSED` | `{ state }` |
 
@@ -129,8 +129,8 @@ Before disposal, how a fiber handles an update depends on its state:
 - `ACTIVE`: an accepted request or an asynchronous validation starts `UPDATING` while the current configuration and services remain available; a request that fails validation synchronously is rejected without leaving `ACTIVE`.
 - `UPDATING`: only an accepted request dispatches `update`; if all pending requests fail validation, the fiber returns to `ACTIVE` without dispatching `update`. Requests submitted while listeners are running are validated immediately, but acceptance waits for the listeners to finish.
 - `LOADING` or `UNLOADING`: validation starts immediately, but acceptance waits for the phase to end.
-- `PENDING`: validation runs without leaving `PENDING`; an accepted configuration is stored until required services are ready.
-- `FAILED`: an asynchronous validation transitions the fiber to `VALIDATING` when required services are available; a request that fails validation synchronously is rejected without leaving `FAILED`. Accepting a request clears the failure and moves the fiber to `LOADING` or `PENDING`, depending on service availability.
+- `PENDING`: validation runs without leaving `PENDING`; an accepted configuration is stored until all service requirements are met.
+- `FAILED`: an asynchronous validation transitions the fiber to `VALIDATING` when all service requirements are met; a request that fails validation synchronously is rejected without leaving `FAILED`. Accepting a request clears the failure and moves the fiber to `LOADING` or `PENDING`, depending on whether all service requirements are met.
 
 ### Reconciling an Update
 

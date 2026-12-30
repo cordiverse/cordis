@@ -1,7 +1,7 @@
 import { Awaitable, defineProperty, isNullable, Promisify } from 'cosmokit'
 import type { Context } from './context.ts'
 import type { Disposable, Fiber, FiberState } from './fiber.ts'
-import { getUseSite, isObject, symbols } from './utils.ts'
+import { bindTraceable, getUseSite, isObject, mixin, symbols } from './utils.ts'
 
 function aggregate(name: string | symbol, errors: any[]) {
   if (!errors.length) return
@@ -17,61 +17,61 @@ declare module './context.ts' {
   export interface Context {
     /**
      * Register a listener of a global event, forwarding to `ctx[Context.events].on()`.
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`.
      */
     on<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): Disposable<void>
     /**
      * Register a listener of a global event that unregisters itself upon its first invocation, forwarding to `ctx[Context.events].once()`.
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`.
      */
     once<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): Disposable<void>
     /**
      * Dispatch a global event synchronously, forwarding to `ctx[Context.events].emit()`.
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`.
      */
     emit<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): void
     /**
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`.
      * @hidden
      */
     emit<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): void
     /**
      * Dispatch a global event asynchronously to all listeners concurrently, forwarding to `ctx[Context.events].emitAsync()`.
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `emitAsync()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`, and dispatch them with `emitAsync()`.
      */
     parallel<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): Promise<void>
     /**
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `emitAsync()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`, and dispatch them with `emitAsync()`.
      * @hidden
      */
     parallel<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): Promise<void>
     /**
      * Dispatch a global event synchronously until a listener returns a non-nullish value, forwarding to `ctx[Context.events].bail()`.
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`.
      */
     bail<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
     /**
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`.
      * @hidden
      */
     bail<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
     /**
      * Dispatch a global event asynchronously in order until a listener returns a non-nullish value, forwarding to `ctx[Context.events].bailAsync()`.
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `bailAsync()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`, and dispatch them with `bailAsync()`.
      */
     serial<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): Promisify<ReturnType<Events[K]>>
     /**
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `bailAsync()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`, and dispatch them with `bailAsync()`.
      * @hidden
      */
     serial<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): Promisify<ReturnType<Events[K]>>
     /**
      * Dispatch a global event whose final argument is a `next` continuation, forwarding to `ctx[Context.events].cascade()`.
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `cascade()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`, and dispatch them with `cascade()`.
      */
     waterfall<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
     /**
-     * @deprecated Define events on a specific class with `EventEmitter` and `EventEmitter.mixin()`, and dispatch them with `cascade()`.
+     * @deprecated Define events on a specific class with `EventEmitter` and `mixin()`, and dispatch them with `cascade()`.
      * @hidden
      */
     waterfall<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
@@ -153,20 +153,11 @@ export class EventEmitter<E = Events> {
   }
 
   /**
-   * Define `methods` on `proto`, each forwarding to the emitter held in `property` of the receiver.
-   * Throws if `proto` already defines one of `methods`.
+   * @deprecated Use `mixin<EventEmitter>(proto, property, methods)` instead.
    * @experimental
-   * @expandType EventEmitter.Method
+   * @hidden
    */
-  static mixin(proto: {}, property: string, methods: readonly EventEmitter.Method[]) {
-    for (const key of methods) {
-      if (key in proto) throw new Error(`property "${key}" is already defined on the prototype`)
-      // reading the emitter through a traced receiver traces it with the use site
-      defineProperty(proto, key, function (this: any, ...args: any[]) {
-        return this[property][key](...args)
-      })
-    }
-  }
+  static mixin = mixin<EventEmitter>
 
   private _resolve(args: any[]) {
     const thisArg = typeof args[0] === 'object' || typeof args[0] === 'function' ? args.shift() : null
@@ -175,6 +166,19 @@ export class EventEmitter<E = Events> {
     const hooks = (this._hooks[name] || [])
       .filter(hook => hook.global || !filter || filter.call(thisArg, hook.ctx))
     return [thisArg, hooks, name] as const
+  }
+
+  /** @internal */
+  _reportError(fiber: Fiber, error: unknown) {
+    // Unlike emit(), never report a failing error listener as another error.
+    const [, hooks] = this._resolve(['error'])
+    for (const hook of hooks) {
+      if (hook.removed) continue
+      try {
+        const result: unknown = hook.callback(fiber, error)
+        if (isObject(result)) Promise.resolve(result).catch(() => {})
+      } catch {}
+    }
   }
 
   /**
@@ -194,7 +198,7 @@ export class EventEmitter<E = Events> {
       try {
         const result = Reflect.apply(hook.callback, thisArg, args)
         if (isObject(result)) {
-          Promise.resolve(result).catch((error) => hook.ctx[symbols.components]._reportError(hook.ctx.fiber, error))
+          Promise.resolve(result).catch((error) => hook.ctx[symbols.events]._reportError(hook.ctx.fiber, error))
         }
       } catch (error) {
         errors.push(error)
@@ -354,7 +358,7 @@ export class EventEmitter<E = Events> {
   on<K extends keyof E>(name: K, listener: E[K], options?: EventOptions): Disposable<void>
   on(name: keyof any, listener: any, options: EventOptions = {}) {
     this.ctx.fiber.assertLive()
-    listener = this.ctx[symbols.services]._bind(listener)
+    listener = bindTraceable(this.ctx, listener)
     const label = `${this.options.label ?? 'ctx'}.on(${typeof name === 'symbol' ? name.toString() : JSON.stringify(name)})`
     const next = (callback = listener, _options = options) => this._register(label, name, callback, _options)
     if (!this.options.register) return next()
@@ -382,55 +386,57 @@ export class EventEmitter<E = Events> {
   }
 }
 
-const forwarded: Record<string, [host: 'fiber' | typeof symbols.components | typeof symbols.services, name: string]> = {
-  'internal/update': ['fiber', 'update'],
-  'internal/fiber': [symbols.components, 'fiber'],
-  'internal/replace': [symbols.components, 'replace'],
-  'internal/status': [symbols.components, 'status'],
-  'internal/get': [symbols.services, 'get'],
-  'internal/set': [symbols.services, 'set'],
-  'internal/service': [symbols.services, 'service'],
-}
-
-/**
- * Forward a listener of a deprecated `internal/*` event to the host that dispatches the event.
- * @internal
- */
-export function forwardInternal(this: Context, name: keyof any, listener: any, options: EventOptions, next: () => Disposable<void>) {
-  if (typeof name !== 'string' || !Object.hasOwn(forwarded, name)) return next()
-  const [host, event] = forwarded[name]
-  return (this[host] as any).on(event, listener, options)
-}
-
 export interface Events {
   /**
+   * An error that cannot be thrown to a caller occurred in `fiber`, such as a failed disposal or a rejected asynchronous listener.
+   * Errors thrown and promises rejected by the listeners of this event are dropped.
    * @experimental
-   * @deprecated Use `ctx[Context.components].on('fiber')` instead.
    * @dispatch emit
-   * @hidden
+   */
+  error(fiber: Fiber, error: unknown): void
+  /**
+   * A component fiber was registered in the component registry, or removed on disposal.
+   * Listeners must not change the fiber's state.
+   * @experimental
+   * @dispatch emit
    */
   'internal/fiber'(fiber: Fiber): void
   /**
+   * A fiber was reassigned to a replacement component by {@link ComponentRegistry.replace},
+   * after its dependencies are re-checked and before the fiber restarts.
+   * Listeners must not change the fiber's state.
    * @experimental
-   * @deprecated Use `ctx[Context.components].on('replace')` instead.
    * @dispatch emit
-   * @hidden
    */
   'internal/replace'(fiber: Fiber): void
   /**
+   * A fiber transitioned to a new {@linkcode FiberState}.
+   * Listeners must not change the fiber's state.
    * @experimental
-   * @deprecated Use `ctx[Context.components].on('status')` instead.
    * @dispatch emit
-   * @hidden
    */
   'internal/status'(fiber: Fiber, oldValue: FiberState): void
   /**
+   * A service provider became ready or stopped being ready, passing the service
+   * value or `undefined` to listeners in the service's realm.
    * @experimental
-   * @deprecated Use `ctx[Context.services].on('service')` instead.
    * @dispatch emit
-   * @hidden
    */
   'internal/service'(this: Context, name: string, value: any): void
+  /**
+   * Intercept a service property read on a component context.
+   * Throwing `error` produces an `Error` with the caller's stack trace.
+   * @experimental
+   * @dispatch cascade
+   */
+  'internal/get'(ctx: Context, name: string, error: Error, next: () => any): any
+  /**
+   * Intercept a service property assignment on a context.
+   * Throwing `error` produces an `Error` with the caller's stack trace.
+   * @experimental
+   * @dispatch cascade
+   */
+  'internal/set'(ctx: Context, name: string, value: any, error: Error, next: () => boolean): boolean
   /**
    * @experimental
    * @deprecated Use `ctx.fiber.on('update')` instead.
@@ -438,18 +444,4 @@ export interface Events {
    * @hidden
    */
   'internal/update'(this: Fiber, config: any, next: () => Awaitable<void>): Awaitable<void>
-  /**
-   * @experimental
-   * @deprecated Use `ctx[Context.services].on('get')` instead.
-   * @dispatch cascade
-   * @hidden
-   */
-  'internal/get'(ctx: Context, name: string, error: Error, next: () => any): any
-  /**
-   * @experimental
-   * @deprecated Use `ctx[Context.services].on('set')` instead.
-   * @dispatch cascade
-   * @hidden
-   */
-  'internal/set'(ctx: Context, name: string, value: any, error: Error, next: () => boolean): boolean
 }

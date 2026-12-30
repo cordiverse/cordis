@@ -84,11 +84,12 @@ describe('Intercept', () => {
     const root = new Context()
     await root.use(Foo)
     let configs!: Config[]
-    await root.inject({ foo: { a: 1 } }, (ctx) => {
-      const isolated = ctx.isolate('foo') as Context.Inject<'foo'>
-      new Foo(isolated)
-      // the injected config belongs to the dependency, not to the service the fiber provides itself
-      configs = [ctx.foo.config(), isolated.foo.config(), isolated.intercept('foo', { b: 2 }).foo.config()]
+    await root.inject({ foo: { a: 1 } }, async (ctx) => {
+      await ctx.isolate('foo').provide(['foo'], (isolated) => {
+        new Foo(isolated)
+        // The parent's injection metadata does not apply to the isolated provider.
+        configs = [ctx.foo.config(), isolated.foo.config(), isolated.intercept('foo', { b: 2 }).foo.config()]
+      })
     })
     expect(configs).to.deep.equal([{ a: 1 }, {}, { b: 2 }])
   })

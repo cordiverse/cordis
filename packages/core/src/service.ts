@@ -25,11 +25,6 @@ export abstract class Service<C extends Context = Context, out T = never> {
    */
   static readonly metadata: unique symbol = symbols.metadata
   /**
-   * Symbol key for the protected helper that derives an extended service instance.
-   * @experimental
-   */
-  static readonly extend: unique symbol = symbols.extend
-  /**
    * Symbol key for context-tracing metadata attached to tracked objects.
    * @experimental
    * @hidden
@@ -55,7 +50,10 @@ export abstract class Service<C extends Context = Context, out T = never> {
   /** The service name under which this instance is registered. */
   private name!: string
 
-  /** Register this instance as service `name` on `ctx`. */
+  /**
+   * Assign this instance to the component's slot for `name`.
+   * @deprecated Use {@link Service.define} instead.
+   */
   constructor(
     /** Context associated with this service instance. */
     protected ctx: C,
@@ -73,7 +71,10 @@ export abstract class Service<C extends Context = Context, out T = never> {
     self.name = name
     defineProperty(self, symbols.tracker, tracker)
 
-    self.ctx[symbols.services].provide(name, self, this[symbols.check])
+    if (!('provide' in new.target) && ctx.fiber.runtime?.callback === new.target) {
+      ctx.fiber._setProvideCompat(name)
+    }
+    ctx[symbols.services]._setCompat(ctx, name, self, this[symbols.check])
     return self
   }
 
@@ -84,20 +85,6 @@ export abstract class Service<C extends Context = Context, out T = never> {
    */
   protected [symbols.filter](ctx: Context) {
     return ctx[symbols.isolate][this.name] === this.ctx[symbols.isolate][this.name]
-  }
-
-  /**
-   * Derive an instance inheriting from this service with `props` assigned, preserving callability when `[Service.invoke]` is defined.
-   * @experimental
-   */
-  protected [symbols.extend](props?: any) {
-    let self: any
-    if (this[Service.invoke]) {
-      self = createCallable(this.name, this, this[symbols.tracker])
-    } else {
-      self = Object.create(this)
-    }
-    return Object.assign(self, props)
   }
 
   /**
@@ -164,11 +151,11 @@ export abstract class Service<C extends Context = Context, out T = never> {
      */
     interceptSchema?: StandardSchemaV1<any, M>
   }): Service.Constructor<
-    Context.Inject<InjectKeys<I>, ProvideKeys<P>>,
+    Context.Inject<InjectKeys<I>, ProvideKeys<readonly [P]>>,
     T, U, I, P, M
   > {
     abstract class Defined extends Service {
-      static readonly provide = options.provide
+      static readonly provide = [options.provide] as const
       static readonly inject = options.inject
       static readonly schema = options.schema
 
@@ -207,7 +194,7 @@ export declare namespace Service {
       ...args: undefined extends U ? [ctx: C, config?: U] : [ctx: C, config: U]
     ) => Defined<C, R, U>
   ) & {
-    readonly provide: P
+    readonly provide: readonly [P]
   } & ([I] extends [never] ? unknown : { readonly inject: I })
     & ([T] extends [never] ? unknown : { readonly schema: StandardSchemaV1<T, U> })
 }

@@ -1,6 +1,6 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { vi } from 'vitest'
-import { Context, EventEmitter, Fiber, Service } from '../src/index.ts'
+import { Context, EventEmitter, Fiber, mixin, Service } from '../src/index.ts'
 import { Awaitable } from 'cosmokit'
 
 export function schema(validate: StandardSchemaV1['~standard']['validate']): StandardSchemaV1 {
@@ -19,10 +19,10 @@ export function withTimers(fn: (ctx: Context) => Awaitable<void>, config?: { now
   }
 }
 
-/** Collect the errors that the component registry of `ctx` reports. */
+/** Collect errors reported on the context event bus. */
 export function captureErrors(ctx: Context) {
   const errors: { fiber: Fiber; error: any }[] = []
-  ctx[Context.components].on('error', (fiber, error) => {
+  ctx[Context.events].on('error', (fiber, error) => {
     errors.push({ fiber, error })
   })
   return errors
@@ -70,7 +70,7 @@ export class EventService extends Service {
   private _events: EventEmitter<Events>
 
   static {
-    EventEmitter.mixin(this.prototype, '_events', ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade'])
+    mixin<EventEmitter>(this.prototype, '_events', ['on', 'once', 'emit', 'emitAsync', 'bail', 'bailAsync', 'cascade'])
   }
 
   constructor(ctx: Context) {
@@ -115,6 +115,10 @@ declare module '../src/reflect.ts' {
     dep: any
     svc: any
     other: any
+    available: any
+    replaced: any
+    rooted: any
+    probe: any
     outer: any
     server: any
     loader: any
@@ -128,15 +132,12 @@ declare module '../src/reflect.ts' {
     counter: Counter
     events: EventService
     session: any
+    'session:answer': number
   }
 }
 
 declare module '../src/context.ts' {
   interface Context {
     filter(session: Session): boolean
-  }
-
-  interface Intercept {
-    foo: any
   }
 }
