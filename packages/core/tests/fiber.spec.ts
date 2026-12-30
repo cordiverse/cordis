@@ -67,6 +67,37 @@ describe('Fiber: failures', () => {
   })
 })
 
+describe('Fiber: function components', () => {
+  it('resolves without an instance when a function returns nothing', async () => {
+    const root = new Context()
+    const fiber = root.use(function () {})
+    expect(await fiber).toBeUndefined()
+    expect(fiber.snapshot).toMatchObject({ state: FiberState.ACTIVE, value: undefined })
+  })
+
+  it('rejects a primitive returned by a function as an invalid effect', async () => {
+    const root = new Context()
+    captureErrors(root)
+    const fiber = root.use(function () { return 42 })
+    await expect(fiber).rejects.toThrow('Invalid effect')
+    expect(fiber.state).toBe(FiberState.FAILED)
+  })
+
+  it('reverts the effect returned by a function declaration', async () => {
+    const root = new Context()
+    const dispose = vi.fn()
+    function plugin() {
+      return dispose
+    }
+
+    const fiber = root.use(plugin)
+    await fiber
+    expect(dispose).not.toHaveBeenCalled()
+    await fiber.dispose()
+    expect(dispose).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('fiber.dispose()', () => {
   it('reports a cleanup error without rejecting disposal', async () => {
     const root = new Context()
