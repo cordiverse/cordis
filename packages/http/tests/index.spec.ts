@@ -195,3 +195,20 @@ describe('method', () => {
     expect(error).to.be.instanceOf(FiberError).with.property('code', 'NOT_LIVE')
   })
 })
+
+describe('defaultDecoder', () => {
+  let ctx: Context.Inject<'std:http'>
+
+  beforeEach(async () => {
+    ctx = new Context() as Context.Inject<'std:http'>
+    await ctx.use(Http)
+  })
+
+  afterEach(() => ctx.fiber.dispose())
+
+  it('matches media types case-insensitively', async () => {
+    expect(await ctx.std.http.get('data:Application/JSON;charset=utf-8,{"ok":true}')).to.deep.equal({ ok: true })
+    expect(await ctx.std.http.get('data:Text/Plain;charset=utf-8,hello')).to.equal('hello')
+    expect(await ctx.std.http.get('data:APPLICATION/OCTET-STREAM,bin')).to.be.instanceOf(ArrayBuffer)
+  })
+})
