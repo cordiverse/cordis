@@ -265,52 +265,65 @@ export class Logger {
 
   // Deliver a message to every exporter. A failure of one exporter does not affect the others,
   // and is reported after the message has been delivered to all exporters. A failed report is dropped.
+  private _getState(exporter: Exporter) {
+    const states = this.service._states
+    let state = states.get(exporter)
+    if (!state) states.set(exporter, state = { success: 0 })
+    return state
+  }
+
+  private _resolve(exporter: Exporter, sn: number, report: boolean) {
+    if (report) return
+    const state = this._getState(exporter)
+    state.success = Math.max(state.success, sn)
+  }
+
+  // Consecutive failures of an exporter are reported once: a later failure is reported only if the exporter
+  // has delivered an ordinary message since the reported one. Messages are ordered by `sn`, not by when an
+  // asynchronous export settles, and a failure that settles late is merged into the reported one.
+  private _reject(exporter: Exporter, sn: number, report: boolean) {
+    if (report) return false
+    const state = this._getState(exporter)
+    const { success, reported } = state
+    if (reported !== undefined && !(reported < success && success < sn)) return false
+    state.reported = sn
+    return true
+  }
+
   private _dispatch(type: LoggerType, level: number, args: any[], report: boolean) {
     const service = this.service
-    const states = service._states
-    const sn = ++service._snMessage
-    const ts = Date.now()
-    const getState = (exporter: Exporter) => {
-      let state = states.get(exporter)
-      if (!state) states.set(exporter, state = { success: 0 })
-      return state
-    }
-    const resolve = (exporter: Exporter) => {
-      if (report) return
-      const state = getState(exporter)
-      state.success = Math.max(state.success, sn)
-    }
-    // Consecutive failures of an exporter are reported once: a later failure is reported only if the exporter
-    // has delivered an ordinary message since the reported one. Messages are ordered by `sn`, not by when an
-    // asynchronous export settles, and a failure that settles late is merged into the reported one.
-    const reject = (exporter: Exporter) => {
-      if (report) return false
-      const state = getState(exporter)
-      const { success, reported } = state
-      if (reported !== undefined && !(reported < success && success < sn)) return false
-      state.reported = sn
-      return true
-    }
-    const errors: any[] = []
-    for (const exporter of service['exporters'].values()) {
+    const exporters = service['exporters']
+    if (!exporters.size) return
+    let sn = 0
+    let ts = 0
+    let errors: any[] | undefined
+    for (const exporter of exporters.values()) {
       try {
         const targetLevel = exporter.levels?.[this.name] ?? exporter.levels?.default ?? this.level ?? LoggerLevel.INFO
         if (targetLevel < level) continue
+        if (!sn) {
+          sn = ++service._snMessage
+          ts = Date.now()
+        }
         const message: Message = { sn, ts, type, level, name: this.name, ...this.meta, args }
         const result: unknown = exporter.export(message)
         // a non-thenable object also settles asynchronously, which is harmless since messages are ordered by `sn`
         if (isObject(result)) {
-          Promise.resolve(result).then(() => resolve(exporter), (error) => {
-            if (reject(exporter)) this._report(error)
+          const msgSn = sn
+          Promise.resolve(result).then(() => this._resolve(exporter, msgSn, report), (error) => {
+            if (this._reject(exporter, msgSn, report)) this._report(error)
           })
         } else {
-          resolve(exporter)
+          this._resolve(exporter, sn, report)
         }
       } catch (error) {
-        if (reject(exporter)) errors.push(error)
+        if (!sn) sn = ++service._snMessage
+        if (this._reject(exporter, sn, report)) (errors ??= []).push(error)
       }
     }
-    for (const error of errors) this._report(error)
+    if (errors) {
+      for (const error of errors) this._report(error)
+    }
   }
 
   private _report(error: any) {
