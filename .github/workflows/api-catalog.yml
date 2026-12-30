@@ -28,4 +28,13 @@ jobs:
       - name: Install
         run: yarn
       - name: API Catalog
-        uses: cordiverse/api-catalog/check@canary
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: yarn api-catalog pr --base "origin/$BASE_REF" --out api-catalog
+      - name: Upload Report
+        if: ${{ !cancelled() && hashFiles('api-catalog/pr.json') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: api-catalog
+          path: api-catalog/
+          if-no-files-found: error
