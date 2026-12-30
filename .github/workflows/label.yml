@@ -1,0 +1,66 @@
+name: Label
+
+# Security: this workflow runs with write permissions on fork pull requests.
+# Do not check out pull request code, execute untrusted input, or interpolate
+# pull request metadata into shell commands.
+on:
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Label from title
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const pr = context.payload.pull_request
+            const existing = (pr.labels ?? []).map(label => label.name)
+            if (existing.some(name => name.startsWith('A-') || name === 'release')) return
+
+            const match = /^([a-z][a-z0-9-]*): /.exec(pr.title)
+            if (!match) return
+
+            const scopeToLabel = {
+              cli: 'A-cli',
+              'cli-cordis': 'A-cli',
+              core: 'A-core',
+              create: 'A-create',
+              docs: 'A-docs',
+              env: 'A-env',
+              fs: 'A-fs',
+              'fs-conformance': 'A-fs',
+              'fs-memory': 'A-fs',
+              'fs-node': 'A-fs',
+              group: 'A-spec',
+              hmr: 'A-hmr',
+              http: 'A-http',
+              'http-socks': 'A-http',
+              include: 'A-include',
+              infra: 'A-infra',
+              logger: 'A-logger',
+              'logger-console': 'A-logger',
+              'package-manager': 'A-package-manager',
+              server: 'A-server',
+              'server-acl': 'A-server',
+              'server-echo': 'A-server',
+              'server-proxy': 'A-server',
+              'server-static': 'A-server',
+              spec: 'A-spec',
+              timer: 'A-timer',
+            }
+
+            const label = Object.hasOwn(scopeToLabel, match[1]) ? scopeToLabel[match[1]] : undefined
+            if (!label) return
+
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pr.number,
+              labels: [label],
+            })

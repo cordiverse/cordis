@@ -103,16 +103,21 @@ Pull requests are merged by squashing, so the title of a pull request becomes th
 
 ### Title
 
-The title has the form `package: description`. It names the affected package and the change, without a type prefix (such as `feat` or `fix`) or compatibility marker (such as `!`).
+The title has the form `scope: description`. It names the affected area and the change, without a type prefix (such as `feat` or `fix`) or compatibility marker (such as `!`).
 
-- `package` is the name of the affected package without the `@cordisjs/` prefix, such as `loader` or `server-proxy`. The packages `cordis` and `create-cordis` use `core` and `create`.
-- A change that is not confined to one package, such as a change across packages, to CI or to repository documentation, omits the prefix and the colon.
+- `scope` identifies a single affected area:
+  - the name of the affected package without the `@cordisjs/` prefix, such as `http` or `server-proxy` (the packages `cordis` and `create-cordis` use `core` and `create`);
+  - `docs` for changes to documentation under `docs/` or repository Markdown files such as `README.md` and `CONTRIBUTING.md` (source comments and JSDoc use the scope of their package);
+  - `infra` for changes to CI, build and test scripts, workspace configuration, and package publishing settings.
+- A change that spans multiple areas, such as a change across packages, omits the prefix and the colon.
 - `description` starts with a lowercase verb in the imperative mood.
 - On merge, ` (#<number>)` is appended to the title. The title, including this suffix, does not exceed 72 characters.
 
 ```text
 core: separate fiber liveness from disposal
 server-proxy: preserve order of proxied WebSocket messages
+docs: document fiber lifecycle states
+infra: run api-catalog check on pull requests
 deprecate event methods on `Context`
 ```
 
