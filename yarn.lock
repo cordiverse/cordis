@@ -65,6 +65,26 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@cordisjs/api-catalog-core@npm:^0.6.1":
+  version: 0.6.1
+  resolution: "@cordisjs/api-catalog-core@npm:0.6.1"
+  peerDependencies:
+    typescript: ^5.0.0
+  checksum: 10c0/0511811ec9b64f76dd2c737a08f6e96aa141312c0398734172efda988d956644bd843cc1b250d9f86d94b35ba1dc61ffdb37a9a742605284a4ec626cf0f2a437
+  languageName: node
+  linkType: hard
+
+"@cordisjs/api-catalog@npm:^0.6.1":
+  version: 0.6.1
+  resolution: "@cordisjs/api-catalog@npm:0.6.1"
+  dependencies:
+    "@cordisjs/api-catalog-core": "npm:^0.6.1"
+  bin:
+    api-catalog: lib/bin.js
+  checksum: 10c0/b6e692e89402286cc1c3fa8df20b70060ac758b591669012a0068fd591a1957d0f4a3706340a42cb53f00c3a9b88f6133608e398d3417a4ef44d0621c2bd1ce4
+  languageName: node
+  linkType: hard
+
 "@cordisjs/cli-cordis@workspace:packages/cli-cordis":
   version: 0.0.0-use.local
   resolution: "@cordisjs/cli-cordis@workspace:packages/cli-cordis"
@@ -1320,6 +1340,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@root/cordis@workspace:."
   dependencies:
+    "@cordisjs/api-catalog": "npm:^0.6.1"
     "@cordisjs/unyaml": "npm:^3.0.0"
     "@types/node": "npm:^25.3.5"
     "@vitest/coverage-v8": "npm:^4.1.5"
