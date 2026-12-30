@@ -1,7 +1,7 @@
 {
   "name": "@cordisjs/fs-memory",
   "description": "In-memory file system provider for Cordis",
-  "version": "1.0.0-rc.0",
+  "version": "1.0.0-rc.1",
   "sideEffects": false,
   "type": "module",
   "main": "lib/index.js",
@@ -40,12 +40,12 @@
     }
   },
   "peerDependencies": {
-    "@cordisjs/fs": "^2.0.0-rc.3",
-    "cordis": "^4.0.0-rc.16"
+    "@cordisjs/fs": "^2.0.0-rc.4",
+    "cordis": "^4.0.0-rc.17"
   },
   "devDependencies": {
-    "@cordisjs/fs": "^2.0.0-rc.3",
+    "@cordisjs/fs": "^2.0.0-rc.4",
     "@cordisjs/fs-conformance": "^0.0.0",
-    "cordis": "^4.0.0-rc.16"
+    "cordis": "^4.0.0-rc.17"
   }
 }

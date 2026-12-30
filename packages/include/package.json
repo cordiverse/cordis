@@ -1,6 +1,6 @@
 {
   "name": "@cordisjs/include",
-  "version": "2.0.0-rc.3",
+  "version": "2.0.0-rc.4",
   "description": "Load plugins from a configuration file",
   "sideEffects": false,
   "type": "module",
@@ -21,18 +21,18 @@
   },
   "homepage": "https://cordis.io/",
   "peerDependencies": {
-    "@cordisjs/fs": "^2.0.0-rc.3",
-    "cordis": "^4.0.0-rc.16"
+    "@cordisjs/fs": "^2.0.0-rc.4",
+    "cordis": "^4.0.0-rc.17"
   },
   "devDependencies": {
-    "@cordisjs/fs": "^2.0.0-rc.3",
-    "@cordisjs/fs-memory": "^1.0.0-rc.0",
-    "@cordisjs/logger": "^1.0.0-rc.0",
-    "cordis": "^4.0.0-rc.16"
+    "@cordisjs/fs": "^2.0.0-rc.4",
+    "@cordisjs/fs-memory": "^1.0.0-rc.1",
+    "@cordisjs/logger": "^1.0.0-rc.1",
+    "cordis": "^4.0.0-rc.17"
   },
   "dependencies": {
-    "@cordisjs/group": "^2.0.0-rc.1",
-    "@cordisjs/spec": "^1.0.0-rc.1",
+    "@cordisjs/group": "^2.0.0-rc.2",
+    "@cordisjs/spec": "^1.0.0-rc.2",
     "cosmokit": "^1.8.1",
     "yaml": "^2.9.1"
   }
