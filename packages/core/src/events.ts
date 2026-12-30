@@ -391,7 +391,10 @@ export interface Events {
   error(fiber: Fiber, error: unknown): void
   /**
    * A component fiber was registered in the component registry, or removed on disposal.
-   * Listeners must not change the fiber's state.
+   *
+   * - The registry already reflects the change; `fiber.isDisposed` is `false` on registration and `true` on removal.
+   * - Reassigning a fiber through {@link ComponentRegistry.replace} does not dispatch this event.
+   * - Listeners must not change the fiber's state.
    * @experimental
    * @dispatch emit
    */

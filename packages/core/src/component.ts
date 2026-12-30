@@ -298,7 +298,6 @@ export class ComponentRegistry {
   /**
    * Return the fibers registered for `component` or its replacement, if any.
    * @experimental
-   * @hidden
    */
   get(component: Component): ReadonlySet<Fiber> | undefined {
     return this._internal.get(this._forward(component))
@@ -307,21 +306,20 @@ export class ComponentRegistry {
   /**
    * Return whether `component` or its replacement has registered fibers.
    * @experimental
-   * @hidden
    */
   has(component: Component) {
     return this._internal.has(this._forward(component))
   }
 
   /** @internal */
-  _register(component: Component, fiber: Fiber) {
+  _add(component: Component, fiber: Fiber) {
     let fibers = this._internal.get(component)
     if (!fibers) this._internal.set(component, fibers = new Set())
     fibers.add(fiber)
   }
 
   /** @internal */
-  _unregister(component: Component, fiber: Fiber) {
+  _delete(component: Component, fiber: Fiber) {
     const fibers = this._internal.get(component)!
     fibers.delete(fiber)
     if (!fibers.size) this._internal.delete(component)
@@ -351,8 +349,8 @@ export class ComponentRegistry {
     for (const fiber of [...registered]) {
       if (!registered.has(fiber)) continue
       if (source !== newComponent) {
-        this._unregister(source, fiber)
-        this._register(newComponent, fiber)
+        this._delete(source, fiber)
+        this._add(newComponent, fiber)
       }
       fiber._replace(newComponent, inject, provide)
       fibers.push(fiber)
@@ -361,39 +359,15 @@ export class ComponentRegistry {
   }
 
   /**
-   * Iterate registered components.
+   * Return a snapshot of all registered component fibers (the root fiber is not registered).
    * @experimental
-   * @hidden
    */
-  keys() {
-    return this._internal.keys()
-  }
-
-  /**
-   * Iterate the sets of registered fibers.
-   * @experimental
-   * @hidden
-   */
-  values(): MapIterator<ReadonlySet<Fiber>> {
-    return this._internal.values()
-  }
-
-  /**
-   * Iterate registered components and their fibers.
-   * @experimental
-   * @hidden
-   */
-  entries(): MapIterator<[Component, ReadonlySet<Fiber>]> {
-    return this._internal.entries()
-  }
-
-  /**
-   * Invoke `callback` for each set of fibers and its component.
-   * @experimental
-   * @hidden
-   */
-  forEach(callback: (value: ReadonlySet<Fiber>, key: Component) => void) {
-    return this._internal.forEach(callback)
+  fibers(): Fiber[] {
+    const result: Fiber[] = []
+    for (const fibers of this._internal.values()) {
+      for (const fiber of fibers) result.push(fiber)
+    }
+    return result
   }
 
   /** @internal */

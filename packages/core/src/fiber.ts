@@ -387,9 +387,9 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
       }
 
       this.dispose = parent.fiber.effect(() => {
-        parent[symbols.components]._register(component, this)
         this._setProvide(provide)
         this._setInject(inject)
+        parent[symbols.components]._add(component, this)
         this.ctx[symbols.root][symbols.events].emit('internal/fiber', this)
         this._validateConfig()
         this._advanceInactive()
@@ -399,10 +399,10 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
           for (const update of this._pendingUpdates.splice(0)) {
             update.reject(new FiberError('DISPOSED'))
           }
-          this.ctx[symbols.components]._unregister(this._component, this)
           const services = this.ctx[symbols.services]
           for (const name in this._inject) services._injectors.untrack(this, name)
           for (const name of this._provide) services._providers.untrack(this, name)
+          this.ctx[symbols.components]._delete(this._component, this)
           this.ctx[symbols.root][symbols.events].emit('internal/fiber', this)
           this._bump()
           this._callback(this.options.dispose)

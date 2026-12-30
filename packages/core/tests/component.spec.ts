@@ -104,12 +104,31 @@ describe('Component', () => {
     await second
     expect(calls).toEqual([['a', 1], ['b', 2]])
     expect(registry.has(apply)).toBe(false)
-    expect([...registry.keys()]).to.have.members([a, b])
-    expect([...registry.values()]).to.have.members([registry.get(a), registry.get(b)])
-    expect(new Map(registry.entries()).get(a)?.has(first)).toBe(true)
-    registry.forEach((fibers, component) => {
-      expect([...fibers]).to.have.members([component === a ? first : second])
+    expect([...registry.get(a)!]).to.have.members([first])
+    expect([...registry.get(b)!]).to.have.members([second])
+  })
+
+  it('tracks membership from a snapshot and subsequent fiber events', async () => {
+    const root = new Context()
+    const registry = root[Context.components]
+    const component = () => {}
+    const first = root.use(component)
+    const second = root.use(component)
+    const snapshot = registry.fibers()
+    const members = new Set(snapshot)
+    const changes: [boolean, boolean][] = []
+    root[Context.events].on('internal/fiber', (fiber) => {
+      changes.push([fiber.isDisposed, registry.fibers().includes(fiber)])
+      if (fiber.isDisposed) members.delete(fiber)
+      else members.add(fiber)
     })
+    const third = root.use(() => {})
+    registry.replace(component, third.component)
+    await first.dispose()
+    expect(snapshot).to.have.members([first, second])
+    expect(changes).to.deep.equal([[false, true], [true, false]])
+    expect([...members]).to.have.members([second, third])
+    expect(registry.fibers()).to.have.members([second, third])
   })
 
   it('nested components', async () => {
@@ -129,16 +148,16 @@ describe('Component', () => {
     const fiber = root.use(component)
     await fiber
     expect(dispose.mock.calls).to.have.length(0)
-    expect([...root[Context.components].keys()]).to.have.length(3)
+    expect(root[Context.components].fibers()).to.have.length(3)
 
     // the effects of the component and its descendants are reverted
     await fiber.dispose()
-    expect([...root[Context.components].keys()]).to.have.length(0)
+    expect(root[Context.components].fibers()).to.have.length(0)
     expect(dispose.mock.calls).to.have.length(3)
 
     // subsequent calls should be noop
     await fiber.dispose()
-    expect([...root[Context.components].keys()]).to.have.length(0)
+    expect(root[Context.components].fibers()).to.have.length(0)
     expect(dispose.mock.calls).to.have.length(3)
   })
 
