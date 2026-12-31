@@ -155,6 +155,13 @@ describe('@cordisjs/server-static', () => {
       expect(res.headers.get('location')).to.include('/sub/')
     })
 
+    it('should preserve the raw query string when redirecting a directory', async () => {
+      const query = '?tag=a%20b&tag=c+d&next=/page?x=1'
+      const res = await fetch(`${url}/sub${query}`, { redirect: 'manual' })
+      expect(res.status).to.equal(301)
+      expect(res.headers.get('location')).to.equal('/sub/' + query)
+    })
+
     it('should not redirect when redirect is disabled', async () => {
       ({ ctx, url } = await setup({ redirect: false }))
       const res = await fetch(`${url}/sub`, { redirect: 'manual' })
