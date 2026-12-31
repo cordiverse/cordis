@@ -415,8 +415,9 @@ export interface Events {
    */
   'internal/status'(fiber: Fiber, oldValue: FiberState): void
   /**
-   * A service provider became ready or stopped being ready, passing the service
-   * value or `undefined` to listeners in the service's realm.
+   * A provider published a change in readiness, passing the service value or
+   * `undefined` to listeners in the service's realm before notifying injectors.
+   * Listeners must not change fiber states.
    * @experimental
    * @dispatch emit
    */

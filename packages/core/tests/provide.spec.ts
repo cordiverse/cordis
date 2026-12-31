@@ -262,7 +262,99 @@ describe('fiber-scoped provision', () => {
       expect(() => Provide.resolve([name])).toThrow(TypeError)
     }
   })
+})
 
+describe('service publication', () => {
+  it('publishes only the replacement when a synchronous update restarts an initial load', async () => {
+    const root = new Context()
+    const gate = Promise.withResolvers<void>()
+    const events: unknown[] = []
+    const values: number[] = []
+    root[Context.events].on('internal/service', (_, value) => events.push(value))
+    root.inject(['foo'], (ctx) => { values.push(ctx.foo) })
+    const provider = root.use({
+      provide: ['foo'],
+      apply(ctx, value: number) {
+        ctx.foo = value
+        if (value === 1) return gate.promise
+      },
+    }, 1)
+    const update = provider.update(2)
+    gate.resolve()
+    await update
+    await provider
+    expect(events).toEqual([2])
+    expect(values).toEqual([2])
+    await root.fiber.dispose()
+  })
+
+  it('publishes a provider when the update following its load suspends', async () => {
+    const root = new Context()
+    const load = Promise.withResolvers<void>()
+    const update = Promise.withResolvers<void>()
+    const seen: unknown[] = []
+    const provider = root.provide(['foo'], (ctx) => {
+      ctx.foo = 1
+      ctx.fiber.on('update', () => {
+        seen.push(ctx.fiber.isReady, root.get('foo'))
+        root.inject(['foo'], child => { seen.push(ctx.fiber.isReady, child.foo) })
+        return update.promise
+      })
+      return load.promise
+    })
+    const accepted = provider.update({})
+    load.resolve()
+    await accepted
+    expect(provider.state).toBe(FiberState.UPDATING)
+    expect(provider.isReady).toBe(true)
+    expect(seen).toEqual([false, undefined, true, 1])
+    update.resolve()
+    await provider
+    await root.fiber.dispose()
+  })
+
+  it('publishes all service events before a newly loaded consumer can dispose the provider', async () => {
+    const root = new Context()
+    const events: [string, unknown][] = []
+    const consumerEvents: unknown[] = []
+    root[Context.events].on('internal/service', (name, value) => events.push([name, value]))
+    const gate = Promise.withResolvers<void>()
+    const provider = root.provide(['foo', 'bar'], (ctx) => {
+      ctx.foo = 1
+      ctx.bar = 2
+      return gate.promise
+    })
+    root.inject(['foo'], (ctx) => {
+      ctx[Context.events].on('internal/service', (_, value) => consumerEvents.push(value))
+      provider.dispose()
+    })
+    gate.resolve()
+    expect((await provider.settle()).state).toBe(FiberState.DISPOSED)
+    expect(events.slice(0, 2)).to.have.deep.members([['foo', 1], ['bar', 2]])
+    expect(events.slice(2)).to.have.deep.members([['foo', undefined], ['bar', undefined]])
+    expect(consumerEvents).not.toContain(1)
+    expect(consumerEvents).not.toContain(2)
+    await root.fiber.dispose()
+  })
+
+  it('publishes availability and withdrawal in the order requested', async () => {
+    const root = new Context()
+    const bar = root.provide(['bar'], ctx => { ctx.bar = 2 })
+    const publications: [string, unknown][] = []
+    root[Context.events].on('internal/service', (name, value) => {
+      if (name !== 'foo') publications.push([name, value])
+    })
+    root.inject(['foo'], () => {
+      root.provide(['a'], ctx => { ctx.a = 1 })
+      bar.dispose()
+    })
+    root.provide(['foo'], () => {})
+    expect(publications).toEqual([['a', 1], ['bar', undefined]])
+    await root.fiber.dispose()
+  })
+})
+
+describe('ServiceRegistry.notify()', () => {
   it('filters notifications independently of the caller and emits service only on readiness changes', async () => {
     const root = new Context()
     let ready = false
@@ -276,7 +368,8 @@ describe('fiber-scoped provision', () => {
     const inside = scoped.inject(['foo'], () => {})
     await root.provide(['bar'], () => {})
     const pending = root.isolate('bar', root[Context.isolate].bar)
-    const provider = pending.provide(['bar'], () => {})
+    const gate = Promise.withResolvers<void>()
+    const provider = pending.provide(['bar'], () => gate.promise)
     expect(provider.state).toBe(FiberState.PENDING)
     // Change only the request's realm so it becomes eligible without releasing a slot.
     pending[Context.isolate].bar = scoped[Context.isolate].bar
@@ -284,15 +377,41 @@ describe('fiber-scoped provision', () => {
     scoped[Context.events].on('internal/service', name => events.push(name))
     ready = true
     const inScope = (ctx: Context, name: string) => ctx[Context.isolate][name] === scoped[Context.isolate][name]
-    root[Context.services].notifyProviders(['bar'], () => false)
+    root[Context.services].notify(['bar'], { provide: () => false })
     expect(provider.state).toBe(FiberState.PENDING)
-    root[Context.services].notifyProviders(['bar'], inScope)
+    root[Context.services].notify(['bar'], { provide: inScope })
     expect(events).toEqual([])
+    gate.resolve()
     await provider
-    root[Context.services].notifyInjectors(['foo'], inScope)
+    root[Context.services].notify(['foo'], { inject: inScope })
     await inside
     expect(outside.state).toBe(FiberState.PENDING)
     expect(events).toEqual(['bar'])
+    await root.fiber.dispose()
+  })
+
+  it('advances nested notifications immediately but serializes service publication', async () => {
+    const root = new Context()
+    let ready = false
+    class Guard extends Service.define({ provide: 'bar' }) {
+      [Service.check]() { return ready }
+    }
+    root.use(Guard)
+    const provider = root.use({ inject: ['bar'], provide: ['a'], apply(ctx) { ctx.a = 1 } })
+    const consumers: string[] = []
+    root.inject(['a'], () => { consumers.push('waiting') })
+    let during: unknown[] = []
+    root.inject(['foo'], () => {
+      ready = true
+      root[Context.services].notify(['bar'], { inject: () => true })
+      root.inject(['a'], () => { consumers.push('new') })
+      during = [provider.state, provider.isReady, root.get('a'), consumers.length]
+    })
+    root.provide(['foo'], () => {})
+    expect(during).toEqual([FiberState.ACTIVE, false, undefined, 0])
+    expect(provider.isReady).toBe(true)
+    expect(root.get('a')).toBe(1)
+    expect(consumers).to.have.members(['waiting', 'new'])
     await root.fiber.dispose()
   })
 })

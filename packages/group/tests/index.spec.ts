@@ -182,6 +182,16 @@ describe('Group', () => {
   })
 
   describe('write-back', () => {
+    it('writes back a child update submitted during attachment', async () => {
+      const decl = { id: 'a', name: 'a', disabled: true }
+      const next = { ...decl, config: { v: 2 } }
+      let update!: Promise<void>
+      hosted[Spec.hostKey]!.attach = spec => { update = spec.update(next) }
+      const fiber = hosted.use(Group, [decl])
+      await update
+      expect(fiber.config).toEqual([next])
+    })
+
     it('notifies the host of self-updates and self-disposals, but not of top-down updates', async () => {
       const fiber = hosted.use(Group, [
         { id: 'a', name: 'a', config: { v: 1 } },

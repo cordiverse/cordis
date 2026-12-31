@@ -318,7 +318,7 @@ export class Include implements SpecHost {
     if (this.dirtyRead) this._drain()
     const fiber = this.ctx.use(Group, [], {
       getStack: this.ctx.fiber.options.getStack,
-    }).ctx.fiber
+    })
     // the root group is disposed by `stop()`, after the pending changes are written
     this.ctx.fiber.leak(fiber.dispose)
     this._rootFiber = fiber

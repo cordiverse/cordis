@@ -71,8 +71,6 @@ describe('Fiber: config validation', () => {
     const apply = mock.fn(() => {})
 
     const fiber = root.use({ apply, Config }, { ok: true })
-    expect(fiber.state).toBe(FiberState.LOADING)
-    await fiber
     expect(apply.mock.calls).to.have.length(1)
 
     await expect(fiber.update({ ok: false })).rejects.toThrow('invalid config')
@@ -155,9 +153,11 @@ describe('fiber.update()', () => {
     const fiber = root.use((_ctx, config: { value: number }) => {
       applied.push(config.value)
     }, { value: 0 })
-    await fiber
     for (const value of [1, 2]) {
-      await fiber.update({ value })
+      expect(fiber.state).toBe(FiberState.ACTIVE)
+      const update = fiber.update({ value })
+      expect(fiber.state).toBe(FiberState.UNLOADING)
+      await update
       await fiber
     }
     expect(applied).to.deep.equal([0, 1, 2])
@@ -184,16 +184,6 @@ describe('fiber.update()', () => {
 })
 
 describe('Fiber: validation and settlement', () => {
-  it('starts loading before a same-turn update without a schema', async () => {
-    const applied: number[] = []
-    const fiber = new Context().use((_ctx, value: number) => { applied.push(value) }, 0)
-    expect(fiber.state).toBe(FiberState.LOADING)
-    const update = fiber.update(1)
-    await fiber
-    await update
-    expect(applied).toEqual([0, 1])
-  })
-
   it.each(['initial', 'update'])('preserves %s validation across dependency checks and rejected proposals', async (phase) => {
     const active = phase === 'update'
     const root = new Context()
