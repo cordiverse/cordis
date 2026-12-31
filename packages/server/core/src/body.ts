@@ -243,7 +243,7 @@ export class Response {
             this._bodyInit = a
             source = b
           }
-          return new globalThis.Response(source)[method]()
+          return new globalThis.Response(source, { headers: this.headers })[method]()
         }
         let data = args[0]
         if (method === 'json') {

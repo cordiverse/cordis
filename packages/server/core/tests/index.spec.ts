@@ -537,17 +537,20 @@ describe('@cordisjs/server', () => {
     })
 
     it('should keep the content type when a form data body is rewritten as bytes', async () => {
+      let parsed: FormData | undefined
       ctx.std.server.get('/form', async (req, res, next) => {
         const data = new FormData()
         data.append('name', 'value')
         res.formData(data)
         res.bytes(await res.bytes())
+        parsed = await res.formData()
       })
       await sleep()
 
       const res = await fetch(`${url}/form`)
       const data = await res.formData()
       expect(data.get('name')).to.equal('value')
+      expect(parsed?.get('name')).to.equal('value')
     })
 
     it('should keep a file entry with an empty filename', async () => {
@@ -569,6 +572,21 @@ describe('@cordisjs/server', () => {
   describe('response headers', () => {
     beforeEach(async () => {
       ({ ctx, url } = await setup())
+    })
+
+    it('should read a streamed body as a blob with the response media type', async () => {
+      let blob: Blob | undefined
+      ctx.std.server.get('/blob', async (req, res) => {
+        res.headers.set('content-type', 'application/octet-stream')
+        res.body = new Blob(['content']).stream()
+        blob = await res.blob()
+      })
+      await sleep()
+
+      const res = await fetch(`${url}/blob`)
+      expect(await res.text()).to.equal('content')
+      expect(blob?.type).to.equal('application/octet-stream')
+      expect(await blob?.text()).to.equal('content')
     })
 
     it('should set custom response headers', async () => {
