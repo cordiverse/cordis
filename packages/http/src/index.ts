@@ -430,8 +430,8 @@ export class Http extends Service.define({
   }
 
   private defaultDecoder(response: Response) {
-    const type = response.headers.get('content-type')?.toLowerCase()
-    if (type?.startsWith('application/json')) {
+    const type = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase()
+    if (type === 'application/json' || (type?.startsWith('application/json') && type.endsWith('+json'))) {
       return response.json()
     } else if (type?.startsWith('text/')) {
       return response.text()

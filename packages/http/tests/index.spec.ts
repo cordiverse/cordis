@@ -206,6 +206,16 @@ describe('defaultDecoder', () => {
 
   afterEach(() => ctx.fiber.dispose())
 
+  it('returns JSON text sequences as bytes', async () => {
+    const data = await ctx.std.http.get('data:application/json-seq,%1E1%0A%1E2%0A')
+    expect(data).to.be.instanceOf(ArrayBuffer)
+    expect(new TextDecoder().decode(data)).to.equal('\x1e1\n\x1e2\n')
+  })
+
+  it('decodes JSON Patch documents with media type parameters', async () => {
+    expect(await ctx.std.http.get('data:application/json-patch+json;charset=utf-8,[]')).to.deep.equal([])
+  })
+
   it('matches media types case-insensitively', async () => {
     expect(await ctx.std.http.get('data:Application/JSON;charset=utf-8,{"ok":true}')).to.deep.equal({ ok: true })
     expect(await ctx.std.http.get('data:Text/Plain;charset=utf-8,hello')).to.equal('hello')
