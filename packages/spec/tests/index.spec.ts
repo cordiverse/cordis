@@ -411,11 +411,7 @@ describe('Spec', () => {
       }, { Config: numberConfig })
 
       const located: [readonly PropertyKey[], number | undefined][] = []
-      let initialState: FiberState | undefined
       const hosted = withHost(root, {
-        report(type, fiber) {
-          if (type === 'apply') initialState = fiber.state
-        },
         locate(_spec, path, offset) {
           located.push([path, offset])
           return { filename: '/app/cordis.yml', line: 5, column: 3 }
@@ -429,8 +425,6 @@ describe('Spec', () => {
       })
       await spec
       const inner = innerOf(spec)!
-
-      expect(initialState).toBe(FiberState.LOADING)
 
       // invalid inner config is relocated and logged while keeping the previous innerFiber running
       located.length = 0
@@ -736,6 +730,33 @@ describe('Spec', () => {
   })
 
   describe('lifecycle ownership, self-changes, and reporting', () => {
+    it('reports the inner fiber before a component disposes itself during startup', async () => {
+      const reports: string[] = []
+      const hosted = withHost(root, { report(type) { reports.push(type) } })
+      modules.worker = (ctx: Context) => { ctx.fiber.dispose() }
+      const { spec } = await mount(hosted, { name: 'worker' })
+      await spec
+      expect(reports).toEqual(['apply', 'unload'])
+      expect(spec.config.disabled).toBe(true)
+      expect(innerOf(spec)).toBeUndefined()
+    })
+
+    it.each(['fiber', 'spec'])('handles an update from the %s during component startup', async (source) => {
+      let update!: Promise<void>
+      const received: unknown[] = []
+      modules.worker = (ctx: Context) => {
+        ctx.fiber.on('update', config => { received.push(config) })
+        const config = { value: 2 }
+        update = source === 'fiber' ? ctx.fiber.update(config) : ctx[Spec.key]!.update({ name: 'worker', config })
+      }
+      const { spec } = await mount(root, { name: 'worker', config: { value: 1 } })
+      await spec
+      await update
+      expect(received).toEqual([{ value: 2 }])
+      expect(spec.config.config).toEqual({ value: 2 })
+      expect(spec.fiber?.config).toEqual({ value: 2 })
+    })
+
     it('commits component self-update and self-disposal, reports identical Fiber instance, and waits for teardown', async () => {
       const committed: SpecConfig[] = []
       const reports: [string, Fiber][] = []
@@ -1313,13 +1334,18 @@ describe('Spec', () => {
       const { spec } = await mount(root, { name: 'worker', inject: ['dep'] })
       await spec
       await root.provide(['settings'], (ctx) => { ctx.settings = { value: 42 } })
-      await root.provide(['dep'], (ctx) => { ctx.dep = {} })
-      await spec.update({
-        name: 'worker',
-        inject: ['settings'],
-        disabled: { __jsExpr: '!settings.value' },
-        config: { value: { __jsExpr: 'settings.value' } },
+      const importer = getImporter()
+      setImporter(async () => {
+        setImporter(importer)
+        await spec.update({
+          name: 'worker',
+          inject: ['settings'],
+          disabled: { __jsExpr: '!settings.value' },
+          config: { value: { __jsExpr: 'settings.value' } },
+        })
+        return { default: apply }
       })
+      await root.provide(['dep'], (ctx) => { ctx.dep = {} })
       await spec
       expect(errors).toHaveLength(0)
       expect(apply.mock.calls).toHaveLength(1)
@@ -1406,7 +1432,7 @@ describe('Spec', () => {
       expect(seen).toEqual([2])
     })
 
-    it('applies an update that arrives while the outer fiber loads', async () => {
+    it('switches components while the initial import is pending', async () => {
       const a = mock.fn()
       const b = mock.fn()
       modules.a = a
@@ -1423,7 +1449,7 @@ describe('Spec', () => {
       const { spec } = await mount(root, { name: 'a', inject: ['dep'] })
       await spec
 
-      // the outer fiber has applied, which imports `a`, but has not finished loading
+      // The outer fiber has started importing `a`, but the import is still blocked.
       await root.provide(['dep'], (ctx) => { ctx.dep = {} })
       await entered.promise
       void spec.update({ name: 'b', inject: ['dep'] })
@@ -1904,13 +1930,15 @@ describe('Spec', () => {
     }
 
     it('reports a transition while the fiber that declares the services of inject loads', async () => {
-      modules.worker = () => {}
       const { spec } = await mount(root, { name: 'worker', inject: ['dep'] })
       await spec
       expect(spec.state).toBe(FiberState.PENDING)
 
+      setImporter(async () => {
+        expectTransition(spec)
+        return { default: () => {} }
+      })
       await root.provide(['dep'], (ctx) => { ctx.dep = {} })
-      expectTransition(spec)
       await spec
       expect(spec.state).toBe(FiberState.ACTIVE)
     })
@@ -2001,6 +2029,20 @@ describe('Spec', () => {
   })
 
   describe('evaluate()', () => {
+    it('uses the declared dependencies as soon as the initial import starts', async () => {
+      root.provide(['dep'], ctx => { ctx.dep = { value: 42 } })
+      let attached!: Spec
+      const hosted = withHost(root, { attach(spec) { attached = spec } })
+      let value: unknown
+      setImporter(async () => {
+        value = attached.evaluate('dep.value')
+        return { default: () => {} }
+      })
+      const { spec } = await mount(hosted, { name: 'worker', inject: ['dep'] })
+      await spec
+      expect(value).toBe(42)
+    })
+
     it('evaluates in the context of the services of inject', async () => {
       modules.worker = () => {}
       const { spec } = await mount(root, { name: 'worker', inject: ['dep'] })

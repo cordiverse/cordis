@@ -208,6 +208,17 @@ describe('fiber.dispose()', () => {
     expect(await settled).toEqual({ state: FiberState.DISPOSED })
   })
 
+  it('allows a component to dispose itself during its initial execution', async () => {
+    const cleanup = mock.fn()
+    const fiber = new Context().use((ctx) => {
+      ctx.fiber.dispose()
+      return cleanup
+    })
+    expect(fiber.state).toBe(FiberState.UNLOADING)
+    expect((await fiber.settle()).state).toBe(FiberState.DISPOSED)
+    expect(cleanup.mock.calls).toHaveLength(1)
+  })
+
   it('keeps the active dispose sequence stable', async () => {
     const root = new Context()
     const fiber = root.use(() => {})
@@ -348,6 +359,26 @@ describe('fiber.restart()', () => {
 })
 
 describe('Fiber: lifecycle states', () => {
+  it('exposes inertia during synchronous loads and updates without delaying settlement', async () => {
+    const phases: [FiberState, Promise<void> | undefined][] = []
+    const fiber = new Context().use((ctx) => {
+      phases.push([ctx.fiber.state, ctx.fiber.inertia])
+      ctx.fiber.on('update', () => {
+        phases.push([ctx.fiber.state, ctx.fiber.inertia])
+      })
+    })
+    expect(fiber.state).toBe(FiberState.ACTIVE)
+    expect(fiber.inertia).toBeUndefined()
+    const update = fiber.update({})
+    expect(fiber.state).toBe(FiberState.ACTIVE)
+    expect(fiber.inertia).toBeUndefined()
+    expect(phases).toEqual([
+      [FiberState.LOADING, expect.any(Promise)],
+      [FiberState.UPDATING, expect.any(Promise)],
+    ])
+    await Promise.all([update, phases[0][1], phases[1][1]])
+  })
+
   it('reports isLive and isReady across lifecycle states and disposal during UPDATING', async () => {
     const root = new Context()
     const loadGate = Promise.withResolvers<void>()
@@ -519,6 +550,27 @@ describe('Fiber: lifecycle states', () => {
 })
 
 describe('Fiber: registration', () => {
+  it('calls create once after registration and before validation even with missing dependencies', async () => {
+    const root = new Context()
+    const events: string[] = []
+    const component = { inject: ['foo'], apply() { events.push('apply') } }
+    const fiber = root.use(component, undefined, {
+      create() {
+        if (root[Context.components].get(component)?.has(this)) events.push('create')
+      },
+      config(raw, validate) {
+        events.push('validate')
+        return validate(raw)
+      },
+    })
+    expect(events).toEqual(['create', 'validate'])
+    root.provide(['foo'], () => {})
+    fiber.restart()
+    await fiber
+    expect(events).toEqual(['create', 'validate', 'apply', 'apply'])
+    await root.fiber.dispose()
+  })
+
   it('emits internal/fiber after registry membership changes and before status transitions', async () => {
     const root = new Context()
     const events: (
@@ -691,6 +743,58 @@ describe('Fiber: service changes', () => {
     expect(values).to.deep.equal([1, 2])
   })
 
+  it('does not acquire a staged service while its withdrawal is queued', async () => {
+    const root = new Context()
+    const bar = root.provide(['bar'], ctx => { ctx.bar = 2 })
+    root.inject(['foo'], () => { bar.dispose() })
+    const apply = vi.fn()
+    root.inject(['bar', 'foo'], apply)
+    root.provide(['foo'], ctx => { ctx.foo = 1 })
+    expect(bar.isReady).toBe(false)
+    expect(apply).not.toHaveBeenCalled()
+    await root.fiber.dispose()
+  })
+
+  it('skips ACTIVE when a committed dependency starts unloading during apply', async () => {
+    const root = new Context()
+    const bar = root.provide(['bar'], () => {})
+    const consumer = root.inject(['foo', 'bar'], () => { bar.dispose() })
+    const states: FiberState[] = []
+    root[Context.events].on('internal/status', (fiber) => {
+      if (fiber === consumer) states.push(fiber.state)
+    })
+    root.provide(['foo'], () => {})
+    expect(states).toEqual([FiberState.LOADING, FiberState.UNLOADING])
+    await root.fiber.dispose()
+  })
+
+  it.each(['loading', 'active'])('skips the update chain of a %s consumer while withdrawal is queued', async (state) => {
+    const root = new Context()
+    const bar = root.provide(['bar'], () => {})
+    const listener = vi.fn(async () => {})
+    let update!: Promise<void>
+    const consumer = root.inject(state === 'loading' ? ['foo', 'bar'] : ['bar'], (ctx) => {
+      ctx.fiber.on('update', listener)
+      if (state === 'loading') {
+        bar.dispose()
+        update = ctx.fiber.update(1)
+      }
+    })
+    if (state === 'active') {
+      root.inject(['foo'], () => {
+        bar.dispose()
+        update = consumer.update(1)
+      })
+    }
+    root.provide(['foo'], () => {})
+    expect(consumer.state).toBe(FiberState.UNLOADING)
+    expect(listener).not.toHaveBeenCalled()
+    await update
+    expect(consumer.config).toBe(1)
+    expect(consumer.state).toBe(FiberState.PENDING)
+    await root.fiber.dispose()
+  })
+
   it('finishes the same load when a held service recovers before commit', async () => {
     const root = new Context()
     let available = true
@@ -710,9 +814,9 @@ describe('Fiber: service changes', () => {
     await started.promise
     const signal = fiber.signal
     available = false
-    root[Context.services].notifyInjectors(['foo'], () => true)
+    root[Context.services].notify(['foo'], { inject: () => true })
     available = true
-    root[Context.services].notifyInjectors(['foo'], () => true)
+    root[Context.services].notify(['foo'], { inject: () => true })
     gate.resolve()
     await fiber
     expect(signal.aborted).toBe(false)

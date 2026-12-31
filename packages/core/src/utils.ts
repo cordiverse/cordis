@@ -119,7 +119,8 @@ export const symbols = {
   resolveIntercept: Symbol.for('cordis.resolveIntercept') as typeof Service.resolveIntercept,
 }
 
-function isThenable(value: unknown): value is PromiseLike<unknown> {
+/** @internal */
+export function isThenable(value: unknown): value is PromiseLike<unknown> {
   return isObject(value) && typeof (value as PromiseLike<unknown>).then === 'function'
 }
 

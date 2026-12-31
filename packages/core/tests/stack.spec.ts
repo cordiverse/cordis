@@ -17,7 +17,8 @@ describe('component error stacks', () => {
       const previous = Error.stackTraceLimit
       try {
         Error.stackTraceLimit = 1
-        return ctx.use(fail)
+        // Limit the registration stack, not the stack of the component error.
+        return ctx.use(fail, undefined, { async config() {} })
       } finally {
         Error.stackTraceLimit = previous
       }

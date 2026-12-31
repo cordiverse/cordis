@@ -88,13 +88,10 @@ class ServiceIndex {
     if (fibers?.delete(fiber) && !fibers.size) delete this._fibers[name]
   }
 
-  // Snapshot all candidates before a notification can change the index.
-  collect(names: readonly string[]) {
-    const fibers = new Set<Fiber>()
+  forEach(names: readonly string[], callback: (fiber: Fiber, name: string) => void) {
     for (const name of names) {
-      for (const fiber of this._fibers[name] ?? []) fibers.add(fiber)
+      for (const fiber of this._fibers[name] ?? []) callback(fiber, name)
     }
-    return fibers
   }
 }
 
@@ -176,6 +173,7 @@ export class ServiceRegistry {
   readonly _injectors = new ServiceIndex()
   /** @internal */
   readonly _providers = new ServiceIndex()
+  private _queue?: Set<Fiber>
 
   /** @internal */
   _getImpl(ctx: Context, name: string): Impl | undefined {
@@ -187,22 +185,6 @@ export class ServiceRegistry {
   _setCompat(ctx: Context, name: string, value: any, check?: () => boolean) {
     ctx.set(name, value)
     this.store[ctx[symbols.isolate][name]].check = check
-  }
-
-  /**
-   * Re-evaluate injections of `names` selected by `filter`.
-   * @experimental
-   */
-  notifyInjectors(names: readonly string[], filter: (ctx: Context, name: string) => boolean) {
-    for (const fiber of this._injectors.collect(names)) fiber._notifyInject(names, filter)
-  }
-
-  /**
-   * Re-evaluate provisions of `names` selected by `filter`.
-   * @experimental
-   */
-  notifyProviders(names: readonly string[], filter: (ctx: Context, name: string) => boolean) {
-    for (const fiber of this._providers.collect(names)) fiber._notifyProvide(names, filter)
   }
 
   /** @internal */
@@ -230,5 +212,58 @@ export class ServiceRegistry {
     if (store[impl.isolate] !== impl) return false
     delete store[impl.isolate]
     return true
+  }
+
+  /**
+   * Re-evaluate service declarations selected by `provide` and `inject` after a
+   * change to the registry or isolation realms.
+   *
+   * - All selected declarations are checked before any affected fiber advances;
+   *   pass both `provide` and `inject` in one call when they depend on the same change.
+   * - Predicates must not throw, change the registry or fiber states, or call `notify()`.
+   * - Affected fibers advance synchronously; service publication is queued and
+   *   flushed by the outermost batch in FIFO order.
+   * @experimental
+   */
+  notify(names: readonly string[], { provide, inject }: {
+    provide?: (ctx: Context, name: string) => boolean
+    inject?: (ctx: Context, name: string) => boolean
+  }) {
+    const affected = new Set<Fiber>()
+    if (provide) {
+      this._providers.forEach(names, (fiber, name) => {
+        if (provide(fiber.ctx, name) && fiber._stageProvide(name)) affected.add(fiber)
+      })
+    }
+    if (inject) {
+      this._injectors.forEach(names, (fiber, name) => {
+        if (inject(fiber.ctx, name) && fiber._stageInject(name)) affected.add(fiber)
+      })
+    }
+    if (!affected.size) return
+    this._batch(() => {
+      for (const fiber of affected) fiber._reconcile()
+    })
+  }
+
+  /** @internal */
+  _enqueue(fiber: Fiber) {
+    this._batch(queue => queue.add(fiber))
+  }
+
+  private _batch(callback: (queue: Set<Fiber>) => void) {
+    if (this._queue) return callback(this._queue)
+    const queue = this._queue = new Set<Fiber>()
+    try {
+      callback(queue)
+      // Set iteration visits additions. Remove each fiber before publishing
+      // so a change during notification can enqueue it again.
+      for (const fiber of queue) {
+        queue.delete(fiber)
+        fiber._publish()
+      }
+    } finally {
+      this._queue = undefined
+    }
   }
 }
