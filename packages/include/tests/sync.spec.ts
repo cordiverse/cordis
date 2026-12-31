@@ -471,4 +471,18 @@ describe('Include sync', () => {
 
     expect((await app.read())[0].config.value).toBe(2)
   }, 10000)
+
+  it('flushes patch-owned changes on dispose', async () => {
+    const inner = 'tmp-sync-inner-dispose.yml'
+    const innerText = dump([component('a', 1)])
+    const app = await nest('tmp-sync-outer-dispose.yml', inner, innerText, [{ id: 'a', config: { tag: 'a', value: 1 } }])
+
+    app.inc().update('a', { config: { tag: 'a', value: 2 } })
+    await app.dispose()
+
+    expect(await app.text(inner)).toBe(innerText)
+    const [entry] = await app.read()
+    expect(entry.config.patches).toEqual(raw([{ id: 'a', config: { tag: 'a', value: 2 } }]))
+    expect(app.logs('error')).toEqual([])
+  }, 10000)
 })

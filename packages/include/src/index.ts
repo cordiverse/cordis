@@ -267,6 +267,8 @@ export class Include implements SpecHost {
   private _seq = 0
   /** `stop()` has begun, and the root group is not reconciled anymore. */
   private _disposed = false
+  /** The declaration that created this include, kept after `Spec.key` is cleared on unload. */
+  private _spec?: Spec
 
   private _rootFiber?: Fiber
   /** Incremented on each update of the root group. */
@@ -286,6 +288,8 @@ export class Include implements SpecHost {
     const ext = extname(this.url.pathname)
     if (!types[ext]) throw new Error(`extension "${ext}" not supported`)
     this.type = types[ext]
+    // `Spec` clears `Spec.key` before this include stops, so the declaration is kept here
+    this._spec = ctx.get('spec')
     // on the context of the fiber, so that `fiber.ctx[Spec.hostKey]` reads it
     ctx[Spec.hostKey] = this
     this.ctx = ctx.intercept('std:fs', { baseUrl: new URL('.', this.url).href })
@@ -319,7 +323,7 @@ export class Include implements SpecHost {
     const fiber = this.ctx.use(Group, [], {
       getStack: this.ctx.fiber.options.getStack,
     }).ctx.fiber
-    // the root group is disposed by `stop()`, after the pending changes are written
+    // the root group is disposed by `stop()`, before the pending changes are written
     this.ctx.fiber.leak(fiber.dispose)
     this._rootFiber = fiber
     this._scheduleApply()
@@ -328,13 +332,15 @@ export class Include implements SpecHost {
 
   private async stop() {
     this._disposed = true
+    // Nested includes commit patch-owned changes while they unload, so the
+    // root group is disposed before the last write of this file.
+    await this._rootFiber?.dispose()
     // the last attempt for the changes that a failed write left in the journal
     if (this.journal.size) {
       this.dirtyWrite = true
       this._drain()
     }
     await this.flush()
-    await this._rootFiber?.dispose()
   }
 
   /**
@@ -379,7 +385,9 @@ export class Include implements SpecHost {
   /** @experimental */
   commit(spec: Spec, patch: Partial<SpecConfig>) {
     const id = spec.config.id
-    if (!id || this._specs.get(id) !== spec) return
+    if (!id) return
+    // Unload detaches the spec before the nested include writes its patches back.
+    if (this._specs.get(id) !== spec && !(this._disposed && spec.host === this)) return
     const flat = this._flatten().get(id)
     if (!flat) return
     merge(this.journal, id, { kind: 'upsert', created: false, parent: undefined, position: flat.position, changes: patch })
@@ -813,7 +821,13 @@ export class Include implements SpecHost {
           this.dirtyWrite = true
         }
       }
-      if (this._scheduleApply(patches)) this._persistPatches(patches)
+      if (this._disposed) {
+        // The tree is unloading, but a patch-owned change still has to reach
+        // the outer declaration.
+        this._persistPatches(patches)
+      } else if (this._scheduleApply(patches)) {
+        this._persistPatches(patches)
+      }
     }
 
     // nothing for the file itself
@@ -849,7 +863,14 @@ export class Include implements SpecHost {
   private _persistPatches(patches: PatchOptions[]) {
     const fiber = this.ctx.fiber
     const raw = fiber.config
-    fiber.update({ ...raw, patches: isRawValue(raw?.patches) ? { __rawValue: patches } : patches })
+    const config = { ...raw, patches: isRawValue(raw?.patches) ? { __rawValue: patches } : patches }
+    // `Fiber.dispose` marks the fiber disposed before this include stops, so
+    // shutdown cannot persist through `fiber.update()`.
+    if (fiber.isDisposed) {
+      this._spec?.host.commit?.(this._spec, { config })
+      return
+    }
+    fiber.update(config)
   }
 
   /**
