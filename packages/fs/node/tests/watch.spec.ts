@@ -154,6 +154,28 @@ describe('Fs', () => {
       expect([...new Set(seen)]).to.deep.equal([path])
     }, 15000)
 
+    it('does not report a directory as the modified file it replaced', async () => {
+      const path = write('kind/entry.txt')
+      const ctx = await setup()
+      const seen: string[] = []
+      await watch(ctx, resolve(fixture, 'kind'), (filename) => { seen.push(filename) })
+
+      // control: a write to the file is reported, so a later silence means
+      // something
+      await touch(path, () => seen.length > 0)
+      // let the trailing change from touch land before taking the baseline
+      await new Promise<void>((r) => setTimeout(r, 200))
+      const before = seen.length
+
+      // both calls run before chokidar re-stats the path, so the event carries
+      // the stats of a directory
+      rmSync(path)
+      mkdirSync(path, { recursive: true })
+      await new Promise<void>((r) => setTimeout(r, 600))
+
+      expect(seen.length, 'a directory is not a modified file').toBe(before)
+    }, 15000)
+
     it.runIf(process.platform === 'win32')('matches paths that differ in case on Windows', async () => {
       const path = write('case.txt')
       const ctx = await setup()
