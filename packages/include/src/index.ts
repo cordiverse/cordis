@@ -50,6 +50,9 @@ export interface ConfigIssue {
   location?: SourceLocation
 }
 
+/** How long after a change to read once more, for a write the throttle never reported. */
+const CONFIRM = 60
+
 /**
  * Error thrown when reading, parsing or validating an included configuration file fails.
  * @experimental
@@ -298,7 +301,19 @@ export class Include implements SpecHost {
     })
 
     if (config.watch) {
-      ctx.std.fs.watch(this.url).on('change', () => this.refresh())
+      let timer: NodeJS.Timeout | undefined
+      this.ctx.effect(() => () => clearTimeout(timer))
+      ctx.std.fs.watch(this.url).on('change', () => {
+        // chokidar keeps one `change` per path per 50 ms, so a second write inside that window
+        // is never reported. Read at once and once more after the window: the first read covers
+        // the event, the second covers the swallowed write.
+        this.refresh()
+        clearTimeout(timer)
+        timer = setTimeout(() => {
+          timer = undefined
+          this.refresh()
+        }, CONFIRM)
+      })
     }
   }
 
