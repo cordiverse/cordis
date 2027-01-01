@@ -69,7 +69,7 @@ The diagram below illustrates the transitions between these states. Two groups o
 
 The states divide into **settled** states (solid borders in the diagram above) and **inertial** states (dashed borders). A settled fiber has no lifecycle transition in progress, whereas an inertial fiber is actively transitioning and may move directly into another inertial state before settling.
 
-Use `await fiber` to wait for all inertial phases to finish when you need the component to be active:
+Use `await fiber` to wait for the fiber to settle when you need the component to be active:
 
 ```ts twoslash
 import { Context, Service } from 'cordis'
@@ -128,7 +128,7 @@ Before disposal, how a fiber handles an update depends on its state:
 - `VALIDATING`: a valid request can replace the pending configuration before loading begins.
 - `ACTIVE`: an accepted request or an asynchronous validation starts `UPDATING` while the current configuration and services remain available; a request that fails validation synchronously is rejected without leaving `ACTIVE`.
 - `UPDATING`: only an accepted request dispatches `update`; if all pending requests fail validation, the fiber returns to `ACTIVE` without dispatching `update`. Requests submitted while listeners are running are validated immediately, but acceptance waits for the listeners to finish.
-- `LOADING` or `UNLOADING`: validation starts immediately, but acceptance waits for the phase to end.
+- `LOADING` or `UNLOADING`: validation starts immediately, but acceptance waits for loading or unloading to finish.
 - `PENDING`: validation runs without leaving `PENDING`; an accepted configuration is stored until all service requirements are met.
 - `FAILED`: an asynchronous validation transitions the fiber to `VALIDATING` when all service requirements are met; a request that fails validation synchronously is rejected without leaving `FAILED`. Accepting a request clears the failure and moves the fiber to `LOADING` or `PENDING`, depending on whether all service requirements are met.
 

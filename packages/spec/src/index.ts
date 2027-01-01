@@ -54,7 +54,10 @@ export interface SpecHost {
   ctx: Context.Inject<'std:fs'>
   /** Locate a value (or an offset inside a JS expression) of the declaration of `spec` in its source. */
   locate?(spec: Spec, path: readonly PropertyKey[], offset?: number): SourceLocation | undefined
-  /** Report a lifecycle step of the inner fiber of `spec`. */
+  /**
+   * Report a lifecycle step of the inner fiber of `spec`. The `apply` report
+   * precedes initial validation and execution. Must not change the fiber's state.
+   */
   report?(type: 'apply' | 'reload' | 'unload', fiber: Fiber, spec: Spec): void
   /**
    * Persist a change written back by the component of `spec`:
@@ -422,14 +425,20 @@ export class Spec {
       new SpecRuntime(this.ctx)
       return
     }
-    this._outerFiber = this.ctx.use({
+    const spec = this
+    this.ctx.use({
       name: 'spec:inner',
       inject: this._inject,
-      apply: (ctx: Context) => {
+      apply(ctx: Context) {
         const runtime = new SpecRuntime(ctx)
         return () => runtime.dispose()
       },
-    }, undefined, { getStack: this._getStack }).ctx.fiber
+    }, undefined, {
+      getStack: this._getStack,
+      create() {
+        spec._outerFiber = this
+      },
+    })
   }
 
   private _stop() {
@@ -497,22 +506,22 @@ export class Spec {
     }
 
     // step 5: notify providers and injectors across the updated boundary.
-    const changed = Object.keys(diff)
-    // If the owner moved, only requests left behind lost their blocker.
-    // Otherwise, reconcile providers that crossed the boundary.
-    ctx[Context.services].notifyProviders(changed, (ctx, name) => {
-      const [from, , moved] = diff[name]
-      return moved
-        ? ctx[Context.isolate][name] === from
-        : within(ctx[Context.isolate], oldMap, name)
-    })
-
-    // Only injectors that moved separately from the implementation
-    // can resolve a different service. The map was swapped in place.
-    ctx[Context.services].notifyInjectors(changed, (ctx, name) => {
-      const [from, to, moved] = diff[name]
-      const map = ctx[Context.isolate]
-      return (map[name] === from || map[name] === to) && within(map, oldMap, name) !== moved
+    ctx[Context.services].notify(Object.keys(diff), {
+      provide(ctx, name) {
+        // If the owner moved, only requests left behind lost their blocker.
+        // Otherwise, reconcile providers that crossed the boundary.
+        const [from, , moved] = diff[name]
+        return moved
+          ? ctx[Context.isolate][name] === from
+          : within(ctx[Context.isolate], oldMap, name)
+      },
+      inject(ctx, name) {
+        // Only injectors that moved separately from the implementation
+        // can resolve a different service. The map was swapped in place.
+        const [from, to, moved] = diff[name]
+        const map = ctx[Context.isolate]
+        return (map[name] === from || map[name] === to) && within(map, oldMap, name) !== moved
+      },
     })
   }
 

@@ -52,7 +52,7 @@ export class Group {
   }
 
   /** The spec fiber of each child, by `id`. */
-  private _children = new Map<string, Fiber<Spec>>()
+  private _children = new Map<string, Fiber>()
   /** The unloading of the spec fibers of the removed children. */
   private _dying = new Set<Promise<unknown>>()
   /** Incremented on every reconciliation and write-back. */
@@ -88,7 +88,7 @@ export class Group {
       ids.add(decl.id!)
       const fiber = this._children.get(decl.id!)
       if (!fiber) {
-        this._children.set(decl.id!, this._create(decl))
+        this._create(decl)
       } else if (!deepEqual(prev.get(decl.id!), decl)) {
         fiber.update(decl)
       }
@@ -108,8 +108,11 @@ export class Group {
   private _create(decl: SpecConfig) {
     const group = this
     const id = decl.id!
-    return this.ctx.isolate('spec').use(Spec, decl, {
+    this.ctx.isolate('spec').use(Spec, decl, {
       getStack: this.ctx.fiber.options.getStack,
+      create() {
+        group._children.set(id, this)
+      },
       commit(next: SpecConfig) {
         // a child that has been removed or replaced is not written back
         if (group._children.get(id) !== this) return

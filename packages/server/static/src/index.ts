@@ -188,7 +188,7 @@ const Static = Component.define({
           return new Response(null, {
             status: 301,
             statusText: 'Moved Permanently',
-            headers: { Location: req.path + '/' },
+            headers: { Location: req.path + '/' + req.url.slice(req.path.length) },
           })
         }
       }

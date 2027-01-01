@@ -165,6 +165,43 @@ describe('Spec: isolate', () => {
     })
   })
 
+  describe('batched isolation changes', () => {
+    it('does not start a provider with stale dependencies when isolation removes its blocker', async () => {
+      root.provide(['dep', 'bar'], ctx => { ctx.dep = 1 })
+      const apply = mock.fn()
+      modules.worker = { inject: ['dep'], provide: ['bar'], apply }
+      const { spec } = await mount({ name: 'worker' })
+      await spec
+      expect(spec.snapshot).toEqual({ state: FiberState.PENDING, inject: [], provide: ['bar'] })
+
+      await spec.update({ name: 'worker', isolate: { dep: true, bar: true } })
+      await spec
+      expect(spec.snapshot).toEqual({ state: FiberState.PENDING, inject: ['dep'], provide: [] })
+      expect(apply.mock.calls).toHaveLength(0)
+
+      await spec.update({ name: 'worker', isolate: { bar: true } })
+      await spec
+      expect(apply.mock.calls).toHaveLength(1)
+    })
+
+    it('advances both providers before publishing a service made available by isolation', async () => {
+      root.provide(['bar', 'dep'], ctx => { ctx.dep = 1 })
+      modules.workers = (ctx: Context) => {
+        ctx.use({ provide: ['bar', 'extra'], apply(child) { child.set('extra', 1) } })
+        ctx.use({ inject: ['dep'], provide: ['out'], apply(child) { child.set('out', 2) } })
+      }
+      const { spec } = await mount({ name: 'workers' })
+      await spec
+      const apply = mock.fn()
+      const consumer = root.use({ inject: ['extra', 'out'], apply })
+      expect(consumer.snapshot).toMatchObject({ state: FiberState.PENDING, inject: ['extra'] })
+
+      await spec.update({ name: 'workers', isolate: { bar: true, dep: true } })
+      expect(consumer.snapshot).toMatchObject({ state: FiberState.PENDING, inject: ['out'] })
+      expect(apply.mock.calls).toHaveLength(0)
+    })
+  })
+
   describe('realms', () => {
     it('resolves services through local and global realms', async () => {
       await mount({

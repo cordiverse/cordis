@@ -242,8 +242,14 @@ export class SpecRuntime {
     const evalCtx = this.ctx
     const innerCtx = Context.extend(evalCtx, { [Context.intercept]: this._intercept })
     this._latestConfig = this.config.config
-    const fiber = spec['_innerFiber'] = innerCtx.use(component, this._latestConfig, {
+    innerCtx.use(component, this._latestConfig, {
       getStack: spec['_getStack'],
+      create() {
+        // Updates during component startup must target the fiber, not the import.
+        spec['_innerFiber'] = this
+        self._importTask = undefined
+        self._report('apply', this)
+      },
       config(config, validate) {
         const isDeclared = Object.is(config, self._latestConfig)
         const locate = isDeclared ? spec['_locate'] : undefined
@@ -291,6 +297,5 @@ export class SpecRuntime {
         return self._commit({ disabled: true })
       },
     })
-    this._report('apply', fiber)
   }
 }
