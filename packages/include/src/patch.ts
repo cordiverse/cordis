@@ -123,6 +123,9 @@ export function applyPatches(data: SpecConfig[], patches: PatchOptions[], warn: 
 
     if (insert) {
       if (id && !target) return warn('patch insert: entry %C not found', id)
+      if (name && target && name !== target.name) {
+        return warn('patch insert: name mismatch for %C (expected %C, got %C), skipping', id, target.name, name)
+      }
       const list = target ? members(target) : data
       if (!list) return warn('patch insert: entry %C is not a group', id)
       const clone = structuredClone(insert)
