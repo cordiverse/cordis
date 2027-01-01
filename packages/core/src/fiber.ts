@@ -52,9 +52,9 @@ export const enum FiberState {
   VALIDATING = 'VALIDATING',
   /** Executing the component and its initialization effect. */
   LOADING = 'LOADING',
-  /** Loaded with no configuration update in progress. */
+  /** Loaded and providing its services. */
   ACTIVE = 'ACTIVE',
-  /** Validating or applying a configuration update to the current execution. */
+  /** Validating or applying a configuration update while continuing to provide its services. */
   UPDATING = 'UPDATING',
   /** Waiting for dependent fibers and active tasks, and then reverting registered effects. */
   UNLOADING = 'UNLOADING',
@@ -547,13 +547,12 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   }
 
   /**
-   * Whether this fiber's services are available to new consumers. Readiness starts
-   * when the registry publishes the services and ends as soon as unloading begins.
-   * An active or updating fiber may still be waiting for publication.
+   * Whether this fiber's services are available to new consumers
+   * ({@link FiberState.ACTIVE} or {@link FiberState.UPDATING}).
    * @see https://cordis.dev/guide/cordis/advanced/fiber#liveness-and-readiness
    */
   get isReady() {
-    return this._published && this._isReadyState()
+    return this._state === FiberState.ACTIVE || this._state === FiberState.UPDATING
   }
 
   /**
@@ -710,7 +709,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   }
 
   private _advance(epoch = this._runner.epoch) {
-    // Only a wait for configuration validation can be interrupted.
+    // A wait for configuration validation or publication can be interrupted.
     if (this._inertia && !this._interruptible) {
       // A superseded load or update can stop cooperatively before unloading.
       if (this.isLive && this._runner.epoch !== epoch) this._getController().abort()
@@ -726,13 +725,20 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   /** Advance the lifecycle with an existing execution. */
   private _advanceActive(epoch: number) {
     if (this._runner.epoch !== epoch || this._failure || this._provideDirty || !this._committable()) {
-      this._transition(FiberState.UNLOADING)
       this._unload()
+      if (this._published) {
+        this.ctx[symbols.services]._enqueue(this)
+      }
     } else {
       this._commit(this._staged)
+      if (this._state === FiberState.LOADING) {
+        // Keep the load's inertia until publication, but allow immediate invalidation.
+        this._interruptible = true
+        this.ctx[symbols.services]._enqueue(this)
+        return
+      }
       const validation = this._acceptUpdate()
       if (validation) {
-        this._transition(FiberState.UPDATING)
         this._update(validation.value, epoch)
       } else if (this._pendingUpdates.length) {
         this._transition(FiberState.UPDATING, true)
@@ -740,7 +746,6 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
         this._transition()
       }
     }
-    if (this._published !== this._isReadyState()) this.ctx[symbols.services]._enqueue(this)
   }
 
   /** Advance the lifecycle without an existing execution. */
@@ -759,7 +764,6 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
       this._transition()
     } else {
       this._commit(this._staged)
-      this._transition(FiberState.LOADING)
       this._load(validation.value, this._runner.epoch)
     }
     if (this._released) this.ctx[symbols.services]._enqueue(this)
@@ -786,10 +790,6 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     if (this._validation.status === 'rejected') return this._validation
   }
 
-  private _isReadyState() {
-    return this._state === FiberState.ACTIVE || this._state === FiberState.UPDATING
-  }
-
   private _getState() {
     if (this._disposed) return FiberState.DISPOSED
     if (this._getFailure()) return FiberState.FAILED
@@ -806,6 +806,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   }
 
   private async _load(config: any, epoch: number) {
+    this._transition(FiberState.LOADING)
     try {
       let node: EffectNode | undefined
       const task = this._execute(this._runner, (dispose) => {
@@ -823,6 +824,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   }
 
   private async _unload() {
+    this._transition(FiberState.UNLOADING)
     this._instance = undefined
     // An effect setup that triggered this unload must register its disposer
     // or pending rollback before taking the snapshot.
@@ -863,6 +865,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
 
   /** Dispatch an accepted update to the current execution. */
   private async _update(config: any, epoch: number) {
+    this._transition(FiberState.UPDATING)
     try {
       // The default tail restarts the execution after the chain finishes.
       const task = this._events.cascade(this, 'update', config, () => {
@@ -966,7 +969,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
 
   /** @internal */
   _setProvideCompat(name: string) {
-    if (this._state !== FiberState.LOADING) {
+    if (this._state !== FiberState.LOADING || this._interruptible) {
       throw new Error('cannot infer a service provision outside LOADING')
     }
     this._controller?.signal.throwIfAborted()
@@ -1082,7 +1085,16 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   /** @internal */
   _publish() {
     const services = this.ctx[symbols.services]
-    const ready = this._isReadyState()
+    if (this._state === FiberState.LOADING && this._interruptible) {
+      // A dependency may already be unloading with its withdrawal still queued.
+      if (this._committable()) {
+        this._transition()
+      } else {
+        this._unload()
+      }
+    }
+
+    const ready = this.isReady
     if (this._published !== ready) {
       this._published = ready
       const provisions = this._provisions!
@@ -1111,6 +1123,11 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
           return ctx.fiber !== this && released.get(isolate) === name && !services.store[isolate]
         },
       })
+    }
+
+    // Resume updates deferred during LOADING if publication left the fiber ACTIVE.
+    if (this._state === FiberState.ACTIVE && this._pendingUpdates.length) {
+      this._advanceActive(this._runner.epoch)
     }
   }
 
