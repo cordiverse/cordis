@@ -39,7 +39,6 @@ The diagram below illustrates the transitions between these states. Two groups o
     <line x1="316" y1="36" x2="356" y2="36" marker-end="url(#fiber-arrow)" />
     <line x1="300" y1="166" x2="300" y2="62" marker-end="url(#fiber-arrow)" />
     <line x1="380" y1="54" x2="380" y2="158" marker-end="url(#fiber-arrow)" />
-    <line x1="456" y1="54" x2="456" y2="84" marker-end="url(#fiber-arrow)" />
     <path d="M 476 36 H 592 Q 604 36 604 48 V 84" marker-end="url(#fiber-arrow)" />
     <line x1="520" y1="110" x2="540" y2="110" marker-start="url(#fiber-arrow)" marker-end="url(#fiber-arrow)" />
     <path d="M 604 128 V 172 Q 604 184 592 184 H 404" marker-end="url(#fiber-arrow)" />
@@ -128,7 +127,8 @@ Before disposal, how a fiber handles an update depends on its state:
 - `VALIDATING`: a valid request can replace the pending configuration before loading begins.
 - `ACTIVE`: an accepted request or an asynchronous validation starts `UPDATING` while the current configuration and services remain available; a request that fails validation synchronously is rejected without leaving `ACTIVE`.
 - `UPDATING`: only an accepted request dispatches `update`; if all pending requests fail validation, the fiber returns to `ACTIVE` without dispatching `update`. Requests submitted while listeners are running are validated immediately, but acceptance waits for the listeners to finish.
-- `LOADING` or `UNLOADING`: validation starts immediately, but acceptance waits for loading or unloading to finish.
+- `LOADING`: validation starts immediately, but acceptance waits until the fiber finishes loading and publishes its services in `ACTIVE`.
+- `UNLOADING`: validation starts immediately, but acceptance waits for unloading to finish.
 - `PENDING`: validation runs without leaving `PENDING`; an accepted configuration is stored until all service requirements are met.
 - `FAILED`: an asynchronous validation transitions the fiber to `VALIDATING` when all service requirements are met; a request that fails validation synchronously is rejected without leaving `FAILED`. Accepting a request clears the failure and moves the fiber to `LOADING` or `PENDING`, depending on whether all service requirements are met.
 

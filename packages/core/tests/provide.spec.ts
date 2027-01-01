@@ -265,7 +265,56 @@ describe('fiber-scoped provision', () => {
 })
 
 describe('service publication', () => {
-  it('publishes only the replacement when a synchronous update restarts an initial load', async () => {
+  it('releases old slots without publishing an unfinished replacement', async () => {
+    const root = new Context()
+    const gate = Promise.withResolvers<void>()
+    const old = { inject: ['missing'], provide: ['a'], apply() {} }
+    const owner = root.use(old)
+    const waiter = root.provide(['a'], () => {})
+    root[Context.components].replace(old, { provide: ['b'], apply() { return gate.promise } })
+    expect(waiter.isReady).toBe(true)
+    expect(owner.state).toBe(FiberState.LOADING)
+    gate.resolve()
+    await owner
+    await root.fiber.dispose()
+  })
+
+  it('defers updates but allows a queued load to unload immediately', async () => {
+    const root = new Context()
+    const states: FiberState[] = []
+    let update!: Promise<void>
+    root.inject(['foo'], () => {
+      const fiber = root.provide(['a'], () => {})
+      update = fiber.update({})
+      states.push(fiber.state)
+      fiber.dispose()
+      states.push(fiber.state)
+    })
+    root.provide(['foo'], () => {})
+    expect(states).toEqual([FiberState.LOADING, FiberState.UNLOADING])
+    await expect(update).rejects.toMatchObject({ code: 'DISPOSED' })
+    await root.fiber.dispose()
+  })
+
+  it('skips publication if a dependency is already unloading before its withdrawal is delivered', async () => {
+    const root = new Context()
+    const dependency = root.provide(['bar'], () => {})
+    const apply = vi.fn()
+    const events: unknown[] = []
+    root[Context.events].on('internal/service', (name, value) => {
+      if (name === 'a') events.push(value)
+    })
+    root.inject(['foo'], () => {
+      root.use({ inject: ['bar'], provide: ['a'], apply })
+      dependency.dispose()
+    })
+    root.provide(['foo'], () => {})
+    expect(apply).toHaveBeenCalledOnce()
+    expect(events).toEqual([])
+    await root.fiber.dispose()
+  })
+
+  it('publishes the initial load before a synchronous update restarts it', async () => {
     const root = new Context()
     const gate = Promise.withResolvers<void>()
     const events: unknown[] = []
@@ -283,21 +332,20 @@ describe('service publication', () => {
     gate.resolve()
     await update
     await provider
-    expect(events).toEqual([2])
-    expect(values).toEqual([2])
+    expect(events).toEqual([1, undefined, 2])
+    expect(values).toEqual([1, 2])
     await root.fiber.dispose()
   })
 
-  it('publishes a provider when the update following its load suspends', async () => {
+  it('notifies consumers before dispatching a queued asynchronous update', async () => {
     const root = new Context()
     const load = Promise.withResolvers<void>()
     const update = Promise.withResolvers<void>()
-    const seen: unknown[] = []
+    const order: string[] = []
+    root.inject(['foo'], () => { order.push('consumer') })
     const provider = root.provide(['foo'], (ctx) => {
-      ctx.foo = 1
       ctx.fiber.on('update', () => {
-        seen.push(ctx.fiber.isReady, root.get('foo'))
-        root.inject(['foo'], child => { seen.push(ctx.fiber.isReady, child.foo) })
+        order.push('update')
         return update.promise
       })
       return load.promise
@@ -305,9 +353,8 @@ describe('service publication', () => {
     const accepted = provider.update({})
     load.resolve()
     await accepted
+    expect(order).toEqual(['consumer', 'update'])
     expect(provider.state).toBe(FiberState.UPDATING)
-    expect(provider.isReady).toBe(true)
-    expect(seen).toEqual([false, undefined, true, 1])
     update.resolve()
     await provider
     await root.fiber.dispose()
@@ -408,7 +455,7 @@ describe('ServiceRegistry.notify()', () => {
       during = [provider.state, provider.isReady, root.get('a'), consumers.length]
     })
     root.provide(['foo'], () => {})
-    expect(during).toEqual([FiberState.ACTIVE, false, undefined, 0])
+    expect(during).toEqual([FiberState.LOADING, false, undefined, 0])
     expect(provider.isReady).toBe(true)
     expect(root.get('a')).toBe(1)
     expect(consumers).to.have.members(['waiting', 'new'])
