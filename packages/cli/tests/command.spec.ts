@@ -292,6 +292,16 @@ describe('Command Parsing', () => {
       cmd.dispose()
     })
 
+    it.each([/^a$/g, /^a$/y])('should validate each option value independently with %s', (type) => {
+      const cmd = ctx.std.cli.command('opt-regexp-' + type.flags)
+      cmd.option('--tag <value>', { type })
+      const parse = (value: string) => cmd.parse(new Input.String('--tag ' + value)).options['tag']
+      expect(parse('a')).to.equal('a')
+      expect(parse('a')).to.equal('a')
+      expect(() => parse('b')).to.throw()
+      cmd.dispose()
+    })
+
     it('should apply default values', () => {
       const cmd = ctx.std.cli.command('opt-parse-6')
       cmd.option('-p, --port <port:number>', { default: 8080 })

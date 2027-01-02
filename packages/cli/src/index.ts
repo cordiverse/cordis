@@ -180,8 +180,10 @@ export class Cli extends Service.define({
     } else if (typeof type === 'function') {
       return { parse: type }
     } else if (type instanceof RegExp) {
+      const pattern = new RegExp(type)
       const parse = (source: string) => {
-        if (type.test(source)) return source
+        pattern.lastIndex = 0
+        if (pattern.test(source)) return source
         throw new Error()
       }
       return { parse }
