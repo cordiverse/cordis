@@ -321,6 +321,7 @@ export class Http extends Service.define({
   private _events = new EventEmitter<Http.Events>(this.ctx, { label: 'ctx.std.http' })
   private _decoders: Dict = Object.create(null)
   private _proxies: Dict<(url: URL) => Dispatcher> = Object.create(null)
+  private _dispatchers = new Map<string, { factory: (url: URL) => Dispatcher; dispatcher: Dispatcher }>()
 
   ;[Service.init]() {
     this.decoder('json', (raw) => raw.json())
@@ -335,6 +336,13 @@ export class Http extends Service.define({
     this.proxy(['http', 'https'], (url) => {
       return new this.undici.ProxyAgent(url.href)
     })
+
+    this.ctx.effect(() => () => {
+      for (const { dispatcher } of this._dispatchers.values()) {
+        dispatcher.close().catch(() => {})
+      }
+      this._dispatchers.clear()
+    }, 'ctx.std.http.dispatcher()')
 
     // file: URL
     this.on('fetch', async (url, init, config, next) => {
@@ -512,7 +520,18 @@ export class Http extends Service.define({
     const proxyURL = new URL(config.proxyAgent)
     const factory = this._proxies[proxyURL.protocol.slice(0, -1)]
     if (!factory) throw new Error(`Cannot resolve proxy agent ${proxyURL}`)
-    return factory(proxyURL)
+    // One dispatcher, and thus one connection pool, serves every request through
+    // this proxy, until the factory changes or the context is disposed.
+    const key = proxyURL.href
+    const cached = this._dispatchers.get(key)
+    if (cached?.factory === factory) return cached.dispatcher
+    if (cached) {
+      this._dispatchers.delete(key)
+      cached.dispatcher.close().catch(() => {})
+    }
+    const dispatcher = factory(proxyURL)
+    this._dispatchers.set(key, { dispatcher, factory })
+    return dispatcher
   }
 
   private async _decode(response: Response) {
