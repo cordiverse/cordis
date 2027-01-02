@@ -90,6 +90,7 @@ export abstract class Route {
       if (!pathname.startsWith(this.config.path)) return
       pathname = pathname.slice(this.config.path.length)
     }
+    if (this.regexp.global || this.regexp.sticky) this.regexp.lastIndex = 0
     const capture = this.regexp.exec(pathname)
     if (!capture) return
     let params: any

@@ -195,6 +195,22 @@ describe('@cordisjs/server', () => {
       expect(await res.text()).to.equal('123')
     })
 
+    it('should match a stateful regexp route on every request', async () => {
+      ctx.std.server.get(/^\/global\/(\d+)$/g, async (req, res, next) => {
+        res.body = req.params[1]
+      })
+      ctx.std.server.get(/^\/sticky\/(\d+)$/y, async (req, res, next) => {
+        res.body = req.params[1]
+      })
+      await sleep()
+
+      for (const path of ['/global/1', '/global/2', '/sticky/1', '/sticky/2']) {
+        const res = await fetch(`${url}${path}`)
+        expect(res.status).to.equal(200)
+        expect(await res.text()).to.equal(path.split('/').at(-1))
+      }
+    })
+
     it('should support all() to match any method', async () => {
       ctx.std.server.all('/any', async (req, res, next) => {
         res.body = req.method
