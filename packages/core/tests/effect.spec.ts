@@ -1,5 +1,5 @@
 import * as core from '../src/index.ts'
-import { Context, Service } from '../src/index.ts'
+import { Component, Context } from '../src/index.ts'
 import { expect, describe, it, vi } from 'vitest'
 import { mock } from 'node:test'
 import { sleep, withTimers } from './utils.ts'
@@ -624,7 +624,7 @@ describe('Effects', () => {
     await fiber
     expect(fiber.getEffects()).to.deep.equal([
       { label: 'p1', children: [] },
-      { label: 'apply', children: [{ label: 'y1', children: [] }] },
+      { label: 'setup', children: [{ label: 'y1', children: [] }] },
       { label: 'e1', children: [] },
     ])
 
@@ -672,7 +672,7 @@ describe('Effects', () => {
     const fiber = root.use((ctx) => ctx.effect(() => disposer, 'inner'))
     await fiber
     expect(fiber.getEffects()).to.deep.equal([
-      { label: 'apply', children: [{ label: 'inner', children: [] }] },
+      { label: 'setup', children: [{ label: 'inner', children: [] }] },
     ])
     await fiber.dispose()
     expect(disposer.mock.calls).to.have.length(1)
@@ -714,7 +714,7 @@ describe('Effects', () => {
     })
     await fiber
     expect(fiber.getEffects()).to.deep.equal([
-      { label: 'apply', children: [{ label: 'A', children: [] }] },
+      { label: 'setup', children: [{ label: 'A', children: [] }] },
     ])
     const unloading = fiber.dispose()
     await vi.advanceTimersByTimeAsync(50)
@@ -734,10 +734,10 @@ describe('Effects', () => {
     expect(release.mock.calls).to.have.length(1)
   })
 
-  it('Service.init iterator disposes yielded effects in LIFO order', withTimers(async (root) => {
+  it('Component.setup iterator disposes yielded effects in LIFO order', withTimers(async (root) => {
     const seq: string[] = []
     class Foo {
-      * [Service.init]() {
+      * [Component.setup]() {
         yield async () => {
           seq.push('1-start')
           await sleep(50)

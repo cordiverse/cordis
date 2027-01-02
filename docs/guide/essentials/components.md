@@ -8,7 +8,7 @@ A `Component` is the primary unit of modularity in Cordis. This page covers how 
 
 ## Writing Components
 
-Cordis accepts three component shapes: a function, an object with an `apply` method, or a class. Each shape receives the component's `Context` and its `config` argument, and can declare a configuration schema to validate and normalize incoming configuration.
+Cordis accepts three component shapes: a function, an object with a `setup` method, or a class. Each shape receives the component's `Context` and its `config` argument, and can declare a configuration schema to validate and normalize incoming configuration.
 
 Exporting a component as a module's default export (`export default`) allows configuration files to load the component directly from a local file or published npm package.
 
@@ -26,14 +26,14 @@ export default function greeter(ctx: Context, config: { prefix: string }) {
 
 ### Object Components
 
-An object component defines an `apply(ctx, config)` method together with optional metadata such as `name`. Use `Component.define()` to define an object component:
+An object component defines a `setup(ctx, config)` method together with optional metadata such as `name`. Use `Component.define()` to define an object component:
 
 ```ts twoslash
 import { Component } from 'cordis'
 
 export default Component.define({
   name: 'greeter',
-  apply(ctx, config: { prefix: string }) {
+  setup(ctx, config: { prefix: string }) {
     console.log(`${config.prefix} ready`)
   },
 })
@@ -74,7 +74,7 @@ const schema = z.object({
 export default Component.define({
   name: 'poller',
   schema,
-  apply(ctx, config) {
+  setup(ctx, config) {
     // `config.interval` is validated and defaulted to 5000.
     console.log(`polling every ${config.interval} ms`)
   },
@@ -137,7 +137,7 @@ declare class Worker {
 // ---cut---
 export default Component.define({
   name: 'app',
-  apply(ctx) {
+  setup(ctx) {
     ctx.use(greeter, { prefix: 'Hello' })
     ctx.use(Worker, { label: 'jobs' })
   },

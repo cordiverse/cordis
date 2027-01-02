@@ -5,7 +5,7 @@ import { assertDisjoint, Component, Inject, Provide } from './component.ts'
 import { boundary, buildStack, enhanceStack, getTraceable, isObject, isThenable, mixin, SuppressedError, symbols, tryAwaitable, ValidationError } from './utils.ts'
 import { locate, type Dependency, type Provision } from './reflect.ts'
 
-const ROOT: Component = Object.freeze({ name: 'root', apply() {} })
+const ROOT: Component = Object.freeze({ name: 'root', setup() {} })
 
 // The first dependency supplies the value. The rest are the distinct dependencies selected by the resolver.
 type Injection = readonly [primary: Dependency, ...dependencies: Dependency[]]
@@ -415,7 +415,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
             for (const hook of instance?.[symbols.initHooks] ?? []) {
               hook()
             }
-            return instance?.[symbols.init]?.()
+            return instance?.[Component.setup]?.()
           } else {
             return callback(this.ctx, config)
           }
@@ -482,7 +482,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     let fiber: Fiber = this
     do {
       const name = fiber.component.name
-      if (name && name !== 'apply') return name
+      if (name && name !== 'apply' && name !== 'setup') return name
       fiber = fiber.parent.fiber
     } while (fiber !== fiber.parent.fiber)
     return 'root'
@@ -839,7 +839,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
       const task = this._execute(this._runner, (dispose) => {
         if (!node) {
           const children: Disposable[] = []
-          node = this._registerEffect(() => drain(children), children, 'apply')
+          node = this._registerEffect(() => drain(children), children, 'setup')
         }
         this._collect(node.children, dispose)
       }, config)

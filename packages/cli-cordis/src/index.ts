@@ -12,7 +12,7 @@ import { supervise } from './supervisor.ts'
 const CliCordis = Component.define({
   name: 'cli-cordis',
   inject: ['std:cli', 'std:fs'],
-  apply(ctx, config: Config) {
+  setup(ctx, config: Config) {
     ctx.std.cli
       .command('', 'Meta-framework of spatiotemporal composability')
       .option('-v, --version', 'Show version')

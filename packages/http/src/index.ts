@@ -1,4 +1,4 @@
-import { EventEmitter, mixin, Service } from 'cordis'
+import { Component, EventEmitter, mixin, Service } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { Awaitable, Binary, defineProperty, Dict, isNullable } from 'cosmokit'
 import { createRequire, isBuiltin } from 'node:module'
@@ -322,7 +322,7 @@ export class Http extends Service.define({
   private _decoders: Dict = Object.create(null)
   private _proxies: Dict<(url: URL) => Dispatcher> = Object.create(null)
 
-  ;[Service.init]() {
+  ;[Component.setup]() {
     this.decoder('json', (raw) => raw.json())
     this.decoder('text', (raw) => raw.text())
     this.decoder('blob', (raw) => raw.blob())

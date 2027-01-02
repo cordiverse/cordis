@@ -1,4 +1,4 @@
-import { Context, Fiber, Service, symbols } from 'cordis'
+import { Component, Context, Fiber, Service, symbols } from 'cordis'
 import { hyphenate } from 'cosmokit'
 
 declare module 'cordis' {
@@ -367,7 +367,7 @@ export class LoggerService extends Service.define({
   _states = new WeakMap<Exporter, { success: number; reported?: number }>()
   private exporters = new Map<number, Exporter>()
 
-  ;[Service.init]() {
+  ;[Component.setup]() {
     this.exporter({
       colors: 3,
       export: (message) => {

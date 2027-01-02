@@ -1,5 +1,5 @@
 import * as core from 'cordis'
-import { Context, Service } from 'cordis'
+import { Component, Context, Service } from 'cordis'
 import { Exporter, Logger, LoggerService, Message } from '../src/index.ts'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -155,13 +155,13 @@ describe('Logger', () => {
     ])
   })
 
-  it('uses service name when called from inside [Service.init] (unchanged behaviour)', async () => {
+  it('uses service name when called from inside [Component.setup] (unchanged behaviour)', async () => {
     const { ctx, captured } = await setup()
 
     class FooService extends Service.define({ provide: 'foo' }) {
       static name = 'foo:driver'
 
-      async [Service.init]() {
+      async [Component.setup]() {
         this.ctx.get('std:logger')!.debug('from init')
       }
     }

@@ -120,10 +120,10 @@ export function assertDisjoint(inject: Dict, provide: readonly string[]) {
 }
 
 /**
- * A component definition passed to {@link Context.use}: a function, a class or an object with an `apply` method.
+ * A component definition passed to {@link Context.use}: a function, a class or an object with a `setup` method.
  *
  * - All three shapes receive `(ctx, config)` and accept the metadata properties of {@link Component.Base}.
- * - A function or `apply` method may return an effect (such as a cleanup function) that is reverted on unload; a class component can define `[Service.init]()` for the same purpose.
+ * - A function or `setup` method may return an effect that is reverted on unload. A class can define `[Component.setup]()` for the same purpose.
  * @expandType Component.Function code
  * @expandType Component.Constructor code
  * @expandType Component.Object code
@@ -140,8 +140,12 @@ export type Component<
   | Component.Function<C, T, U, I, P>
   | Component.Constructor<C, T, U, I, P, R>
   | Component.Object<C, T, U, I, P>
+  | Component.LegacyObject<C, T, U, I, P>
 
 export namespace Component {
+  /** Symbol key for an instance method run after construction. Its return value is collected as an effect. */
+  export const setup: unique symbol = Symbol.for('cordis.setup')
+
   /**
    * Shared metadata properties accepted on any {@link Component} shape.
    * @instance component
@@ -197,6 +201,21 @@ export namespace Component {
     P extends Provide<Dict> = Provide<Dict>,
     R = any,
   > extends Base<T, U, I, P> {
+    setup: (this: void, ctx: C, config: U) => R
+  }
+
+  /**
+   * @deprecated Use {@link Component.Object} with a `setup` method instead.
+   * @hidden
+   */
+  export interface LegacyObject<
+    C extends Context = Context & Services,
+    T = any,
+    U = T,
+    I extends Inject<Dict> = Inject<Dict>,
+    P extends Provide<Dict> = Provide<Dict>,
+    R = any,
+  > extends Base<T, U, I, P> {
     apply: (this: void, ctx: C, config: U) => R
   }
 
@@ -204,10 +223,12 @@ export namespace Component {
   export function callback(component: Component): globalThis.Function {
     if (typeof component === 'function') return component
     if (component && typeof component === 'object') {
-      const apply = component.apply
+      const apply = 'apply' in component && component.apply
       if (typeof apply === 'function') return apply
+      const setup = 'setup' in component && component.setup
+      if (typeof setup === 'function') return setup
     }
-    throw new TypeError(`invalid component, expect function or object with an "apply" method, received ${typeof component}`)
+    throw new TypeError(`invalid component, expect function or object with a "setup" method, received ${typeof component}`)
   }
 
   /**
@@ -223,14 +244,20 @@ export namespace Component {
     return { inject, provide }
   }
 
-  export type Parameters<P> =
-    | P extends (ctx: Context & Services, ...args: infer R) => any
+  type Callback<P> =
+    | P extends globalThis.Function ? P
+    : P extends { apply: infer F extends globalThis.Function } ? F
+    : P extends { setup: infer F } ? F
+    : never
+
+  type CallbackParameters<F> =
+    | F extends (ctx: Context & Services, ...args: infer R) => any
     ? R
-    : P extends new (ctx: Context & Services, ...args: infer R) => any
-    ? R
-    : P extends { apply(ctx: Context & Services, ...args: infer R): any }
+    : F extends new (ctx: Context & Services, ...args: infer R) => any
     ? R
     : never
+
+  export type Parameters<P> = CallbackParameters<Callback<P>>
 
   type SchemaInput<P, K extends string, Fallback> =
     | P extends { [k in K]?: infer C }
@@ -247,31 +274,114 @@ export namespace Component {
 
   export type Config<P> = SchemaInput<P, 'schema', SchemaInput<P, 'Config', Parameters<P>[0]>>
 
-  // the value that an awaited fiber of the component resolves to when it is active
-  export type Instance<P> =
-    | P extends new (...args: any) => infer I
-    ? I
-    : P extends { apply: new (...args: any) => infer I }
-    ? I
-    : void
+  type CallbackInstance<F> = F extends new (...args: any) => infer I ? I : void
 
-  /** Define an object component with contextual typing and preserved component shape. */
+  // the value that an awaited fiber of the component resolves to when it is active
+  export type Instance<P> = CallbackInstance<Callback<P>>
+
+  type Options<T, U, I extends Inject<Dict>, P extends Provide<Dict>, M = Services> =
+    Omit<Base<T, U, I & ExactInject<I, Omit<M, ProvideKeys<P>>>, P>, 'Config'>
+
+  type Schema<T, U> = [T] extends [never] ? unknown : { readonly schema: StandardSchemaV1<T, U> }
+
+  type DefinedObject<K extends 'setup' | 'apply', T, U, I, P extends Provide, R> =
+    & { readonly [key in K]: (this: void, ctx: Context.Inject<InjectKeys<I>, ProvideKeys<P>>, ...args: ConfigArgs<U>) => R }
+    & { readonly name?: string }
+    & ([P] extends [never] ? unknown : { readonly provide: NoInfer<P> })
+    & ([I] extends [never] ? unknown : { readonly inject: I })
+    & Schema<T, U>
+
+  type ConstructorOptions<T, U, I extends Inject<Dict>, P extends Provide<Dict>, M = Services> =
+    Omit<Options<T, U, I, P, M>, 'name'> & { apply?: never, setup?: never }
+
+  export type DefinedConstructor<Parent, J extends ServiceKeys, Q extends ServiceKeys, X, Y> = (
+    abstract new (
+      ...args: undefined extends Y ? [ctx: Context.Inject<J, Q>, config?: Y] : [ctx: Context.Inject<J, Q>, config: Y]
+    ) => Parent & Component.Defined<Context.Inject<J, Q>, Y>
+  ) & Schema<X, Y> & {
+    readonly inject: InjectMap<Pick<Services, J>>
+    readonly provide: readonly Q[]
+    /** Derive a new base class with additional services and an optional replacement schema whose output extends the inherited configuration. */
+    define<
+      This extends abstract new (...args: any[]) => any,
+      const P extends Provide<Omit<Services, J>> = never,
+      const I extends Inject<Omit<Services, Q | ProvideKeys<P>>> = never,
+      T = X,
+      U extends Y = Y,
+    >(this: This, options: ConstructorOptions<T, U, I, P, Omit<Services, Q>>): DefinedConstructor<
+      InstanceType<This>, J | InjectKeys<I>, Q | ProvideKeys<P>, T, U
+    >
+  }
+
+  /** Define an object component with a context and configuration inferred from its declarations. */
   export function define<
     const P extends Provide = never,
     const I extends Inject<Omit<Services, ProvideKeys<P>>> = never,
     T = never,
     U = unknown,
     R = any,
-  >(component: Omit<Component.Object<
-    Context.Inject<InjectKeys<NoInfer<I>>, ProvideKeys<NoInfer<P>>>,
-    T, U, I & ExactInject<I, Omit<Services, ProvideKeys<P>>>, P, R
-  >, 'Config'>): {
-    readonly name?: string
-    readonly apply: (this: void, ctx: Context.Inject<InjectKeys<I>, ProvideKeys<P>>, ...args: ConfigArgs<U>) => R
-  } & ([P] extends [never] ? unknown : { readonly provide: NoInfer<P> })
-    & ([I] extends [never] ? unknown : { readonly inject: I })
-    & ([T] extends [never] ? unknown : { readonly schema: StandardSchemaV1<T, U> }) {
-    return component as any
+  >(component: Options<T, U, I, P> & {
+    setup: (this: void, ctx: Context.Inject<InjectKeys<NoInfer<I>>, ProvideKeys<NoInfer<P>>>, config: U) => R
+    apply?: never
+  }): DefinedObject<'setup', T, U, I, P, R>
+  /**
+   * @deprecated Define the object component with `setup` instead.
+   * @hidden
+   */
+  export function define<
+    const P extends Provide = never,
+    const I extends Inject<Omit<Services, ProvideKeys<P>>> = never,
+    T = never,
+    U = unknown,
+    R = any,
+  >(component: Options<T, U, I, P> & {
+    apply: (this: void, ctx: Context.Inject<InjectKeys<NoInfer<I>>, ProvideKeys<NoInfer<P>>>, config: U) => R
+  }): DefinedObject<'apply', T, U, I, P, R>
+  /** Create an abstract base class with typed `this.ctx` and `this.config`. Use its static `define` to extend the declarations. */
+  export function define<
+    const P extends Provide = never,
+    const I extends Inject<Omit<Services, ProvideKeys<P>>> = never,
+    T = never,
+    U = unknown,
+  >(options: ConstructorOptions<T, U, I, P>): DefinedConstructor<unknown, InjectKeys<I>, ProvideKeys<P>, T, U>
+  export function define(component: Base & { apply?: globalThis.Function, setup?: globalThis.Function }): any {
+    if (component.apply !== undefined || component.setup !== undefined) return component
+    return DefinedComponent.define(component)
+  }
+}
+
+export declare namespace Component {
+  export type { Defined }
+
+  /** Type-only declaration describing the base class returned by {@link Component.define}; not available at runtime. */
+  abstract class Defined<C extends Context = Context, U = unknown> {
+    /** Context with the services declared by this class and its ancestors. */
+    protected ctx: C
+    /** Configuration passed to this component, validated by `schema` when declared. */
+    protected config: U
+  }
+}
+
+abstract class DefinedComponent {
+  static readonly inject?: Inject<Dict>
+  static readonly provide?: Provide<Dict>
+  static readonly schema?: StandardSchemaV1
+
+  constructor(
+    protected ctx: Context,
+    protected config: unknown,
+  ) {}
+
+  static define(options: Component.Base): typeof DefinedComponent {
+    const inject = Inject.resolve(options.inject, Inject.resolve(this.inject))
+    const provide = Provide.resolve([...(this.provide ?? []), ...Provide.resolve(options.provide)])
+    const schema = options.schema ?? this.schema
+    assertDisjoint(inject, provide)
+    return class extends this {
+      static readonly inject = inject
+      static readonly provide = provide
+      static readonly schema = schema
+    }
   }
 }
 

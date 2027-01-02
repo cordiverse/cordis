@@ -188,19 +188,19 @@ export class Context {
   /**
    * Run `callback` as a child component whenever all services in `names` are
    * available, unloading and re-running it when a dependency changes.
-   * Shorthand for `ctx.use({ inject: names, apply: callback })`.
+   * Shorthand for `ctx.use({ inject: names, setup: callback })`.
    */
   inject<const I extends Inject>(
     names: I & ExactInject<I>,
     callback: (ctx: Context.Inject<(keyof this & ServiceKeys) | InjectKeys<I>>) => any,
   ): Fiber<void>
   inject(names: Inject<Dict>, callback: Component.Function<Context, void>): Fiber<void> {
-    return this.use({ inject: names, apply: callback, name: callback.name })
+    return this.use({ inject: names, setup: callback, name: callback.name })
   }
 
   /**
    * Run `callback` as a child component providing the services in `names`.
-   * Shorthand for `ctx.use({ provide: names, apply: callback })`.
+   * Shorthand for `ctx.use({ provide: names, setup: callback })`.
    * @experimental
    */
   provide<const P extends Provide>(
@@ -208,7 +208,7 @@ export class Context {
     callback: (ctx: Context.Inject<keyof this & ServiceKeys, ProvideKeys<P>>) => any,
   ): Fiber<void>
   provide(names: Provide<Dict>, callback: Component.Function<Context, void>) {
-    return this.use({ provide: names, apply: callback, name: callback.name })
+    return this.use({ provide: names, setup: callback, name: callback.name })
   }
 
   /**
@@ -245,6 +245,19 @@ export class Context {
     U = unknown,
   >(
     component: Component.Object<
+      Context.Inject<(keyof this & ServiceKeys) | InjectKeys<NoInfer<I>>, ProvideKeys<NoInfer<P>>>,
+      T, U, I, P
+    > & { apply?: never },
+    ...args: UseArgs<[T] extends [never] ? NoInfer<U> : NoInfer<T>>
+  ): Fiber<void>
+  /** @hidden */
+  use<
+    const P extends Provide<Dict> = never,
+    const I extends Inject<Dict> = never,
+    T = never,
+    U = unknown,
+  >(
+    component: Component.LegacyObject<
       Context.Inject<(keyof this & ServiceKeys) | InjectKeys<NoInfer<I>>, ProvideKeys<NoInfer<P>>>,
       T, U, I, P
     >,

@@ -13,7 +13,7 @@ const Echo = Component.define({
   name: 'server:echo',
   inject: ['std:server'],
   schema,
-  apply(ctx) {
+  setup(ctx) {
     ctx.std.server.post('', async (req, res) => {
       const type = req.headers.get('content-type')
       if (type) res.headers.set('content-type', type)

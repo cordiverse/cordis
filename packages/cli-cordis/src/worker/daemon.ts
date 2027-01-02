@@ -24,7 +24,7 @@ const closedErrors = ['EPIPE', 'ECONNRESET', 'ERR_IPC_CHANNEL_CLOSED']
 
 export default Component.define({
   name: 'daemon',
-  * apply(ctx, config: DaemonConfig = {}) {
+  * setup(ctx, config: DaemonConfig = {}) {
     let exiting = false
 
     // `process.send` is undefined when the worker is not forked with an IPC channel

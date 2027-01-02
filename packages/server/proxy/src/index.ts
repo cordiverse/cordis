@@ -102,7 +102,7 @@ const Proxy = Component.define({
   name: 'server:proxy',
   inject: ['std:http', 'std:server'],
   schema,
-  apply(ctx, config: Proxy.Config) {
+  setup(ctx, config: Proxy.Config) {
     let currentPolicy = createPolicy(config)
     ctx.fiber.on('update', (next: Proxy.Config) => {
       currentPolicy = createPolicy(next)

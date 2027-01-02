@@ -110,7 +110,6 @@ export const symbols = {
   components: Symbol.for('cordis.components') as typeof Context.components,
 
   // service symbols
-  init: Symbol.for('cordis.init') as typeof Service.init,
   resolve: Symbol.for('cordis.resolve') as typeof Service.resolve,
   invoke: Symbol.for('cordis.invoke') as typeof Service.invoke,
   metadata: Symbol.for('cordis.metadata') as typeof Service.metadata,

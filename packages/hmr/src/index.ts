@@ -252,7 +252,7 @@ class Hmr extends Service.define({
     })
   }
 
-  async* [Service.init]() {
+  async* [Component.setup]() {
     const loader = ModuleLoader.fromInternal()
     if (!loader) {
       throw new Error('loader internals are unavailable, pass --expose-internals or install node-addon-require-builtin')

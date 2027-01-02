@@ -7,8 +7,6 @@ import { createCallable, joinPrototype, symbols, Tracker } from './utils.ts'
 
 /** Base class for services registered on {@linkcode Context}. */
 export abstract class Service<C extends Context = Context, out T = never> {
-  /** Symbol key for an optional instance method run after class construction; its return value is collected as an effect. */
-  static readonly init: unique symbol = symbols.init
   /**
    * Symbol key for a synchronous dependency resolver on a service value, called with the injecting context.
    *

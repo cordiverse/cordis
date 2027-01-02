@@ -5,7 +5,7 @@ import kleur from 'kleur'
 export default Component.define({
   name: 'cli-help',
   inject: ['std:cli'],
-  apply(ctx) {
+  setup(ctx) {
     const cli = ctx.std.cli
 
     cli.command('help [command:string]', 'Print help for a command')

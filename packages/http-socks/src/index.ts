@@ -10,7 +10,7 @@ import type { buildConnector } from 'undici'
 const HttpSocks = Component.define({
   name: 'http-socks',
   inject: ['std:http'],
-  apply(ctx) {
+  setup(ctx) {
     ctx.std.http.proxy(['socks', 'socks4', 'socks4a', 'socks5', 'socks5h'], (url) => {
       let shouldLookup = false
       let type: SocksProxy['type']

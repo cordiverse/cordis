@@ -1,4 +1,4 @@
-import { Service } from 'cordis'
+import { Component, Service } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -42,7 +42,7 @@ class PackageManager extends Service.define({
 
   private _queue: Promise<unknown> = Promise.resolve()
 
-  async* [Service.init]() {
+  async* [Component.setup]() {
     // Node.js has a working directory, so `baseUrl` is set
     const start = fileURLToPath(this.ctx.std.fs.baseUrl!)
     let root = await realpath(start)

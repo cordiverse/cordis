@@ -1,5 +1,5 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
-import { Context, FiberState, Service } from '../src/index.ts'
+import { Component, Context, FiberState, Service } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { captureErrors, Counter, sleep } from './utils.ts'
@@ -35,7 +35,7 @@ describe('Service without static provide', () => {
         expect(ctx.get('foo')).toBeInstanceOf(Provider)
       }
 
-      async [Service.init]() {
+      async [Component.setup]() {
         started.resolve()
         await ready.promise
       }
@@ -104,7 +104,7 @@ describe('Service', () => {
     const gate = Promise.withResolvers<void>()
 
     class Foo extends Service.define({ provide: 'foo' }) {
-      async [Service.init]() {
+      async [Component.setup]() {
         await gate.promise
       }
     }
@@ -115,7 +115,7 @@ describe('Service', () => {
     root.inject(['foo'], callback)
     expect(callback.mock.calls).to.have.length(0)
 
-    // inject should be blocked by `Service.init`
+    // inject should be blocked by `Component.setup`
     root.use(Foo)
     await sleep()
     expect(callback.mock.calls).to.have.length(0)
@@ -219,15 +219,15 @@ describe('Service', () => {
     const qux = mock.fn()
 
     class Foo extends Service.define({ provide: 'foo', inject: ['qux'] }) {
-      [Service.init] = foo
+      [Component.setup] = foo
     }
 
     class Bar extends Service.define({ provide: 'bar', inject: ['foo', 'qux'] }) {
-      [Service.init] = bar
+      [Component.setup] = bar
     }
 
     class Qux extends Service.define({ provide: 'qux' }) {
-      [Service.init] = qux
+      [Component.setup] = qux
     }
 
     const root = new Context()
@@ -248,7 +248,7 @@ describe('Service', () => {
       super(ctx, 'foo')
     }
 
-    * [Service.init]() {
+    * [Component.setup]() {
       this.active = true
       yield () => {
         this.active = false

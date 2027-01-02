@@ -184,7 +184,7 @@ export class Spec {
   private _inject?: Dict
   /**
    * The current `SpecRuntime`, which is constructed
-   * - by the `apply` of the outer fiber, if there is one, and is absent until then;
+   * - by the `setup` of the outer fiber, if there is one, and is absent until then;
    * - otherwise, on `ctx` by `_start()`.
    */
   private _runtime?: SpecRuntime
@@ -429,7 +429,7 @@ export class Spec {
     this.ctx.use({
       name: 'spec:inner',
       inject: this._inject,
-      apply(ctx: Context) {
+      setup(ctx: Context) {
         const runtime = new SpecRuntime(ctx)
         return () => runtime.dispose()
       },

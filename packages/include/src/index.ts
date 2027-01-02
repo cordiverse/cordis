@@ -1,4 +1,4 @@
-import { Context, Fiber, Service, ValidationError } from 'cordis'
+import { Component, Context, Fiber, ValidationError } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { FsError } from '@cordisjs/fs'
 import { deepEqual, Dict, omit } from 'cosmokit'
@@ -310,7 +310,7 @@ export class Include implements SpecHost {
     this._logger?.warn(format, ...args)
   }
 
-  async* [Service.init]() {
+  async* [Component.setup]() {
     const issues = this._checkPatches(this.config.patches ?? [])
     if (issues.length) throw new ConfigFileError('validate', this.filename, undefined, issues)
     await this._readInitial()
@@ -351,7 +351,7 @@ export class Include implements SpecHost {
    */
   refresh() {
     this.dirtyRead = true
-    // before the initial read completes, the read is left to `[Service.init]()`
+    // before the initial read completes, the read is left to `[Component.setup]()`
     if (this.cache) this._drain()
     return this.flush()
   }

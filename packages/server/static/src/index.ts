@@ -67,7 +67,7 @@ const Static = Component.define({
   name: 'server:static',
   inject: ['std:server', 'std:fs'],
   schema,
-  apply(ctx, config: Static.Config) {
+  setup(ctx, config: Static.Config) {
     // the root as a base URL of `ctx.std.fs`, which names the directory that contains every location served
     // set by the intercept, which fails on a path without an outer base URL
     const root = ctx.intercept('std:fs', { baseUrl: config.root }).std.fs.baseUrl!
