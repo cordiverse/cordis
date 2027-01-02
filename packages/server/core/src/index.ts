@@ -316,7 +316,7 @@ class Server extends Service.define({
 
     this._ws = new WebSocketServer({ noServer: true })
 
-    this._http.on('upgrade', async (_req, socket, head) => {
+    const handleUpgrade = async (_req, socket, head) => {
       const req = new Request(_req)
       if (!isEncoded(req.path)) {
         socket.write('HTTP/1.1 400 Bad Request\r\n\r\n')
@@ -368,6 +368,15 @@ class Server extends Service.define({
         this.ctx.get('std:logger')?.('server:ws').debug('refuse %s', req.path)
         socket.write('HTTP/1.1 404 Not Found\r\n\r\n')
         socket.destroy()
+      })
+    }
+
+    this._http.on('upgrade', (_req, socket, head) => {
+      handleUpgrade(_req, socket, head).catch((error) => {
+        this.ctx.get('std:logger')?.error(error)
+        if (!socket.destroyed) {
+          socket.end('HTTP/1.1 500 Internal Server Error\r\n\r\n')
+        }
       })
     })
 
