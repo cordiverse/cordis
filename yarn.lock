@@ -65,23 +65,23 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@cordisjs/api-catalog-core@npm:^0.6.1":
-  version: 0.6.1
-  resolution: "@cordisjs/api-catalog-core@npm:0.6.1"
+"@cordisjs/api-catalog-core@npm:^0.6.3":
+  version: 0.6.3
+  resolution: "@cordisjs/api-catalog-core@npm:0.6.3"
   peerDependencies:
     typescript: ^5.0.0
-  checksum: 10c0/0511811ec9b64f76dd2c737a08f6e96aa141312c0398734172efda988d956644bd843cc1b250d9f86d94b35ba1dc61ffdb37a9a742605284a4ec626cf0f2a437
+  checksum: 10c0/b8d82012e4125f6a0ca3a635664293932ee52541e2c6d414e212b8afb167b96dfc9718f429fd1b593f998dd177a1cd8a9fba165317293eacd2e8a0f7148e2914
   languageName: node
   linkType: hard
 
-"@cordisjs/api-catalog@npm:^0.6.1":
-  version: 0.6.1
-  resolution: "@cordisjs/api-catalog@npm:0.6.1"
+"@cordisjs/api-catalog@npm:^0.6.3":
+  version: 0.6.3
+  resolution: "@cordisjs/api-catalog@npm:0.6.3"
   dependencies:
-    "@cordisjs/api-catalog-core": "npm:^0.6.1"
+    "@cordisjs/api-catalog-core": "npm:^0.6.3"
   bin:
     api-catalog: lib/bin.js
-  checksum: 10c0/b6e692e89402286cc1c3fa8df20b70060ac758b591669012a0068fd591a1957d0f4a3706340a42cb53f00c3a9b88f6133608e398d3417a4ef44d0621c2bd1ce4
+  checksum: 10c0/9b66f190cf104b51818908a33601dfb1d1a130ed1ca6ef72ba25e97a0898424c2cfdf0c29686e2e333289c865c17a47851cc6e6df48e65b5feebae45a6b32005
   languageName: node
   linkType: hard
 
@@ -1340,7 +1340,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@root/cordis@workspace:."
   dependencies:
-    "@cordisjs/api-catalog": "npm:^0.6.1"
+    "@cordisjs/api-catalog": "npm:^0.6.3"
     "@cordisjs/unyaml": "npm:^3.0.0"
     "@types/node": "npm:^25.3.5"
     "@vitest/coverage-v8": "npm:^4.1.5"
