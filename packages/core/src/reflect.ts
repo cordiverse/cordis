@@ -63,16 +63,16 @@ export interface Dependency {
 
 /**
  * Resolve an access to service `name` from the def site `ctx` by walking up its fibers.
- * `fiber` is the fiber that declares the injection, and `dependency` holds the service value.
+ * `injector` is the fiber that declares the injection, and `dependency` holds the service value.
  * A fiber with an execution declares the names in its committed view; otherwise, the names in its `inject`.
  *
  * - `{ dependency }`: a fiber provides the service in the same realm, possibly without an execution.
- * - `{ fiber, dependency }`: the dependency comes from the committed view of `fiber`.
- * - `{ fiber }`: `fiber` declares the service but has no execution.
+ * - `{ injector, dependency }`: the dependency comes from the committed view of `injector`.
+ * - `{ injector }`: `injector` declares the service but has no execution.
  * - `undefined`: no fiber declares the service, or the walk reaches a context that isolates `name` again.
  * @internal
  */
-export function locate(ctx: Context, name: string): { fiber?: Fiber; dependency?: Dependency } | undefined {
+export function locate(ctx: Context, name: string): { injector?: Fiber; dependency?: Dependency } | undefined {
   const key = ctx[symbols.isolate][name]
   let table = ctx[symbols.isolate]
   let fiber = ctx.fiber
@@ -86,7 +86,7 @@ export function locate(ctx: Context, name: string): { fiber?: Fiber; dependency?
     // the committed view holds exactly the names granted to the execution,
     // which may differ from the current `inject`
     const committed = fiber['_committed']
-    if (name in (committed ?? fiber.inject)) return { fiber, dependency: committed?.[name][0] }
+    if (name in (committed ?? fiber.inject)) return { injector: fiber, dependency: committed?.[name][0] }
     if (fiber.id === 0) return
     fiber = fiber.parent.fiber
   }
@@ -141,7 +141,7 @@ export class ServiceRegistry {
         return target[symbols.events].cascade('internal/get', ctx, prop, error, () => {
           const result = locate(defSite, prop)
           if (!result) throw error
-          if (result.dependency || !result.fiber) return getTraceable(ctx, result.dependency?._value)
+          if (result.dependency || !result.injector) return getTraceable(ctx, result.dependency?._value)
           error.message = `cannot get required service "${prop}" in inactive context`
           throw error
         })
