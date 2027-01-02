@@ -60,7 +60,7 @@ export function applyChanges(manifest: any, changes: [string, string | null][]) 
 
 /** Serialize a manifest with the indentation and line endings of its original text. */
 export function stringifyManifest(manifest: any, original: string) {
-  const indent = /^[{[]\r?\n([ \t]+)/.exec(original)?.[1] ?? 2
+  const indent = /^[{[]\r?\n([ \t]+)/.exec(original)?.[1] ?? (original.trimEnd().includes('\n') ? 2 : 0)
   const eol = original.includes('\r\n') ? '\r\n' : '\n'
   let text = JSON.stringify(manifest, null, indent)
   if (eol !== '\n') text = text.replace(/\n/g, eol)
