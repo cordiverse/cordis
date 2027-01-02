@@ -158,7 +158,7 @@ export class HttpRoute extends Route {
     private readonly callback: Middleware,
     options: Route.Options = {},
   ) {
-    super(server, method, path, options)
+    super(server, method, path, { ...options })
     const key = typeof path === 'string' ? `${method.toUpperCase()} ${path}` : undefined
     if (key) {
       Object.assign(this.options, this.config.routes?.[key])
