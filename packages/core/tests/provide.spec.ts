@@ -69,6 +69,32 @@ describe('fiber-scoped provision', () => {
     await root.fiber.dispose()
   })
 
+  it('allows assignment only during an execution, including its teardown', async () => {
+    const root = new Context()
+    const values: unknown[] = []
+    const provider = root.use({
+      provide: ['foo'],
+      inject: ['bar'],
+      apply(ctx) {
+        ctx.set('foo', 'running')
+        return () => {
+          ctx.set('foo', 'closing')
+          values.push(ctx.foo)
+        }
+      },
+    })
+    expect(provider.state).toBe(FiberState.PENDING)
+    expect(() => provider.ctx.set('foo', 1)).toThrow(/without an execution/)
+    const dependency = root.provide(['bar'], () => {})
+    await provider
+    expect(root.get('foo')).toBe('running')
+    await dependency.dispose()
+    expect(values).toEqual(['closing'])
+    expect(provider.state).toBe(FiberState.PENDING)
+    expect(() => provider.ctx.set('foo', 2)).toThrow(/without an execution/)
+    await root.fiber.dispose()
+  })
+
   it('keeps ownership through validation, execution, restart, failure and recovery', async () => {
     const root = new Context()
     const validation = Promise.withResolvers<void>()
@@ -406,7 +432,7 @@ describe('ServiceRegistry.notify()', () => {
     const root = new Context()
     let ready = false
     class Guard extends Service.define({ provide: 'foo' }) {
-      [Service.check]() { return ready }
+      [Service.resolve]() { return ready ? [] : undefined }
     }
     const scoped = root.isolate('foo').isolate('bar')
     await root.use(Guard)
@@ -441,7 +467,7 @@ describe('ServiceRegistry.notify()', () => {
     const root = new Context()
     let ready = false
     class Guard extends Service.define({ provide: 'bar' }) {
-      [Service.check]() { return ready }
+      [Service.resolve]() { return ready ? [] : undefined }
     }
     root.use(Guard)
     const provider = root.use({ inject: ['bar'], provide: ['a'], apply(ctx) { ctx.a = 1 } })

@@ -471,7 +471,7 @@ export class Spec {
     // step 2: generate service diff
     const diff: Dict<[from: symbol, to: symbol, moved: boolean]> = Object.create(null)
     const blocked = new Set<Fiber>()
-    const { store } = ctx[Context.services]
+    const { provisions } = ctx[Context.services]
     const oldMap = ctx[Context.isolate]
     // `for...in` includes the names inherited from the old and new parents
     const names = new Set<string>()
@@ -479,8 +479,8 @@ export class Spec {
     for (const name in newMap) names.add(name)
     for (const name of names) {
       if (newMap[name] === oldMap[name]) continue
-      const source = store[oldMap[name]]
-      const target = store[newMap[name]]
+      const source = provisions[oldMap[name]]
+      const target = provisions[newMap[name]]
       if (!source && !target) continue
       const inside = !!source && within(source.ctx[Context.isolate], oldMap, name)
       if (inside && target) blocked.add(source.ctx.fiber)
@@ -495,14 +495,14 @@ export class Spec {
     for (const entry of Object.values(diff)) {
       const [from, to, inside] = entry
       if (!inside) continue
-      const impl = store[from]
-      if (blocked.has(impl.ctx.fiber)) {
+      const provision = provisions[from]
+      if (blocked.has(provision.ctx.fiber)) {
         entry[2] = false
         continue
       }
-      store[to] = impl
-      delete store[from]
-      impl.isolate = to
+      provisions[to] = provision
+      delete provisions[from]
+      provision.isolate = to
     }
 
     // step 5: notify providers and injectors across the updated boundary.
