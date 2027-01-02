@@ -111,7 +111,7 @@ export const symbols = {
 
   // service symbols
   init: Symbol.for('cordis.init') as typeof Service.init,
-  check: Symbol.for('cordis.check') as typeof Service.check,
+  resolve: Symbol.for('cordis.resolve') as typeof Service.resolve,
   invoke: Symbol.for('cordis.invoke') as typeof Service.invoke,
   metadata: Symbol.for('cordis.metadata') as typeof Service.metadata,
   tracker: Symbol.for('cordis.tracker') as typeof Service.tracker,
@@ -250,12 +250,12 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       if (prop === symbols.original) return target
       if (prop === symbols.caller) return defSite
       if (prop === tracker.property) return useSite
-      if (typeof prop === 'symbol') {
+      if (typeof prop === 'symbol' && prop !== symbols.resolve) {
         return Reflect.get(target, prop, receiver)
       }
       // `ctx` rather than `useSite`, so that `ctx.foo.bar` and `ctx['foo:bar']` are
       // governed by the same def site
-      if (tracker.associate && !Reflect.has(target, prop) && !isSpecialProperty(prop)) {
+      if (tracker.associate && typeof prop === 'string' && !Reflect.has(target, prop) && !isSpecialProperty(prop)) {
         return Reflect.get(ctx, `${tracker.associate}:${prop}`)
       }
       let shadow: any, innerValue: any

@@ -2,7 +2,7 @@ import { defineProperty, Dict, isNullable } from 'cosmokit'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { Component, ExactInject, Inject, InjectKeys, ProvideKeys } from './component.ts'
 import { Context } from './context.ts'
-import { locate, type Services } from './reflect.ts'
+import { locate, type Dependency, type Services } from './reflect.ts'
 import { createCallable, joinPrototype, symbols, Tracker } from './utils.ts'
 
 /** Base class for services registered on {@linkcode Context}. */
@@ -10,10 +10,17 @@ export abstract class Service<C extends Context = Context, out T = never> {
   /** Symbol key for an optional instance method run after class construction; its return value is collected as an effect. */
   static readonly init: unique symbol = symbols.init
   /**
-   * Symbol key for an optional availability predicate evaluated in a dependent's context before admitting it.
+   * Symbol key for a synchronous dependency resolver on a service value, called with the injecting context.
+   *
+   * - Return `undefined` to leave the injection pending.
+   * - Return an array of {@link Dependency} objects of this provision (`[]` requires only the service);
+   *   order, duplicates and dependencies owned by the injecting fiber are ignored.
+   * - The injection is ready only while every remaining dependency's execution is ready.
+   * - The resolver may run repeatedly and must not change fiber states or the service registry;
+   *   invalid return values and thrown errors are reported on the providing fiber and leave the injection pending.
    * @experimental
    */
-  static readonly check: unique symbol = symbols.check
+  static readonly resolve: unique symbol = symbols.resolve
   /**
    * Symbol key for the call body of a callable service.
    * @experimental
@@ -47,6 +54,13 @@ export abstract class Service<C extends Context = Context, out T = never> {
    */
   declare [symbols.metadata]: T
 
+  /**
+   * Resolve the additional dependencies required by the injecting context.
+   * @see Service.resolve
+   * @experimental
+   */
+  protected [symbols.resolve]?(ctx: Context): readonly Dependency[] | undefined
+
   /** The service name under which this instance is registered. */
   private name!: string
 
@@ -74,7 +88,7 @@ export abstract class Service<C extends Context = Context, out T = never> {
     if (!('provide' in new.target) && Component.callback(ctx.fiber.component) === new.target) {
       ctx.fiber._setProvideCompat(name)
     }
-    ctx[symbols.services]._setCompat(ctx, name, self, this[symbols.check])
+    ctx.set(name, self)
     return self
   }
 

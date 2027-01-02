@@ -3,9 +3,30 @@ import { Context } from './context.ts'
 import { EventEmitter } from './events.ts'
 import { assertDisjoint, Component, Inject, Provide } from './component.ts'
 import { boundary, buildStack, enhanceStack, getTraceable, isObject, isThenable, mixin, SuppressedError, symbols, tryAwaitable, ValidationError } from './utils.ts'
-import { Impl } from './reflect.ts'
+import { locate, type Dependency, type Provision } from './reflect.ts'
 
 const ROOT: Component = Object.freeze({ name: 'root', apply() {} })
+
+// The first dependency supplies the value. The rest are the distinct dependencies selected by the resolver.
+type Injection = readonly [primary: Dependency, ...dependencies: Dependency[]]
+
+function isDependencyReady(dependency: Dependency) {
+  // A restarted owner may be ready again, but its old dependencies cannot be reused.
+  return dependency.fiber.isReady && dependency.fiber['_dependencies']?.has(dependency) === true
+}
+
+// A staged injection may outlive its dependencies until the queued withdrawal is published.
+function isInjectionReady(injection: Injection | undefined) {
+  return !!injection && injection.every(isDependencyReady)
+}
+
+function sameInjection(a: Injection | undefined, b: Injection | undefined) {
+  if (a === b) return true
+  if (!a || !b || a[0] !== b[0] || a.length !== b.length) return false
+  if (a.length === 1) return true
+  const dependencies = new Set(a)
+  return b.every(dependency => dependencies.has(dependency))
+}
 
 export interface AsyncDisposable<T extends Awaitable<void> = Awaitable<void>> extends PromiseLike<() => T> {
   (): T
@@ -306,7 +327,6 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   private _runner: EffectRunner<number>
   private _component: Component
   private _instance: T | undefined
-  private _resumeUnload: (() => void) | undefined
 
   // Configuration
   private _validation: Validation
@@ -314,17 +334,20 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
 
   // Injected services
   private _inject: Dict<any> = Object.create(null)
-  /** Available implementations of the declared services, shared with `_committed` until the first change. */
-  private _staged: Readonly<Dict<Impl>> = Object.create(null)
-  /** Implementations held by this execution until its next commit or unload. */
-  private _committed: Readonly<Dict<Impl>> | undefined
+  /** Resolved injections, shared with `_committed` until the first change. */
+  private _staged: Readonly<Dict<Injection>> = Object.create(null)
+  /** Injections held by this execution until its next commit or unload. */
+  private _committed: Readonly<Dict<Injection>> | undefined
 
   // Provided services
   private _provide: readonly string[] = []
   /** Whether held slots must be reconciled with the current declaration and realms. */
   private _provideDirty = true
-  /** All slots held by this fiber, or undefined until the complete set is acquired. */
-  private _provisions: Dict<Impl> | undefined
+  /** Provisions retained across executions, or undefined until the complete set is acquired. */
+  private _provisions: Dict<Provision> | undefined
+  /** Primary and explicit dependencies owned by this execution. */
+  private _dependencies?: Set<Dependency>
+  private _resumeUnload?: () => void
 
   // Service publication
   /** Readiness at the last publication. */
@@ -509,11 +532,11 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     const state = this._state
     switch (state) {
       case FiberState.PENDING: {
-        const inject = Object.keys(this._inject).filter(name => !this._staged[name])
-        const store = this.ctx[symbols.services].store
+        const inject = Object.keys(this._inject).filter(name => !isInjectionReady(this._staged[name]))
+        const services = this.ctx[symbols.services]
         const provide = this._provide.filter((name) => {
-          const impl = store[this.ctx[symbols.isolate][name]]
-          return impl && impl.ctx.fiber !== this
+          const provision = services._lookup(this.ctx, name)
+          return provision && provision.ctx.fiber !== this
         })
         return { state, inject, provide }
       }
@@ -654,7 +677,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
 
   /**
    * Replace the dependency declaration of this fiber.
-   * - If every required service still resolves to the implementation held by the current execution,
+   * - If every required service still resolves to the dependencies held by the current execution,
    *   the execution is kept and releases the removed services once its current load or update ends.
    * - Otherwise, the execution unloads, and the fiber loads again once all required services are available.
    *
@@ -806,6 +829,10 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   }
 
   private async _load(config: any, epoch: number) {
+    for (const name in this._provisions) {
+      const provision = this._provisions[name]
+      provision._dependency = this._createDependency(provision)
+    }
     this._transition(FiberState.LOADING)
     try {
       let node: EffectNode | undefined
@@ -832,12 +859,12 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     const tasks = this._tasks
     this._controller = undefined
     this._tasks = undefined
-    // Dependents are notified when this fiber leaves ACTIVE, but may still
-    // access its services during their own teardown, so the effects of this
-    // fiber are only disposed after every dependent has unloaded.
-    const provisions = Object.values(this._provisions!)
-    while (provisions.some(impl => impl.dependents.size)) {
-      await new Promise<void>((resolve) => this._resumeUnload = resolve)
+    // Consumers may still use dependencies during teardown. Any dependency can wake us,
+    // but once a dependency drains it cannot gain new dependents during unload.
+    for (const dependency of this._dependencies ?? []) {
+      while (dependency._dependents.size) {
+        await new Promise<void>(resolve => this._resumeUnload = resolve)
+      }
     }
     this._resumeUnload = undefined
     // Tasks may still use the effects and required services of this fiber.
@@ -855,10 +882,8 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
         this._reportError(enhanceStack(reason, this.options.getStack))
       }
     })))
-    for (const impl of provisions) {
-      impl.value = undefined
-      impl.check = undefined
-    }
+    for (const name in this._provisions) this._provisions[name]._dependency = undefined
+    this._dependencies = undefined
     this._commit(undefined)
     this._advanceInactive()
   }
@@ -986,6 +1011,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
       throw this.signal.reason
     }
     this._provisions = next
+    next[name]._dependency = this._createDependency(next[name])
     this._provideDirty = false
   }
 
@@ -1003,9 +1029,9 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     const prev = this._provisions
     const next = this._disposed ? undefined : services._acquire(this.ctx, this._provide, prev)
     for (const name in prev) {
-      const impl = prev[name]
-      if (next?.[name] !== impl && services._release(impl)) {
-        (this._released ??= new Map()).set(impl.isolate, name)
+      const provision = prev[name]
+      if (next?.[name] !== provision && services._release(provision)) {
+        (this._released ??= new Map()).set(provision.isolate, name)
       }
     }
     this._provisions = next
@@ -1028,57 +1054,66 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
 
   /** @internal */
   _stageInject(name: string) {
-    const impl = this._resolveImpl(name)
-    if (impl === this._staged[name]) return false
+    const injection = this._resolveInjection(name)
+    if (sameInjection(injection, this._staged[name])) return false
     if (this._staged === this._committed) {
       this._staged = Object.assign(Object.create(null), this._staged)
     }
-    const staged = this._staged as Dict<Impl>
-    if (impl) {
-      staged[name] = impl
+    const staged = this._staged as Dict<Injection>
+    if (injection) {
+      staged[name] = injection
     } else {
       delete staged[name]
     }
     return true
   }
 
-  private _resolveImpl(name: string) {
-    const impl = this.ctx[symbols.services]._getImpl(this.ctx, name)
-    if (!impl?.ctx.fiber.isReady) return
+  private _resolveInjection(name: string): Injection | undefined {
+    const primary = this.ctx[symbols.services]._lookup(this.ctx, name)?._dependency
+    if (!primary || !isDependencyReady(primary)) return
     try {
-      if (impl.check && !impl.check.call(getTraceable(this.ctx, impl.value))) return
+      if (!primary._value?.[symbols.resolve]) return [primary]
+      const result = getTraceable(this.ctx, primary._value)[symbols.resolve](this.ctx)
+      if (result === undefined) return
+      if (!Array.isArray(result)) throw new TypeError('expected an array of dependencies')
+      const dependencies = new Set<Dependency>()
+      for (const dependency of result) {
+        if (dependency?._provision !== primary._provision) throw new TypeError(`expected a dependency of service "${name}"`)
+        if (dependency.fiber === this) continue
+        if (!isDependencyReady(dependency)) return
+        dependencies.add(dependency)
+      }
+      return [primary, ...dependencies]
     } catch (error) {
-      impl.ctx[symbols.root][symbols.events]._reportError(impl.ctx.fiber, error)
-      return
+      this.ctx[symbols.root][symbols.events]._reportError(primary.fiber, error)
     }
-    return impl
   }
 
-  // An existing execution can only commit a subset of its current bindings.
+  // An existing execution can only commit a subset of its current injections.
   private _committable() {
     for (const name in this._inject) {
-      const impl = this._staged[name]
-      // Even an unchanged binding can be unavailable while its withdrawal is queued.
-      if (!impl?.ctx.fiber.isReady || (this._committed && this._committed[name] !== impl)) return false
+      const injection = this._staged[name]
+      if (!isInjectionReady(injection)) return false
+      if (this._committed && !sameInjection(this._committed[name], injection)) return false
     }
     return true
   }
 
-  private _commit(next: Readonly<Dict<Impl>> | undefined) {
+  private _commit(next: Readonly<Dict<Injection>> | undefined) {
     const prev = this._committed
     if (prev === next) return
     this._committed = next
     for (const name in prev) {
-      const impl = prev[name]
-      if (next?.[name] === impl) continue
-      if (!impl.dependents.delete(this) || impl.dependents.size) continue
-      impl.ctx.fiber._resumeUnload?.()
+      if (next?.[name]) continue
+      for (const dependency of prev[name]) {
+        if (!dependency._dependents.delete(this) || dependency._dependents.size) continue
+        dependency.fiber._resumeUnload?.()
+      }
     }
-    // Only a new execution can acquire implementations.
+    // Only a new execution can acquire dependencies.
     if (prev) return
     for (const name in next) {
-      const impl = next[name]
-      if (impl.ctx.fiber !== this) impl.dependents.add(this)
+      for (const dependency of next[name]) dependency._dependents.add(this)
     }
   }
 
@@ -1097,20 +1132,24 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     const ready = this.isReady
     if (this._published !== ready) {
       this._published = ready
-      const provisions = this._provisions!
-      const names: string[] = []
+      const affected = new Map<symbol, string>()
       // Emit the entire change before any newly loaded consumer can subscribe.
-      for (const impl of Object.values(provisions)) {
-        const { name, isolate } = impl
-        if (services.store[isolate] !== impl) continue
-        names.push(name)
+      for (const dependency of this._dependencies ?? []) {
+        const provision = dependency._provision
+        const { name, isolate } = provision
+        if (services.provisions[isolate] !== provision) continue
+        affected.set(isolate, name)
+        // Explicit dependencies only notify injectors; they do not publish service readiness.
+        if (dependency !== provision._dependency) continue
         // During unload the fiber may already resolve the name to a different realm.
         const self = this.ctx.isolate(name, isolate)
         self[symbols.filter] = (ctx: Context) => ctx[symbols.isolate][name] === isolate
-        this.ctx[symbols.root][symbols.events].emit(self, 'internal/service', name, ready ? impl.value : undefined)
+        this.ctx[symbols.root][symbols.events].emit(self, 'internal/service', name, ready ? dependency._value : undefined)
       }
-      if (names.length) {
-        services.notify(names, { inject: (ctx, name) => ctx[symbols.isolate][name] === provisions[name].isolate })
+      if (affected.size) {
+        services.notify([...new Set(affected.values())], {
+          inject: (ctx, name) => affected.get(ctx[symbols.isolate][name]) === name,
+        })
       }
     }
 
@@ -1120,7 +1159,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
       services.notify([...released.values()], {
         provide: (ctx, name) => {
           const isolate = ctx[symbols.isolate][name]
-          return ctx.fiber !== this && released.get(isolate) === name && !services.store[isolate]
+          return ctx.fiber !== this && released.get(isolate) === name && !services.provisions[isolate]
         },
       })
     }
@@ -1129,6 +1168,31 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     if (this._state === FiberState.ACTIVE && this._pendingUpdates.length) {
       this._advanceActive(this._runner.epoch)
     }
+  }
+
+  private _createDependency(provision: Provision): Dependency {
+    const dependency: Dependency = { fiber: this, _provision: provision, _dependents: new Set() }
+    this._dependencies ??= new Set()
+    this._dependencies.add(dependency)
+    return dependency
+  }
+
+  /**
+   * Create a distinct {@link Dependency} for `name`'s current provision, owned by this execution.
+   * Throws a {@link FiberError} with code `NOT_LIVE` if this fiber is not live, or an `Error`
+   * if this fiber does not provide, inject or inherit `name`.
+   *
+   * - Dependencies created while loading become ready together when this fiber becomes ready.
+   * - When this fiber is already ready, call {@link ServiceRegistry.notify} once the resolver can select the dependency.
+   * - On unload, this fiber withdraws its dependencies and waits for their consumers to unload before reverting effects.
+   *   Use a separate fiber for dependencies that must be withdrawn independently.
+   * @experimental
+   */
+  dependency(name: string): Dependency {
+    this.assertLive()
+    const provision = locate(this.ctx, name)?.dependency?._provision
+    if (!provision) throw new Error(`cannot create a dependency for unavailable service "${name}"`)
+    return this._createDependency(provision)
   }
 
   /**

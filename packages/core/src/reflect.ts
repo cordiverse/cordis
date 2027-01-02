@@ -31,38 +31,54 @@ function createAccessError(message: string): Error {
 }
 
 /**
- * Service slot owned by a fiber across executions.
+ * A fiber's ownership of a service name in a realm, retained across executions.
  * @experimental
  */
-export interface Impl {
-  name: string
-  ctx: Context
-  // Fibers whose current execution holds this implementation.
-  dependents: Set<Fiber>
-  value?: any
-  check?: () => boolean
+export interface Provision {
+  readonly name: string
+  readonly ctx: Context
   // Actual isolation symbol; may differ from the provider context after a blocked transfer.
   isolate: symbol
+  /**
+   * The dependency provided by the current execution, retained through teardown.
+   * @internal
+   */
+  _dependency?: Dependency
+}
+
+/**
+ * A service dependency owned by one execution of a fiber. Created by {@link Fiber.dependency}.
+ * @experimental
+ */
+export interface Dependency {
+  /** Fiber whose execution owns the dependency. */
+  readonly fiber: Fiber
+  /** @internal */
+  readonly _provision: Provision
+  /** @internal */
+  readonly _dependents: Set<Fiber>
+  /** @internal */
+  _value?: any
 }
 
 /**
  * Resolve an access to service `name` from the def site `ctx` by walking up its fibers.
- * `fiber` is the fiber that declares the service, and `impl` is the impl the access reaches.
+ * `fiber` is the fiber that declares the injection, and `dependency` holds the service value.
  * A fiber with an execution declares the names in its committed view; otherwise, the names in its `inject`.
  *
- * - `{ impl }`: a fiber provides the impl itself in the same isolation realm.
- * - `{ fiber, impl }`: the impl comes from the committed view of `fiber`.
+ * - `{ dependency }`: a fiber provides the service in the same realm, possibly without an execution.
+ * - `{ fiber, dependency }`: the dependency comes from the committed view of `fiber`.
  * - `{ fiber }`: `fiber` declares the service but has no execution.
  * - `undefined`: no fiber declares the service, or the walk reaches a context that isolates `name` again.
  * @internal
  */
-export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl } | undefined {
+export function locate(ctx: Context, name: string): { fiber?: Fiber; dependency?: Dependency } | undefined {
   const key = ctx[symbols.isolate][name]
   let table = ctx[symbols.isolate]
   let fiber = ctx.fiber
   while (true) {
-    const impl = fiber['_provisions']?.[name]
-    if (impl && impl.ctx[symbols.isolate][name] === key) return { impl }
+    const provision = fiber['_provisions']?.[name]
+    if (provision && provision.ctx[symbols.isolate][name] === key) return { dependency: provision._dependency }
     while (table !== fiber.ctx[symbols.isolate]) {
       if (!table || Object.hasOwn(table, name)) return
       table = Object.getPrototypeOf(table)
@@ -70,7 +86,7 @@ export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl
     // the committed view holds exactly the names granted to the execution,
     // which may differ from the current `inject`
     const committed = fiber['_committed']
-    if (name in (committed ?? fiber.inject)) return { fiber, impl: committed?.[name] }
+    if (name in (committed ?? fiber.inject)) return { fiber, dependency: committed?.[name][0] }
     if (fiber.id === 0) return
     fiber = fiber.parent.fiber
   }
@@ -121,11 +137,11 @@ export class ServiceRegistry {
       try {
         // a fiber-less def site cannot declare `inject` at all, so it keeps the unchecked root access.
         const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
-        if (defSite.fiber.id === 0) return getTraceable(ctx, target[symbols.services]._getImpl(ctx, prop)?.value)
+        if (defSite.fiber.id === 0) return getTraceable(ctx, target[symbols.services]._lookup(ctx, prop)?._dependency?._value)
         return target[symbols.events].cascade('internal/get', ctx, prop, error, () => {
           const result = locate(defSite, prop)
           if (!result) throw error
-          if (result.impl) return getTraceable(ctx, result.impl.value)
+          if (result.dependency || !result.fiber) return getTraceable(ctx, result.dependency?._value)
           error.message = `cannot get required service "${prop}" in inactive context`
           throw error
         })
@@ -164,11 +180,11 @@ export class ServiceRegistry {
   }
 
   /**
-   * Map from isolation realm symbols to owned service slots, including those not yet ready.
+   * Map from realm symbols to service provisions, including those not yet ready.
    * @experimental
    * @hidden
    */
-  store: Dict<Impl, symbol> = Object.create(null)
+  provisions: Dict<Provision, symbol> = Object.create(null)
   /** @internal */
   readonly _injectors = new ServiceIndex()
   /** @internal */
@@ -176,41 +192,33 @@ export class ServiceRegistry {
   private _queue?: Set<Fiber>
 
   /** @internal */
-  _getImpl(ctx: Context, name: string): Impl | undefined {
+  _lookup(ctx: Context, name: string): Provision | undefined {
     const key = ctx[symbols.isolate][name]
-    return key && this.store[key]
+    return key && this.provisions[key]
   }
 
   /** @internal */
-  _setCompat(ctx: Context, name: string, value: any, check?: () => boolean) {
-    ctx.set(name, value)
-    this.store[ctx[symbols.isolate][name]].check = check
-  }
-
-  /** @internal */
-  _acquire(ctx: Context, names: readonly string[], existing?: Dict<Impl>): Dict<Impl> | undefined {
-    const { store } = this
+  _acquire(ctx: Context, names: readonly string[], existing?: Dict<Provision>): Dict<Provision> | undefined {
     // Declare all names even when the fiber must wait for a slot.
     let occupied = false
     for (const name of names) {
       ctx[symbols.root][symbols.isolate][name] ??= Symbol(name)
-      const impl = store[ctx[symbols.isolate][name]]
-      if (impl && impl !== existing?.[name]) occupied = true
+      const provision = this._lookup(ctx, name)
+      if (provision && provision !== existing?.[name]) occupied = true
     }
     if (occupied) return
-    const next: Dict<Impl> = Object.create(null)
+    const next: Dict<Provision> = Object.create(null)
     for (const name of names) {
       const isolate = ctx[symbols.isolate][name]
-      next[name] = store[isolate] ??= { name, ctx, isolate, dependents: new Set<Fiber>() }
+      next[name] = this.provisions[isolate] ??= { name, ctx, isolate }
     }
     return next
   }
 
   /** @internal */
-  _release(impl: Impl) {
-    const { store } = this
-    if (store[impl.isolate] !== impl) return false
-    delete store[impl.isolate]
+  _release(provision: Provision) {
+    if (this.provisions[provision.isolate] !== provision) return false
+    delete this.provisions[provision.isolate]
     return true
   }
 

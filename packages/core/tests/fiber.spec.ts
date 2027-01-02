@@ -799,7 +799,7 @@ describe('Fiber: service changes', () => {
     const root = new Context()
     let available = true
     await root.use(class extends Service.define({ provide: 'foo' }) {
-      [Service.check]() { return available }
+      [Service.resolve]() { return available ? [] : undefined }
     })
     const started = Promise.withResolvers<void>()
     const gate = Promise.withResolvers<void>()
@@ -980,7 +980,7 @@ describe('fiber.setInject()', () => {
     const root = new Context()
     let available = true
     await root.use(class extends Service.define({ provide: 'a' }) {
-      [Service.check]() { return available }
+      [Service.resolve]() { return available ? [] : undefined }
     })
     const fiber = root.use({ inject: ['a'], apply() {} })
     await fiber

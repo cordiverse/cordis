@@ -153,32 +153,35 @@ export class Context {
   /** @hidden */
   get(name: string): any
   get(name: string) {
-    const impl = this[symbols.services]._getImpl(this, name)
-    if (!impl) return
-    if (!impl.ctx.fiber.isReady) {
+    const dependency = this[symbols.services]._lookup(this, name)?._dependency
+    if (!dependency) return
+    if (!dependency.fiber.isReady) {
       const defSite = this[symbols.shadow] ?? this
-      if (locate(defSite, name)?.impl !== impl) return
+      if (locate(defSite, name)?.dependency !== dependency) return
     }
-    return getTraceable(this, impl.value)
+    return getTraceable(this, dependency._value)
   }
 
   /**
-   * Replace the value of a service provided by the current fiber.
-   * Throws if `name` is not provided in the current realm or is provided by another fiber.
+   * Replace a service value for the current execution, including during teardown.
+   * Throws if the current fiber does not provide `name` in this realm or has no execution.
    * @experimental
    */
   set<K extends string & keyof Services>(name: K, value: undefined | Services[K]): boolean
   /** @hidden */
   set(name: string, value: any): boolean
   set(name: string, value: any) {
-    const impl = this[symbols.services]._getImpl(this, name)
-    if (!impl) {
+    const provision = this[symbols.services]._lookup(this, name)
+    if (!provision) {
       throw new Error(`cannot set property "${name}" without provide`)
     }
-    if (impl.ctx.fiber !== this.fiber) {
+    if (provision.ctx.fiber !== this.fiber) {
       throw new Error(`cannot set property "${name}" in multiple fibers`)
     }
-    impl.value = value
+    if (!provision._dependency) {
+      throw new Error(`cannot set property "${name}" without an execution`)
+    }
+    provision._dependency._value = value
     return true
   }
 
