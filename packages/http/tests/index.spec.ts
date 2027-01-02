@@ -212,3 +212,24 @@ describe('defaultDecoder', () => {
     expect(await ctx.std.http.get('data:APPLICATION/OCTET-STREAM,bin')).to.be.instanceOf(ArrayBuffer)
   })
 })
+
+describe('head', () => {
+  it('rejects error statuses by default, like the other shorthand methods', async () => {
+    const server = createServer((req, res) => {
+      res.writeHead(404)
+      res.end('missing')
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/missing`
+    const ctx = new Context()
+    await ctx.use(Http)
+    try {
+      await expect(ctx.std.http.head(url)).rejects.toMatchObject({ code: 'STATUS_ERROR' })
+      await expect(ctx.std.http.get(url)).rejects.toMatchObject({ code: 'STATUS_ERROR' })
+    } finally {
+      await ctx.fiber.dispose()
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+})

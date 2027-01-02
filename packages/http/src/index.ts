@@ -540,7 +540,7 @@ export class Http extends Service.define({
 
   /** Send an HTTP HEAD request and return the response `Headers`. */
   async head(url: string | URL, config?: Http.RequestConfig) {
-    const response = await this(url, { method: 'HEAD', responseType: 'headers', ...config })
+    const response = await this(url, { method: 'HEAD', validateStatus, responseType: 'headers', ...config })
     return this._decode(response)
   }
 
