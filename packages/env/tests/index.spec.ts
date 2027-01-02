@@ -142,6 +142,20 @@ describe('env', () => {
   })
 
   describe('populate', () => {
+    it('follows process.env casing when expanding and assigning variables', async () => {
+      const ctx = await setup({
+        '.env': 'CORDIS_ENV_HOST=file\nCORDIS_ENV_URL=http://${CORDIS_ENV_HOST}/\n',
+      })
+      stub('Cordis_Env_Host', 'process')
+      const host = process.env.CORDIS_ENV_HOST ?? 'file'
+      await settle(ctx.use(Env, { populate: true }))
+      expect(process.env.Cordis_Env_Host).to.equal('process')
+      expect(ctx.get('std:env')).to.include({
+        CORDIS_ENV_HOST: host,
+        CORDIS_ENV_URL: `http://${host}/`,
+      })
+    })
+
     it('assigns the variables of the files while the component is active', async () => {
       const ctx = await setup({
         '.env': 'CORDIS_ENV_A=env\nCORDIS_ENV_B=env\n',
