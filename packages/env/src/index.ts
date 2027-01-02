@@ -38,7 +38,7 @@ const Env = Component.define({
   provide: ['std:env'],
   inject: ['std:fs'],
   schema,
-  async apply(ctx, config: Env.Config = {}) {
+  async setup(ctx, config: Env.Config = {}) {
     const mode = process.env.NODE_ENV ?? 'development'
 
     // Load in priority order (low to high):

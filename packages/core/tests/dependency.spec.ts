@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Context, type Dependency, FiberState, Service } from '../src/index.ts'
+import { Component, Context, type Dependency, FiberState, Service } from '../src/index.ts'
 import { captureErrors } from './utils.ts'
 
 describe('Service.resolve', () => {
@@ -58,7 +58,7 @@ describe('Service.resolve', () => {
         return dependency ? [dependency] : []
       }
 
-      [Service.init]() {
+      [Component.setup]() {
         return () => steps.push('provider')
       }
     }

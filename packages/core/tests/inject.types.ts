@@ -285,7 +285,7 @@ export function checkComponentDefine() {
   })
   root.use(schemaOneArg)
   root.use(schemaOneArg, {})
-  // @ts-expect-error schema input type still applies when apply takes 1 arg
+  // @ts-expect-error the schema constrains input even when the callback only takes a context
   root.use(schemaOneArg, { port: 'bad' })
 
   // @ts-expect-error Component.define requires an array even for one service
@@ -305,7 +305,7 @@ export function checkComponentDefine() {
     },
   })
   root.use(singleProvide)
-  // @ts-expect-error Component.define returns a readonly apply property
+  // @ts-expect-error Component.define makes the callback readonly
   singleProvide.apply = () => {}
 
   const multiProvide = Component.define({
@@ -360,8 +360,8 @@ export function checkComponentDefine() {
     apply() {},
   })
 
+  // @ts-expect-error schema output must match the annotated config parameter
   Component.define({
-    // @ts-expect-error schema output type must match annotated apply config parameter
     schema: portSchema,
     apply(_ctx, config: { wrong: string }) {
       void config.wrong
@@ -371,19 +371,19 @@ export function checkComponentDefine() {
   Component.define({
     name: 'this-check',
     apply(_ctx) {
-      // @ts-expect-error apply has this: void because it is invoked detached
+      // @ts-expect-error the callback has this: void because it is invoked detached
       void this.name
     },
   })
 
+  // @ts-expect-error excess property typo is rejected
   Component.define({
-    // @ts-expect-error excess property typo is rejected
     config: portSchema,
     apply() {},
   })
 
+  // @ts-expect-error deprecated Config is rejected on Component.define
   Component.define({
-    // @ts-expect-error deprecated Config is rejected on Component.define
     Config: portSchema,
     apply() {},
   })
@@ -398,6 +398,74 @@ export function checkComponentDefine() {
       void ctx.gamma
     },
   }), { host: 'localhost' })
+}
+
+export function checkComponentSetup() {
+  const root = new Context()
+  const plugin = Component.define({
+    inject: ['alpha'],
+    provide: ['std:beta'],
+    schema: requiredPortSchema,
+    setup(ctx, config) {
+      ctx.alpha.ping()
+      ctx.std.beta = { count: config.port }
+      // @ts-expect-error setup only sees declared services
+      void ctx.gamma
+      return config.port
+    },
+  })
+  const result: ReturnType<typeof plugin.setup> = 1
+  void result
+  root.use(plugin, { port: 1 })
+  // @ts-expect-error required schema input
+  root.use(plugin)
+  root.use({
+    inject: ['gamma'],
+    setup(ctx) {
+      ctx.gamma.run()
+      // @ts-expect-error setup context is narrowed
+      void ctx.alpha
+    },
+  })
+
+  const dual = {
+    apply(_ctx: Context, config: number) {},
+    setup(_ctx: Context, config: string) {},
+  }
+  root.use(dual, 1)
+  // @ts-expect-error the legacy entry determines the configuration even when setup is present
+  root.use(dual, 'wrong')
+
+  abstract class Parent extends Component.define({ inject: ['alpha'] }) {
+    protected ping() {
+      return this.ctx.alpha.ping()
+    }
+  }
+  const Base = Parent.define({ provide: ['std:beta'], schema: requiredPortSchema })
+  class Child extends Base.define({ inject: { gamma: { level: 1 } } }) {
+    [Component.setup]() {
+      this.ping().toUpperCase()
+      this.ctx.alpha.ping()
+      this.ctx.gamma.run()
+      this.ctx.std.beta = { count: this.config.port }
+      // @ts-expect-error inherited injected services remain readonly
+      this.ctx.alpha = this.ctx.alpha
+      // @ts-expect-error inherited schema output is preserved
+      this.config.port.toUpperCase()
+    }
+  }
+  const fiber: Fiber<Child> = root.use(Child, { port: 1 })
+  void fiber
+  // @ts-expect-error inherited schema requires a config
+  root.use(Child)
+  // @ts-expect-error cannot provide an inherited dependency
+  Parent.define({ provide: ['alpha'] })
+  // @ts-expect-error cannot inject an inherited provision
+  Base.define({ inject: ['std:beta'] })
+  // @ts-expect-error child schema must preserve the parent output
+  Base.define({ schema: interceptSchema })
+  // @ts-expect-error base class declarations omit name because subclasses override it
+  Component.define({ name: 'ignored', inject: ['alpha'] })
 }
 
 // 4. Context.use contextual typing
@@ -543,7 +611,7 @@ export function checkContextUse() {
   // @ts-expect-error schema input type S is enforced on Component<C, S, T>
   root.use(strongSchemaComp, { port: 'bad' })
 
-  // Non-component functions and classes are rejected (not matched via Function.prototype.apply)
+  // Inherited function properties do not make unrelated functions or classes valid components.
   // @ts-expect-error arbitrary function is not a Component
   root.use((x: number) => x + 1)
   class BadClass {

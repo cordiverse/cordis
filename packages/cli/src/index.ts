@@ -1,4 +1,4 @@
-import { EventEmitter, mixin, Service } from 'cordis'
+import { Component, EventEmitter, mixin, Service } from 'cordis'
 import { Dict, hyphenate, Time } from 'cosmokit'
 import z from 'schemastery'
 import { CliSyntaxError, Command, CommandConfig, ParseArgument } from './command.ts'
@@ -115,7 +115,7 @@ export class Cli extends Service.define({
   private _commands = new Set<Command>()
   private _aliases: Dict<Command | undefined> = Object.create(null)
 
-  ;[Service.init]() {
+  ;[Component.setup]() {
     this.define('string', source => source)
     this.define('text', source => source, { greedy: true })
     this.define('boolean', () => true)
@@ -150,7 +150,7 @@ export class Cli extends Service.define({
       throw new Error('internal.invalid-date')
     })
 
-    help.apply(this.ctx)
+    help.setup(this.ctx)
 
     const host = (this.ctx as any)[Symbol.for('cordis.spec.host')] as { settle?: () => Promise<void> } | undefined
     if (host?.settle) {

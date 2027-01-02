@@ -1,4 +1,4 @@
-import { Context, Service } from 'cordis'
+import { Component, Context, Service } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { Awaitable } from 'cosmokit'
 import { pathToFileURL } from 'node:url'
@@ -282,7 +282,7 @@ export class Fs extends Service.define({
   private _watchers = new Map<Watcher, Connection | undefined>()
   private _baseUrl?: string
 
-  ;[Service.init]() {
+  ;[Component.setup]() {
     // the working directory is the default, and the base URL of a path
     const { baseUrl } = this.config
     const cwd = baseUrl === undefined || !isUrl(baseUrl) ? getWorkingDirectory() : undefined

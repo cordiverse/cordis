@@ -1,4 +1,4 @@
-import { EventEmitter, Fiber, mixin, Service, ValidationError } from 'cordis'
+import { Component, EventEmitter, Fiber, mixin, Service, ValidationError } from 'cordis'
 import type {} from '@cordisjs/logger'
 import { Awaitable, defineProperty, Dict, trimSlash } from 'cosmokit'
 import * as http from 'node:http'
@@ -234,7 +234,7 @@ class Server extends Service.define({
   /** Bound TCP port once the server has started listening. */
   port!: number
 
-  async* [Service.init]() {
+  async* [Component.setup]() {
     this._http = http.createServer()
 
     this._http.on('request', async (_req, _res) => {

@@ -147,7 +147,7 @@ declare function forward(req: Request, policy: Policy): Promise<Response>
 export const Proxy = Component.define({
   name: 'server:proxy',
   inject: ['std:server'],
-  apply(ctx, config: ProxyConfig) {
+  setup(ctx, config: ProxyConfig) {
     let policy = createPolicy(config)
     ctx.fiber.on('update', (nextConfig: ProxyConfig) => {
       policy = createPolicy(nextConfig)

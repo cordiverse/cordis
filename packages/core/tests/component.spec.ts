@@ -1,8 +1,18 @@
-import { Component, Context, FiberState, Service } from '../src/index.ts'
+import type { StandardSchemaV1 } from '@standard-schema/spec'
+import { Component, Context, FiberState } from '../src/index.ts'
 import { expect, describe, it } from 'vitest'
 import { mock } from 'node:test'
 import { inspect } from 'util'
 import { schema } from './utils.ts'
+
+declare module '../src/index.ts' {
+  interface Services {
+    baseDep: { value: number }
+    middleDep: { value: number }
+    baseSvc: { value: number }
+    middleSvc: { value: number }
+  }
+}
 
 describe('Component', () => {
   it('keeps the root fiber outside the registry even when its component is reused', async () => {
@@ -43,6 +53,42 @@ describe('Component', () => {
     expect(Component.define(component)).to.equal(component)
   })
 
+  it('setup object component', async () => {
+    const root = new Context()
+    const called = mock.fn()
+    const dispose = mock.fn()
+    const options = { bar: 'foo' }
+    const fiber = root.use(Component.define({
+      name: 'test-setup',
+      setup(ctx, config: { bar: string }) {
+        called(ctx.fiber.name, config)
+        return dispose
+      },
+    }), options)
+    await fiber
+
+    expect(called.mock.calls).to.have.length(1)
+    expect(called.mock.calls[0].arguments).to.deep.equal(['test-setup', options])
+    expect(dispose.mock.calls).to.have.length(0)
+    await fiber.dispose()
+    expect(dispose.mock.calls).to.have.length(1)
+  })
+
+  it('prefers callable apply over setup on object components', async () => {
+    const root = new Context()
+    const calls: string[] = []
+    const fiber = root.use({
+      apply() {
+        calls.push('apply')
+      },
+      setup() {
+        calls.push('setup')
+      },
+    })
+    await fiber
+    expect(calls).to.deep.equal(['apply'])
+  })
+
   it('apply component through deprecated ctx.plugin()', async () => {
     const root = new Context()
     const callback = mock.fn()
@@ -55,11 +101,12 @@ describe('Component', () => {
     expect(fiber.component).to.equal(callback)
   })
 
-  it('apply invalid component', async () => {
+  it('rejects invalid components', async () => {
     const root = new Context()
-    expect(() => root.use(undefined as any)).to.throw()
-    expect(() => root.use({} as any)).to.throw()
-    expect(() => root.use({ apply: {} } as any)).to.throw()
+    expect(() => root.use(undefined as any)).to.throw(TypeError, 'expect function or object with a "setup" method')
+    expect(() => root.use({} as any)).to.throw(TypeError, 'expect function or object with a "setup" method')
+    expect(() => root.use({ apply: {} } as any)).to.throw(TypeError, 'expect function or object with a "setup" method')
+    expect(() => root.use({ setup: {} } as any)).to.throw(TypeError, 'expect function or object with a "setup" method')
   })
 
   it('context inspect', async () => {
@@ -183,12 +230,12 @@ describe('Component', () => {
     expect(root.use(() => {}).id).to.not.equal(id)
   })
 
-  it('Service.init', async () => {
+  it('Component.setup', async () => {
     const start = mock.fn()
     const stop = mock.fn()
 
     class Foo {
-      [Service.init]() {
+      [Component.setup]() {
         start()
         return stop
       }
@@ -202,5 +249,54 @@ describe('Component', () => {
     await fiber.dispose()
     expect(start.mock.calls).to.have.length(1)
     expect(stop.mock.calls).to.have.length(1)
+  })
+
+  it('Component.define builds inheritable base classes', async () => {
+    const root = new Context()
+    const calls: string[] = []
+    const portSchema = schema(() => ({ value: { port: 8080 } })) as StandardSchemaV1<{ port?: number }, { port: number }>
+    const Base = Component.define({
+      inject: ['baseDep'],
+      provide: ['baseSvc'],
+      schema: portSchema,
+    })
+    abstract class Parent extends Base {
+      protected getPort() {
+        return this.config.port
+      }
+    }
+    const Middle = Parent.define({
+      inject: ['middleDep'],
+      provide: ['middleSvc'],
+    })
+
+    expect(Base.inject).to.deep.equal({ baseDep: null })
+    expect(Base.provide).to.deep.equal(['baseSvc'])
+    expect(Middle.inject).to.deep.equal({ baseDep: null, middleDep: null })
+    expect(Middle.provide).to.deep.equal(['baseSvc', 'middleSvc'])
+    expect(Middle.schema).to.equal(portSchema)
+    expect(() => Parent.define({ provide: ['baseDep'] as any })).to.throw(TypeError)
+
+    class Leaf extends Middle {
+      [Component.setup]() {
+        calls.push(`${this.ctx.baseDep.value}:${this.ctx.middleDep.value}:${this.getPort()}`)
+        this.ctx.baseSvc = { value: 1 }
+        this.ctx.middleSvc = { value: 2 }
+        return () => calls.push('disposed')
+      }
+    }
+
+    await root.provide(['baseDep', 'middleDep'], (ctx) => {
+      ctx.baseDep = { value: 1 }
+      ctx.middleDep = { value: 2 }
+    })
+    const fiber = root.use(Leaf, {})
+    await fiber
+
+    expect(calls).to.deep.equal(['1:2:8080'])
+    expect(root.get('baseSvc')).to.deep.equal({ value: 1 })
+    expect(root.get('middleSvc')).to.deep.equal({ value: 2 })
+    await fiber.dispose()
+    expect(calls).to.deep.equal(['1:2:8080', 'disposed'])
   })
 })

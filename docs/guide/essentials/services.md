@@ -29,7 +29,7 @@ declare module 'cordis' {
 export default Component.define({
   name: 'consumer',
   inject: ['cache'],
-  apply(ctx) {
+  setup(ctx) {
     ctx.cache.set('greeting', 'hello')
   },
 })
@@ -39,7 +39,7 @@ Child components instantiated inside a parent inherit read-only access to the se
 
 ### Scoped Injection
 
-When only part of a component depends on an optional service, call `ctx.inject(names, callback)` (shorthand for `ctx.use({ inject: names, apply: callback })`). The callback runs as a child component whenever all listed services are ready, and its side effects revert automatically whenever any listed service becomes unavailable or the parent component unloads:
+When only part of a component depends on an optional service, call `ctx.inject(names, callback)` (shorthand for `ctx.use({ inject: names, setup: callback })`). The callback runs as a child component whenever all listed services are ready, and its side effects revert automatically whenever any listed service becomes unavailable or the parent component unloads:
 
 ```ts twoslash
 import { Context } from 'cordis'
@@ -116,7 +116,7 @@ export default class Cache extends Service.define({
 }
 ```
 
-When a service requires setup or teardown effects (such as opening and closing a connection), define `[Service.init]()` as described in [Components as Effects](./effects.md#components-as-effects).
+When a service requires setup or teardown effects (such as opening and closing a connection), define `[Component.setup]()` as described in [Components as Effects](./effects.md#components-as-effects).
 
 ### Providing Values
 
@@ -134,13 +134,13 @@ declare module 'cordis' {
 export default Component.define({
   name: 'env',
   provide: ['env'],
-  apply(ctx) {
+  setup(ctx) {
     ctx.env = Object.freeze({ ...process.env })
   },
 })
 ```
 
-For inline provision inside an existing component, `ctx.provide(names, callback)` is shorthand for `ctx.use({ provide: names, apply: callback })`:
+For inline provision inside an existing component, `ctx.provide(names, callback)` is shorthand for `ctx.use({ provide: names, setup: callback })`:
 
 ```ts twoslash
 import { Context } from 'cordis'
@@ -203,7 +203,7 @@ declare module 'cordis' {
 export default Component.define({
   name: 'printer',
   inject: ['formatter'],
-  apply(ctx) {
+  setup(ctx) {
     console.log(ctx.formatter(' hello '))       // 'hello'
     console.log(ctx.formatter.upper(' hello ')) // 'HELLO'
   },
@@ -214,7 +214,7 @@ export default Component.define({
 
 Declaring services through `provide` and `inject` lets Cordis maintain four availability invariants across providers and consumers, freeing application code from manual startup ordering and teardown coordination:
 
-- **Readiness before publication**: a service is not exposed to consumers until its providing component finishes loading (including any `[Service.init]()` setup), at which point the provider's fiber is ready (`fiber.isReady === true`). Inside a consumer, every injected service on `ctx` is guaranteed to be initialized before the consumer runs.
+- **Readiness before publication**: a service is not exposed to consumers until its providing component finishes loading (including any `[Component.setup]()` setup), at which point the provider's fiber is ready (`fiber.isReady === true`). Inside a consumer, every injected service on `ctx` is guaranteed to be initialized before the consumer runs.
 - **Order-independent instantiation**: components can be instantiated in any order. A consumer instantiated before its provider waits until every required service becomes ready and then activates automatically.
 - **Exclusive ownership**: at most one active provider owns a given service name in a scope. Another component declaring the same `provide` name waits until the current provider is disposed.
 - **Usability through teardown and reactive reload**: every injected service remains usable on `ctx` throughout a dependent's teardown. When a provider restarts or is replaced by another provider, dependent components automatically unload and re-run against the new service instance.

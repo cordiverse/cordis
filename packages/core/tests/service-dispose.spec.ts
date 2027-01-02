@@ -1,6 +1,6 @@
 import { setImmediate } from 'node:timers/promises'
 import { describe, expect, it, vi } from 'vitest'
-import { Context, Fiber, Service } from '../src/index.ts'
+import { Component, Context, Fiber, Service } from '../src/index.ts'
 
 function fixture() {
   const root = new Context()
@@ -8,7 +8,7 @@ function fixture() {
   const gate = Promise.withResolvers<void>()
   let closed = false
   class Provider extends Service.define({ provide: 'foo' }) {
-    * [Service.init]() {
+    * [Component.setup]() {
       closed = false
       yield () => {
         closed = true

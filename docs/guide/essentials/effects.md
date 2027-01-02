@@ -161,7 +161,7 @@ Components build directly on the effect model: a component's body is itself an e
 
 ### Components as Effects
 
-A function component, an object component's `apply()` method, and a class component's `[Service.init]()` method are all executed as effects. Any component can therefore return a teardown function, be `async`, or return a sync or async iterator, following the same setup, rollback and disposal semantics as `ctx.effect()`:
+A function component, an object component's `setup()` method, and a class component's `[Component.setup]()` method are all executed as effects. Any component can therefore return a teardown function, be `async`, or return a sync or async iterator, following the same setup, rollback and disposal semantics as `ctx.effect()`:
 
 ```ts twoslash
 import { Context } from 'cordis'
@@ -177,16 +177,16 @@ export default async function* app(ctx: Context) {
 }
 ```
 
-Because a class constructor cannot run as an effect (it must be synchronous and constructs the instance rather than returning a teardown function or an iterator), a class component uses `[Service.init]()` for effect-based setup and teardown. Cordis invokes `[Service.init]()` immediately after construction and executes the method as an effect:
+Because a class constructor cannot run as an effect (it must be synchronous and constructs the instance rather than returning a teardown function or an iterator), a class component uses `[Component.setup]()` for effect-based setup and teardown. Cordis invokes `[Component.setup]()` immediately after construction and executes the method as an effect:
 
 ```ts twoslash
-import { Context, Service } from 'cordis'
+import { Component, Context } from 'cordis'
 declare function openConnection(url: string): Promise<{ close(): Promise<void> }>
 // ---cut---
 export default class Worker {
   constructor(private ctx: Context, private config: { url: string }) {}
 
-  async [Service.init]() {
+  async [Component.setup]() {
     const connection = await openConnection(this.config.url)
     return () => connection.close()
   }
