@@ -265,6 +265,23 @@ function normalizeMethod(method: string) {
 // we don't use `raw.ok` because it may be a 3xx redirect
 const validateStatus = (status: number) => status < 400
 
+function mergeConfig(...configs: Http.RequestConfig[]): Http.RequestConfig {
+  const result: Http.RequestConfig = Object.assign({}, ...configs)
+  let headers: Headers | undefined
+  for (const config of configs) {
+    if (!config?.headers) continue
+    if (!headers) {
+      headers = new Headers(config.headers)
+      continue
+    }
+    for (const [name, value] of new Headers(config.headers)) {
+      headers.set(name, value)
+    }
+  }
+  if (headers) result.headers = Object.fromEntries(headers)
+  return result
+}
+
 /** Configuration schema for the `Http` service. */
 const schema: z<Http.Config> = z.object({
   timeout: z.natural().role('ms').description('The time to wait for a response before the request is aborted, in milliseconds.'),
@@ -410,8 +427,12 @@ export class Http extends Service.define({
     }, 'ctx.std.http.proxy()')
   }
 
-  private resolveConfig(init?: Http.RequestConfig): Http.RequestConfig {
-    return { ...this.config, ...this[Service.resolveIntercept](), ...init }
+  [Service.mergeIntercept](...values: Http.Intercept[]): Http.Intercept {
+    return mergeConfig(...values)
+  }
+
+  private resolveConfig(init: Http.RequestConfig = {}): Http.RequestConfig {
+    return mergeConfig(this.config, this[Service.resolveIntercept](), init)
   }
 
   private resolveURL(url: string | URL, config: Http.RequestConfig, isWebSocket = false) {
