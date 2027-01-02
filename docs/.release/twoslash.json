@@ -1,0 +1,5616 @@
+{
+  "schema_version": 1,
+  "source_commit": "df5c4692cfdd34982a710d43699e88ac812aa627",
+  "blocks": {
+    "04eb65227945ab40d77eb23618e82dc7fa2965c70e4a26a54cea01b3e67b2e9a": {
+      "code": "events.emit('user/login', 'alice')",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 0,
+          "length": 6,
+          "line": 0,
+          "start": 0,
+          "target": "events",
+          "text": "const events: EventEmitter<AppEvents>",
+          "type": "hover"
+        },
+        {
+          "character": 7,
+          "docs": "Dispatch an event synchronously to all matching listeners.\n\n- Every matching listener still registered when reached runs even if an earlier listener fails.\n- Synchronous throws and rejected promises from listeners are reported on the listener's fiber rather than thrown to the caller.",
+          "length": 4,
+          "line": 0,
+          "start": 7,
+          "target": "emit",
+          "text": "(method) EventEmitter<AppEvents>.emit<\"user/login\">(name: \"user/login\", userId: string): void (+1 overload)",
+          "type": "hover"
+        }
+      ]
+    },
+    "11fef81a101b4f6c24e25c4421fe544b9dc6bbc9fc338513b842f2b892b8a1d9": {
+      "code": "await fiber.update({ port: 9090 })",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 6,
+          "length": 5,
+          "line": 0,
+          "start": 6,
+          "target": "fiber",
+          "text": "const fiber: Fiber<unknown>",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "Submit a configuration update for this fiber and return a promise that\nsettles when the update is accepted or rejected.\n\n- Requests are validated concurrently. The latest valid update supersedes earlier pending updates, which reject with an \n{@link \nUpdateSupersededError\n}\n.\n- Rejects with a \n{@link \nFiberError\n}\n with code `DISPOSED` if the fiber is disposed before acceptance, or with any configuration validation error.\n- Accepting an update dispatches the `update` event on an active fiber or reloads a failed fiber.",
+          "length": 6,
+          "line": 0,
+          "start": 12,
+          "tags": [
+            [
+              "experimental",
+              null
+            ],
+            [
+              "see",
+              "https://cordis.dev/guide/cordis/advanced/fiber#triggering-an-update"
+            ]
+          ],
+          "target": "update",
+          "text": "(method) Fiber<unknown>.update(config: any, options?: Fiber.UpdateOptions): Promise<void>",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "length": 4,
+          "line": 0,
+          "start": 21,
+          "target": "port",
+          "text": "(property) port: number",
+          "type": "hover"
+        }
+      ]
+    },
+    "1f177312e1b6c6051d7812a4a1fd1d293cb2048229a5233cd5561b9b9880b659": {
+      "code": "const handler = events.bail('route/match', '/health')",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 6,
+          "length": 7,
+          "line": 0,
+          "start": 6,
+          "target": "handler",
+          "text": "const handler: string | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 16,
+          "length": 6,
+          "line": 0,
+          "start": 16,
+          "target": "events",
+          "text": "const events: EventEmitter<AppEvents>",
+          "type": "hover"
+        },
+        {
+          "character": 23,
+          "docs": "Dispatch an event synchronously in order until a matching listener\nreturns a non-nullish value.",
+          "length": 4,
+          "line": 0,
+          "start": 23,
+          "tags": [
+            [
+              "returns",
+              "the first non-nullish return value, or `undefined` if none bails."
+            ]
+          ],
+          "target": "bail",
+          "text": "(method) EventEmitter<AppEvents>.bail<\"route/match\">(name: \"route/match\", path: string): string | undefined (+1 overload)",
+          "type": "hover"
+        }
+      ]
+    },
+    "416a175768897f81040417fbec0445e4b14f9e8743093c19f959a4bc181105e0": {
+      "code": "export default async function* app(ctx: Context) {\n  const db = await openDatabase()\n  yield () => db.close()\n\n  const server = await startServer(db)\n  yield () => server.close()\n}",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 31,
+          "length": 3,
+          "line": 0,
+          "start": 31,
+          "target": "app",
+          "text": "function app(ctx: Context): AsyncGenerator<() => Promise<void>, void, unknown>",
+          "type": "hover"
+        },
+        {
+          "character": 35,
+          "length": 3,
+          "line": 0,
+          "start": 35,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 40,
+          "docs": "The context through which a component interacts with its environment.",
+          "length": 7,
+          "line": 0,
+          "start": 40,
+          "tags": [
+            [
+              "instance",
+              "ctx"
+            ]
+          ],
+          "target": "Context",
+          "text": "(alias) class Context\n(alias) interface Context\n(alias) namespace Context\nimport Context",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 2,
+          "line": 1,
+          "start": 59,
+          "target": "db",
+          "text": "const db: {\n    close(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 19,
+          "length": 12,
+          "line": 1,
+          "start": 70,
+          "target": "openDatabase",
+          "text": "function openDatabase(): Promise<{\n    close(): Promise<void>;\n}>",
+          "type": "hover"
+        },
+        {
+          "character": 14,
+          "length": 2,
+          "line": 2,
+          "start": 99,
+          "target": "db",
+          "text": "const db: {\n    close(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "length": 5,
+          "line": 2,
+          "start": 102,
+          "target": "close",
+          "text": "(method) close(): Promise<void>",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 6,
+          "line": 4,
+          "start": 119,
+          "target": "server",
+          "text": "const server: {\n    close(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 23,
+          "length": 11,
+          "line": 4,
+          "start": 134,
+          "target": "startServer",
+          "text": "function startServer(db: {\n    close(): Promise<void>;\n}): Promise<{\n    close(): Promise<void>;\n}>",
+          "type": "hover"
+        },
+        {
+          "character": 35,
+          "length": 2,
+          "line": 4,
+          "start": 146,
+          "target": "db",
+          "text": "const db: {\n    close(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 14,
+          "length": 6,
+          "line": 5,
+          "start": 164,
+          "target": "server",
+          "text": "const server: {\n    close(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "length": 5,
+          "line": 5,
+          "start": 171,
+          "target": "close",
+          "text": "(method) close(): Promise<void>",
+          "type": "hover"
+        }
+      ]
+    },
+    "4958bd058260d1f4d00d7bb945800cdd62628f900a41c767b237962379f3a50c": {
+      "code": "import { Component } from 'cordis'\n\ndeclare module 'cordis' {\n  interface Services {\n    env: Record<string, string | undefined>\n  }\n}\n\nexport default Component.define({\n  name: 'env',\n  provide: ['env'],\n  setup(ctx) {\n    ctx.env = Object.freeze({ ...process.env })\n  },\n})",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 9,
+          "docs": "A component definition passed to \n{@link \nContext.use\n}\n: a function, a class or an object with a `setup` method.\n\n- All three shapes receive `(ctx, config)` and accept the metadata properties of \n{@link \nComponent.Base\n}\n.\n- A function or `setup` method may return an effect that is reverted on unload. A class can define `[Component.setup]()` for the same purpose.",
+          "length": 9,
+          "line": 0,
+          "start": 9,
+          "tags": [
+            [
+              "expandType",
+              "Component.Function code"
+            ],
+            [
+              "expandType",
+              "Component.Constructor code"
+            ],
+            [
+              "expandType",
+              "Component.Object code"
+            ],
+            [
+              "expandType",
+              "Component.Base section"
+            ]
+          ],
+          "target": "Component",
+          "text": "(alias) type Component<C extends Context = Context & Services, T = any, U = T, I extends Inject<Dict> = Inject<Dict>, P extends Provide<Dict> = Provide<Dict>, R = any> = Component.Function<C, T, U, I, P, any> | Component.Constructor<C, T, U, I, P, R> | Component.Object<C, T, U, I, P, any> | Component.LegacyObject<C, T, U, I, P, any>\n(alias) namespace Component\nimport Component",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "Ambient map from service names to their runtime implementations.\nService packages augment this interface through `declare module 'cordis'`.",
+          "length": 8,
+          "line": 3,
+          "start": 74,
+          "tags": [
+            [
+              "instance",
+              "ctx"
+            ]
+          ],
+          "target": "Services",
+          "text": "interface Services",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 3,
+          "line": 4,
+          "start": 89,
+          "target": "env",
+          "text": "(property) Services.env: Record<string, string | undefined>",
+          "type": "hover"
+        },
+        {
+          "character": 9,
+          "docs": "Construct a type with a set of properties K of type T",
+          "length": 6,
+          "line": 4,
+          "start": 94,
+          "target": "Record",
+          "text": "type Record<K extends keyof any, T> = { [P in K]: T; }",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "docs": "A component definition passed to \n{@link \nContext.use\n}\n: a function, a class or an object with a `setup` method.\n\n- All three shapes receive `(ctx, config)` and accept the metadata properties of \n{@link \nComponent.Base\n}\n.\n- A function or `setup` method may return an effect that is reverted on unload. A class can define `[Component.setup]()` for the same purpose.",
+          "length": 9,
+          "line": 8,
+          "start": 151,
+          "tags": [
+            [
+              "expandType",
+              "Component.Function code"
+            ],
+            [
+              "expandType",
+              "Component.Constructor code"
+            ],
+            [
+              "expandType",
+              "Component.Object code"
+            ],
+            [
+              "expandType",
+              "Component.Base section"
+            ]
+          ],
+          "target": "Component",
+          "text": "(alias) namespace Component\nimport Component",
+          "type": "hover"
+        },
+        {
+          "character": 25,
+          "docs": "Define an object component with a context and configuration inferred from its declarations.",
+          "length": 6,
+          "line": 8,
+          "start": 161,
+          "target": "define",
+          "text": "function Component<C extends Context = Context & Services, T = any, U = T, I extends Inject<Dict> = Inject<Dict>, P extends Provide<Dict> = Provide<...>, R = any>.define<readonly [\"env\"], never, never, unknown, void>(component: Options<never, unknown, never, readonly [\"env\"], Services> & {\n    setup: (this: void, ctx: Context.Inject<never, \"env\">, config: unknown) => void;\n    apply?: never;\n}): DefinedObject<\"setup\", never, unknown, never, readonly [\"env\"], void> (+2 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "Display name used for fiber diagnostics and default logger names.",
+          "length": 4,
+          "line": 9,
+          "start": 172,
+          "target": "name",
+          "text": "(property) name?: string | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "Services provided by this component; must be disjoint from `inject`.",
+          "length": 7,
+          "line": 10,
+          "start": 187,
+          "target": "provide",
+          "text": "(property) provide?: readonly [\"env\"] | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 5,
+          "line": 11,
+          "start": 207,
+          "target": "setup",
+          "text": "(property) setup: (this: void, ctx: Context.Inject<never, \"env\">, config: unknown) => void",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 3,
+          "line": 11,
+          "start": 213,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<never, \"env\">",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 3,
+          "line": 12,
+          "start": 224,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<never, \"env\">",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 3,
+          "line": 12,
+          "start": 228,
+          "target": "env",
+          "text": "(property) env: Record<string, string | undefined>",
+          "type": "hover"
+        },
+        {
+          "character": 14,
+          "docs": "Provides functionality common to all JavaScript objects.",
+          "length": 6,
+          "line": 12,
+          "start": 234,
+          "target": "Object",
+          "text": "var Object: ObjectConstructor",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "docs": "Prevents the modification of existing property attributes and values, and prevents the addition of new properties.",
+          "length": 6,
+          "line": 12,
+          "start": 241,
+          "tags": [
+            [
+              "param",
+              "o Object on which to lock the attributes."
+            ]
+          ],
+          "target": "freeze",
+          "text": "(method) ObjectConstructor.freeze<{\n    [key: string]: string | undefined;\n}, string | number | bigint | boolean | symbol>(o: {\n    [key: string]: string | undefined;\n}): Readonly<{\n    [key: string]: string | undefined;\n}> (+2 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 33,
+          "length": 7,
+          "line": 12,
+          "start": 253,
+          "target": "process",
+          "text": "namespace process\nvar process: NodeJS.Process",
+          "type": "hover"
+        },
+        {
+          "character": 41,
+          "docs": "The `process.env` property returns an object containing the user environment.\nSee [`environ(7)`](http://man7.org/linux/man-pages/man7/environ.7.html).\n\nAn example of this object looks like:\n\n```js\n{\n  TERM: 'xterm-256color',\n  SHELL: '/usr/local/bin/bash',\n  USER: 'maciej',\n  PATH: '~/.bin/:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin',\n  PWD: '/Users/maciej',\n  EDITOR: 'vim',\n  SHLVL: '1',\n  HOME: '/Users/maciej',\n  LOGNAME: 'maciej',\n  _: '/usr/local/bin/node'\n}\n```\n\nIt is possible to modify this object, but such modifications will not be\nreflected outside the Node.js process, or (unless explicitly requested)\nto other `Worker` threads.\nIn other words, the following example would not work:\n\n```bash\nnode -e 'process.env.foo = \"bar\"' &#x26;&#x26; echo $foo\n```\n\nWhile the following will:\n\n```js\nimport { env } from 'node:process';\n\nenv.foo = 'bar';\nconsole.log(env.foo);\n```\n\nAssigning a property on `process.env` will implicitly convert the value\nto a string. **This behavior is deprecated.** Future versions of Node.js may\nthrow an error when the value is not a string, number, or boolean.\n\n```js\nimport { env } from 'node:process';\n\nenv.test = null;\nconsole.log(env.test);\n// => 'null'\nenv.test = undefined;\nconsole.log(env.test);\n// => 'undefined'\n```\n\nUse `delete` to delete a property from `process.env`.\n\n```js\nimport { env } from 'node:process';\n\nenv.TEST = 1;\ndelete env.TEST;\nconsole.log(env.TEST);\n// => undefined\n```\n\nOn Windows operating systems, environment variables are case-insensitive.\n\n```js\nimport { env } from 'node:process';\n\nenv.TEST = 1;\nconsole.log(env.test);\n// => 1\n```\n\nUnless explicitly specified when creating a `Worker` instance,\neach `Worker` thread has its own copy of `process.env`, based on its\nparent thread's `process.env`, or whatever was specified as the `env` option\nto the `Worker` constructor. Changes to `process.env` will not be visible\nacross `Worker` threads, and only the main thread can make changes that\nare visible to the operating system or to native add-ons. On Windows, a copy of `process.env` on a `Worker` instance operates in a case-sensitive manner\nunlike the main thread.",
+          "length": 3,
+          "line": 12,
+          "start": 261,
+          "tags": [
+            [
+              "since",
+              "v0.1.27"
+            ]
+          ],
+          "target": "env",
+          "text": "(property) NodeJS.Process.env: NodeJS.ProcessEnv",
+          "type": "hover"
+        }
+      ]
+    },
+    "4a8dce1d0462b3d07bee6c981b838af50b9b08b916fe7b25f9c555b68742e28b": {
+      "code": "export default Component.define({\n  name: 'app',\n  setup(ctx) {\n    ctx.use(greeter, { prefix: 'Hello' })\n    ctx.use(Worker, { label: 'jobs' })\n  },\n})",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 15,
+          "docs": "A component definition passed to \n{@link \nContext.use\n}\n: a function, a class or an object with a `setup` method.\n\n- All three shapes receive `(ctx, config)` and accept the metadata properties of \n{@link \nComponent.Base\n}\n.\n- A function or `setup` method may return an effect that is reverted on unload. A class can define `[Component.setup]()` for the same purpose.",
+          "length": 9,
+          "line": 0,
+          "start": 15,
+          "tags": [
+            [
+              "expandType",
+              "Component.Function code"
+            ],
+            [
+              "expandType",
+              "Component.Constructor code"
+            ],
+            [
+              "expandType",
+              "Component.Object code"
+            ],
+            [
+              "expandType",
+              "Component.Base section"
+            ]
+          ],
+          "target": "Component",
+          "text": "(alias) namespace Component\nimport Component",
+          "type": "hover"
+        },
+        {
+          "character": 25,
+          "docs": "Define an object component with a context and configuration inferred from its declarations.",
+          "length": 6,
+          "line": 0,
+          "start": 25,
+          "target": "define",
+          "text": "function Component<C extends Context = Context & Services, T = any, U = T, I extends Inject<Dict> = Inject<Dict>, P extends Provide<Dict> = Provide<...>, R = any>.define<never, never, never, unknown, void>(component: Options<never, unknown, never, never, Services> & {\n    setup: (this: void, ctx: Context.Inject<never, never>, config: unknown) => void;\n    apply?: never;\n}): DefinedObject<\"setup\", never, unknown, never, never, void> (+2 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "Display name used for fiber diagnostics and default logger names.",
+          "length": 4,
+          "line": 1,
+          "start": 36,
+          "target": "name",
+          "text": "(property) name?: string | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 5,
+          "line": 2,
+          "start": 51,
+          "target": "setup",
+          "text": "(property) setup: (this: void, ctx: Context.Inject<never, never>, config: unknown) => void",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 3,
+          "line": 2,
+          "start": 57,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<never, never>",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 3,
+          "line": 3,
+          "start": 68,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<never, never>",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "docs": "Instantiate `component` in the current context and return its \n{@linkcode \nFiber\n}\n.\nAwaiting the returned fiber waits until it settles; see \n{@link \nFiber.then\n}\n.",
+          "length": 3,
+          "line": 3,
+          "start": 72,
+          "tags": [
+            [
+              "hidden",
+              null
+            ]
+          ],
+          "target": "use",
+          "text": "(method) Context.use<(ctx: Context, config: {\n    prefix: string;\n}) => void>(component: (ctx: Context, config: {\n    prefix: string;\n}) => void, config: {\n    prefix: string;\n}, options?: Fiber<T = unknown>.Options | undefined): Fiber<void> (+3 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "length": 7,
+          "line": 3,
+          "start": 76,
+          "target": "greeter",
+          "text": "function greeter(ctx: Context, config: {\n    prefix: string;\n}): void",
+          "type": "hover"
+        },
+        {
+          "character": 23,
+          "length": 6,
+          "line": 3,
+          "start": 87,
+          "target": "prefix",
+          "text": "(property) prefix: string",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 3,
+          "line": 4,
+          "start": 110,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<never, never>",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "docs": "Instantiate `component` in the current context and return its \n{@linkcode \nFiber\n}\n.\nAwaiting the returned fiber waits until it settles; see \n{@link \nFiber.then\n}\n.",
+          "length": 3,
+          "line": 4,
+          "start": 114,
+          "tags": [
+            [
+              "hidden",
+              null
+            ]
+          ],
+          "target": "use",
+          "text": "(method) Context.use<typeof Worker>(component: typeof Worker, config: {\n    label: string;\n}, options?: Fiber<T = unknown>.Options | undefined): Fiber<Worker> (+3 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "length": 6,
+          "line": 4,
+          "start": 118,
+          "target": "Worker",
+          "text": "class Worker",
+          "type": "hover"
+        },
+        {
+          "character": 22,
+          "length": 5,
+          "line": 4,
+          "start": 128,
+          "target": "label",
+          "text": "(property) label: string",
+          "type": "hover"
+        }
+      ]
+    },
+    "4eab5cfe620e9c47a4bdc7dd0dd57d5268f286938df513a7006c9be8e2b34c6e": {
+      "code": "import { EventEmitter, mixin, Service } from 'cordis'\n\nexport interface BrokerEvents {\n  message(topic: string, payload: string): void\n}\n\nexport default interface Broker\n  extends Pick<EventEmitter<BrokerEvents>, 'on' | 'once'> {}\n\nexport default class Broker extends Service.define({ provide: 'broker' }) {\n  static {\n    mixin<EventEmitter>(this.prototype, '_events', ['on', 'once'])\n  }\n\n  private _events = new EventEmitter<BrokerEvents>(this.ctx)\n\n  publish(topic: string, payload: string) {\n    this._events.emit('message', topic, payload)\n  }\n}",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 9,
+          "docs": "Typed event subscription and dispatch with automatic listener cleanup when a component unloads.\n\n- Each listener is removed automatically when the fiber of its owner context unloads.\n- When reached through a traced object (such as a service), the owner context is the use-site context; otherwise it is `ctx`.",
+          "length": 12,
+          "line": 0,
+          "start": 9,
+          "tags": [
+            [
+              "instance",
+              "events"
+            ]
+          ],
+          "target": "EventEmitter",
+          "text": "(alias) class EventEmitter<E = Events>\n(alias) namespace EventEmitter\nimport EventEmitter",
+          "type": "hover"
+        },
+        {
+          "character": 23,
+          "docs": "Define methods on `proto` that forward calls to `this[property]` of type `T`.\nFor example, `mixin<EventEmitter>(proto, '_events', ['on'])` forwards `on` to the emitter.\nThrows if a method already exists on the prototype or its prototype chain.",
+          "length": 5,
+          "line": 0,
+          "start": 23,
+          "tags": [
+            [
+              "experimental",
+              null
+            ]
+          ],
+          "target": "mixin",
+          "text": "(alias) function mixin<T>(proto: object, property: PropertyKey, methods: readonly NoInfer<MethodKey<T>>[]): void\nimport mixin",
+          "type": "hover"
+        },
+        {
+          "character": 30,
+          "docs": "Base class for services registered on \n{@linkcode \nContext\n}\n.",
+          "length": 7,
+          "line": 0,
+          "start": 30,
+          "target": "Service",
+          "text": "(alias) class Service<C extends Context = Context, out T = never>\n(alias) namespace Service\nimport Service",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "length": 12,
+          "line": 2,
+          "start": 72,
+          "target": "BrokerEvents",
+          "text": "interface BrokerEvents",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 7,
+          "line": 3,
+          "start": 89,
+          "target": "message",
+          "text": "(method) BrokerEvents.message(topic: string, payload: string): void",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "length": 5,
+          "line": 3,
+          "start": 97,
+          "target": "topic",
+          "text": "(parameter) topic: string",
+          "type": "hover"
+        },
+        {
+          "character": 25,
+          "length": 7,
+          "line": 3,
+          "start": 112,
+          "target": "payload",
+          "text": "(parameter) payload: string",
+          "type": "hover"
+        },
+        {
+          "character": 25,
+          "length": 6,
+          "line": 6,
+          "start": 163,
+          "target": "Broker",
+          "text": "class Broker\ninterface Broker",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "docs": "From T, pick a set of properties whose keys are in the union K",
+          "length": 4,
+          "line": 7,
+          "start": 180,
+          "target": "Pick",
+          "text": "type Pick<T, K extends keyof T> = { [P in K]: T[P]; }",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "docs": "Typed event subscription and dispatch with automatic listener cleanup when a component unloads.\n\n- Each listener is removed automatically when the fiber of its owner context unloads.\n- When reached through a traced object (such as a service), the owner context is the use-site context; otherwise it is `ctx`.",
+          "length": 12,
+          "line": 7,
+          "start": 185,
+          "tags": [
+            [
+              "instance",
+              "events"
+            ]
+          ],
+          "target": "EventEmitter",
+          "text": "(alias) class EventEmitter<E = Events>\n(alias) namespace EventEmitter\nimport EventEmitter",
+          "type": "hover"
+        },
+        {
+          "character": 28,
+          "length": 12,
+          "line": 7,
+          "start": 198,
+          "target": "BrokerEvents",
+          "text": "interface BrokerEvents",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "length": 6,
+          "line": 9,
+          "start": 253,
+          "target": "Broker",
+          "text": "class Broker\ninterface Broker",
+          "type": "hover"
+        },
+        {
+          "character": 36,
+          "docs": "Base class for services registered on \n{@linkcode \nContext\n}\n.",
+          "length": 7,
+          "line": 9,
+          "start": 268,
+          "target": "Service",
+          "text": "(alias) class Service<C extends Context = Context, out T = never>\n(alias) namespace Service\nimport Service",
+          "type": "hover"
+        },
+        {
+          "character": 44,
+          "docs": "Create an abstract \n{@link \nService\n}\n base class with declared `provide`, `inject` and `schema` metadata.\nSubclasses inherit typed `this.ctx` and `this.config` without needing a custom constructor.",
+          "length": 6,
+          "line": 9,
+          "start": 276,
+          "tags": [
+            [
+              "experimental",
+              null
+            ]
+          ],
+          "target": "define",
+          "text": "(method) Service<C extends Context = Context, out T = never>.define<\"broker\", never, never, unknown, never>(options: {\n    provide: \"broker\";\n    inject?: undefined;\n    schema?: StandardSchemaV1<never, unknown> | undefined;\n    interceptSchema?: StandardSchemaV1<any, never> | undefined;\n}): Service.Constructor<Context.Inject<never, never>, never, unknown, never, \"broker\", never>",
+          "type": "hover"
+        },
+        {
+          "character": 53,
+          "length": 7,
+          "line": 9,
+          "start": 285,
+          "target": "provide",
+          "text": "(property) provide: \"broker\"",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "docs": "Define methods on `proto` that forward calls to `this[property]` of type `T`.\nFor example, `mixin<EventEmitter>(proto, '_events', ['on'])` forwards `on` to the emitter.\nThrows if a method already exists on the prototype or its prototype chain.",
+          "length": 5,
+          "line": 11,
+          "start": 323,
+          "tags": [
+            [
+              "experimental",
+              null
+            ]
+          ],
+          "target": "mixin",
+          "text": "(alias) mixin<EventEmitter<Events>>(proto: object, property: PropertyKey, methods: readonly MethodKey<EventEmitter<Events>>[]): void\nimport mixin",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "docs": "Typed event subscription and dispatch with automatic listener cleanup when a component unloads.\n\n- Each listener is removed automatically when the fiber of its owner context unloads.\n- When reached through a traced object (such as a service), the owner context is the use-site context; otherwise it is `ctx`.",
+          "length": 12,
+          "line": 11,
+          "start": 329,
+          "tags": [
+            [
+              "instance",
+              "events"
+            ]
+          ],
+          "target": "EventEmitter",
+          "text": "(alias) class EventEmitter<E = Events>\n(alias) namespace EventEmitter\nimport EventEmitter",
+          "type": "hover"
+        },
+        {
+          "character": 29,
+          "length": 9,
+          "line": 11,
+          "start": 348,
+          "target": "prototype",
+          "text": "(property) Broker.prototype: Broker",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "length": 7,
+          "line": 14,
+          "start": 401,
+          "target": "_events",
+          "text": "(property) Broker._events: EventEmitter<BrokerEvents>",
+          "type": "hover"
+        },
+        {
+          "character": 24,
+          "docs": "Create an `EventEmitter` scoped to `ctx`.",
+          "length": 12,
+          "line": 14,
+          "start": 415,
+          "tags": [
+            [
+              "expandType",
+              "EventEmitter.Options section"
+            ]
+          ],
+          "target": "EventEmitter",
+          "text": "(alias) new EventEmitter<BrokerEvents>(ctx: Context, options?: EventEmitter.Options): EventEmitter<BrokerEvents>\nimport EventEmitter",
+          "type": "hover"
+        },
+        {
+          "character": 37,
+          "length": 12,
+          "line": 14,
+          "start": 428,
+          "target": "BrokerEvents",
+          "text": "interface BrokerEvents",
+          "type": "hover"
+        },
+        {
+          "character": 56,
+          "docs": "Context associated with this service instance.",
+          "length": 3,
+          "line": 14,
+          "start": 447,
+          "target": "ctx",
+          "text": "(property) Service<Context.Inject<never, never>, never>.ctx: Context.Inject<never, never>",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 7,
+          "line": 16,
+          "start": 455,
+          "target": "publish",
+          "text": "(method) Broker.publish(topic: string, payload: string): void",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "length": 5,
+          "line": 16,
+          "start": 463,
+          "target": "topic",
+          "text": "(parameter) topic: string",
+          "type": "hover"
+        },
+        {
+          "character": 25,
+          "length": 7,
+          "line": 16,
+          "start": 478,
+          "target": "payload",
+          "text": "(parameter) payload: string",
+          "type": "hover"
+        },
+        {
+          "character": 9,
+          "length": 7,
+          "line": 17,
+          "start": 506,
+          "target": "_events",
+          "text": "(property) Broker._events: EventEmitter<BrokerEvents>",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "docs": "Dispatch an event synchronously to all matching listeners.\n\n- Every matching listener still registered when reached runs even if an earlier listener fails.\n- Synchronous throws and rejected promises from listeners are reported on the listener's fiber rather than thrown to the caller.",
+          "length": 4,
+          "line": 17,
+          "start": 514,
+          "target": "emit",
+          "text": "(method) EventEmitter<BrokerEvents>.emit<\"message\">(name: \"message\", topic: string, payload: string): void (+1 overload)",
+          "type": "hover"
+        },
+        {
+          "character": 33,
+          "length": 5,
+          "line": 17,
+          "start": 530,
+          "target": "topic",
+          "text": "(parameter) topic: string",
+          "type": "hover"
+        },
+        {
+          "character": 40,
+          "length": 7,
+          "line": 17,
+          "start": 537,
+          "target": "payload",
+          "text": "(parameter) payload: string",
+          "type": "hover"
+        }
+      ]
+    },
+    "4f1052dc2d065096c069690b90c554f069d539f99b91e80c93f8e5a8366e1c4d": {
+      "code": "export const Proxy = Component.define({\n  name: 'server:proxy',\n  inject: ['std:server'],\n  setup(ctx, config: ProxyConfig) {\n    let policy = createPolicy(config)\n    ctx.fiber.on('update', (nextConfig: ProxyConfig) => {\n      policy = createPolicy(nextConfig)\n    })\n    ctx.std.server.all('{/*path}', (req) => {\n      return forward(req, policy)\n    })\n  },\n})",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 13,
+          "length": 5,
+          "line": 0,
+          "start": 13,
+          "target": "Proxy",
+          "text": "const Proxy: DefinedObject<\"setup\", never, ProxyConfig, readonly [\"std:server\"], never, void>",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "docs": "A component definition passed to \n{@link \nContext.use\n}\n: a function, a class or an object with a `setup` method.\n\n- All three shapes receive `(ctx, config)` and accept the metadata properties of \n{@link \nComponent.Base\n}\n.\n- A function or `setup` method may return an effect that is reverted on unload. A class can define `[Component.setup]()` for the same purpose.",
+          "length": 9,
+          "line": 0,
+          "start": 21,
+          "tags": [
+            [
+              "expandType",
+              "Component.Function code"
+            ],
+            [
+              "expandType",
+              "Component.Constructor code"
+            ],
+            [
+              "expandType",
+              "Component.Object code"
+            ],
+            [
+              "expandType",
+              "Component.Base section"
+            ]
+          ],
+          "target": "Component",
+          "text": "(alias) namespace Component\nimport Component",
+          "type": "hover"
+        },
+        {
+          "character": 31,
+          "docs": "Define an object component with a context and configuration inferred from its declarations.",
+          "length": 6,
+          "line": 0,
+          "start": 31,
+          "target": "define",
+          "text": "function Component<C extends Context = Context & Services, T = any, U = T, I extends Inject<Dict> = Inject<Dict>, P extends Provide<Dict> = Provide<...>, R = any>.define<never, readonly [\"std:server\"], never, ProxyConfig, void>(component: Options<never, ProxyConfig, readonly [\"std:server\"], never, Services> & {\n    setup: (this: void, ctx: Context.Inject<\"std:server\", never>, config: ProxyConfig) => void;\n    apply?: never;\n}): DefinedObject<\"setup\", never, ProxyConfig, readonly [\"std:server\"], never, void> (+2 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "Display name used for fiber diagnostics and default logger names.",
+          "length": 4,
+          "line": 1,
+          "start": 42,
+          "target": "name",
+          "text": "(property) name?: string | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "Services required before the component activates, as an array of service names or a map from service name to interception metadata; must be disjoint from `provide`.",
+          "length": 6,
+          "line": 2,
+          "start": 66,
+          "target": "inject",
+          "text": "(property) inject?: readonly [\"std:server\"] | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 5,
+          "line": 3,
+          "start": 92,
+          "target": "setup",
+          "text": "(property) setup: (this: void, ctx: Context.Inject<\"std:server\", never>, config: ProxyConfig) => void",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 3,
+          "line": 3,
+          "start": 98,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<\"std:server\", never>",
+          "type": "hover"
+        },
+        {
+          "character": 13,
+          "length": 6,
+          "line": 3,
+          "start": 103,
+          "target": "config",
+          "text": "(parameter) config: ProxyConfig",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "length": 11,
+          "line": 3,
+          "start": 111,
+          "target": "ProxyConfig",
+          "text": "interface ProxyConfig",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 6,
+          "line": 4,
+          "start": 134,
+          "target": "policy",
+          "text": "let policy: Policy",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "length": 12,
+          "line": 4,
+          "start": 143,
+          "target": "createPolicy",
+          "text": "function createPolicy(config: ProxyConfig): Policy",
+          "type": "hover"
+        },
+        {
+          "character": 30,
+          "length": 6,
+          "line": 4,
+          "start": 156,
+          "target": "config",
+          "text": "(parameter) config: ProxyConfig",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 3,
+          "line": 5,
+          "start": 168,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<\"std:server\", never>",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "docs": "The fiber associated with this context.",
+          "length": 5,
+          "line": 5,
+          "start": 172,
+          "target": "fiber",
+          "text": "(property) Context.fiber: Fiber<unknown>",
+          "type": "hover"
+        },
+        {
+          "character": 14,
+          "docs": "Register an event listener that is removed when the fiber of its owner context unloads.",
+          "length": 2,
+          "line": 5,
+          "start": 178,
+          "tags": [
+            [
+              "returns",
+              "a disposer that unregisters the listener."
+            ]
+          ],
+          "target": "on",
+          "text": "(method) on<\"update\">(name: \"update\", listener: (this: Fiber, config: any, next: () => Awaitable<void>) => Awaitable<void>, options?: EventOptions): Disposable<void>",
+          "type": "hover"
+        },
+        {
+          "character": 28,
+          "length": 10,
+          "line": 5,
+          "start": 192,
+          "target": "nextConfig",
+          "text": "(parameter) nextConfig: ProxyConfig",
+          "type": "hover"
+        },
+        {
+          "character": 40,
+          "length": 11,
+          "line": 5,
+          "start": 204,
+          "target": "ProxyConfig",
+          "text": "interface ProxyConfig",
+          "type": "hover"
+        },
+        {
+          "character": 6,
+          "length": 6,
+          "line": 6,
+          "start": 228,
+          "target": "policy",
+          "text": "let policy: Policy",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "length": 12,
+          "line": 6,
+          "start": 237,
+          "target": "createPolicy",
+          "text": "function createPolicy(config: ProxyConfig): Policy",
+          "type": "hover"
+        },
+        {
+          "character": 28,
+          "length": 10,
+          "line": 6,
+          "start": 250,
+          "target": "nextConfig",
+          "text": "(parameter) nextConfig: ProxyConfig",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 3,
+          "line": 8,
+          "start": 273,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<\"std:server\", never>",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "docs": "Standard services available to the accessing context.",
+          "length": 3,
+          "line": 8,
+          "start": 277,
+          "target": "std",
+          "text": "(property) Context.std: Namespace<Context.Inject<\"std:server\", never>, \"std\">",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "length": 6,
+          "line": 8,
+          "start": 281,
+          "target": "server",
+          "text": "(property) server: Server",
+          "type": "hover"
+        },
+        {
+          "character": 19,
+          "length": 3,
+          "line": 8,
+          "start": 288,
+          "target": "all",
+          "text": "(property) all: RouteImpl\n<\"{/*path}\">(path: \"{/*path}\", middleware: Middleware<{\n    path?: string | undefined;\n}>, options?: Route.Options) => HttpRoute (+2 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 36,
+          "length": 3,
+          "line": 8,
+          "start": 305,
+          "target": "req",
+          "text": "(parameter) req: Request & {\n    params: {\n        path?: string | undefined;\n    };\n}",
+          "type": "hover"
+        },
+        {
+          "character": 13,
+          "length": 7,
+          "line": 9,
+          "start": 328,
+          "target": "forward",
+          "text": "function forward(req: Request, policy: Policy): Promise<Response>",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "length": 3,
+          "line": 9,
+          "start": 336,
+          "target": "req",
+          "text": "(parameter) req: Request & {\n    params: {\n        path?: string | undefined;\n    };\n}",
+          "type": "hover"
+        },
+        {
+          "character": 26,
+          "length": 6,
+          "line": 9,
+          "start": 341,
+          "target": "policy",
+          "text": "let policy: Policy",
+          "type": "hover"
+        }
+      ]
+    },
+    "5a4374d0de2e8f36108e48d58766f975ac8afad519cd07301659c55bdcf292a3": {
+      "code": "const dispose = ctx.effect(function* () {\n  yield () => { throw new Error('first') }\n  yield () => { throw new Error('second') }\n  yield () => { throw new Error('third') }\n})\n\ntry {\n  dispose()\n} catch (e) {\n  // Teardown functions run in reverse order.\n  assert(e instanceof SuppressedError)\n  assert.equal(e.error.message, 'first')\n  assert(e.suppressed instanceof SuppressedError)\n  assert.equal(e.suppressed.error.message, 'second')\n  assert.equal(e.suppressed.suppressed.message, 'third')\n}",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 6,
+          "length": 7,
+          "line": 0,
+          "start": 6,
+          "target": "dispose",
+          "text": "const dispose: Disposable<void | Promise<void>>",
+          "type": "hover"
+        },
+        {
+          "character": 16,
+          "length": 3,
+          "line": 0,
+          "start": 16,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 20,
+          "length": 6,
+          "line": 0,
+          "start": 20,
+          "tags": [
+            [
+              "hidden",
+              null
+            ]
+          ],
+          "target": "effect",
+          "text": "(method) effect(setup: () => SyncEffect, label?: string): Disposable<Awaitable<void>> (+3 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 26,
+          "length": 5,
+          "line": 1,
+          "start": 68,
+          "target": "Error",
+          "text": "var Error: ErrorConstructor\nnew (message?: string, options?: ErrorOptions) => Error (+1 overload)",
+          "type": "hover"
+        },
+        {
+          "character": 26,
+          "length": 5,
+          "line": 2,
+          "start": 111,
+          "target": "Error",
+          "text": "var Error: ErrorConstructor\nnew (message?: string, options?: ErrorOptions) => Error (+1 overload)",
+          "type": "hover"
+        },
+        {
+          "character": 26,
+          "length": 5,
+          "line": 3,
+          "start": 155,
+          "target": "Error",
+          "text": "var Error: ErrorConstructor\nnew (message?: string, options?: ErrorOptions) => Error (+1 overload)",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 7,
+          "line": 7,
+          "start": 184,
+          "target": "dispose",
+          "text": "const dispose: () => void | Promise<void>",
+          "type": "hover"
+        },
+        {
+          "character": 9,
+          "length": 1,
+          "line": 8,
+          "start": 203,
+          "target": "e",
+          "text": "var e: unknown",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "An alias of \n{@link \nassert.ok\n}\n.",
+          "length": 6,
+          "line": 10,
+          "start": 256,
+          "tags": [
+            [
+              "since",
+              "v0.5.9"
+            ],
+            [
+              "param",
+              "value The input that is checked for being truthy."
+            ]
+          ],
+          "target": "assert",
+          "text": "(alias) assert(value: unknown, message?: string | Error): asserts value\nimport assert",
+          "type": "hover"
+        },
+        {
+          "character": 9,
+          "length": 1,
+          "line": 10,
+          "start": 263,
+          "target": "e",
+          "text": "var e: unknown",
+          "type": "hover"
+        },
+        {
+          "character": 22,
+          "length": 15,
+          "line": 10,
+          "start": 276,
+          "target": "SuppressedError",
+          "text": "var SuppressedError: SuppressedErrorConstructor",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "An alias of \n{@link \nassert.ok\n}\n.",
+          "length": 6,
+          "line": 11,
+          "start": 295,
+          "tags": [
+            [
+              "since",
+              "v0.5.9"
+            ],
+            [
+              "param",
+              "value The input that is checked for being truthy."
+            ]
+          ],
+          "target": "assert",
+          "text": "(alias) function assert(value: unknown, message?: string | Error): asserts value\n(alias) namespace assert\nimport assert",
+          "type": "hover"
+        },
+        {
+          "character": 9,
+          "docs": "**Strict assertion mode**\n\nAn alias of \n{@link \nstrictEqual\n}\n.\n\n**Legacy assertion mode**\n\n> Stability: 3 - Legacy: Use \n{@link \nstrictEqual\n}\n instead.\n\nTests shallow, coercive equality between the `actual` and `expected` parameters\nusing the [`==` operator](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Equality). `NaN` is specially handled\nand treated as being identical if both sides are `NaN`.\n\n```js\nimport assert from 'node:assert';\n\nassert.equal(1, 1);\n// OK, 1 == 1\nassert.equal(1, '1');\n// OK, 1 == '1'\nassert.equal(NaN, NaN);\n// OK\n\nassert.equal(1, 2);\n// AssertionError: 1 == 2\nassert.equal({ a: { b: 1 } }, { a: { b: 1 } });\n// AssertionError: { a: { b: 1 } } == { a: { b: 1 } }\n```\n\nIf the values are not equal, an `AssertionError` is thrown with a `message` property set equal to the value of the `message` parameter. If the `message` parameter is undefined, a default\nerror message is assigned. If the `message` parameter is an instance of an `Error` then it will be thrown instead of the `AssertionError`.",
+          "length": 5,
+          "line": 11,
+          "start": 302,
+          "tags": [
+            [
+              "since",
+              "v0.1.21"
+            ]
+          ],
+          "target": "equal",
+          "text": "function assert.equal(actual: unknown, expected: unknown, message?: string | Error): void",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "length": 1,
+          "line": 11,
+          "start": 308,
+          "target": "e",
+          "text": "var e: SuppressedError",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "length": 5,
+          "line": 11,
+          "start": 310,
+          "target": "error",
+          "text": "(property) SuppressedError.error: any",
+          "type": "hover"
+        },
+        {
+          "character": 23,
+          "length": 7,
+          "line": 11,
+          "start": 316,
+          "target": "message",
+          "text": "any",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "An alias of \n{@link \nassert.ok\n}\n.",
+          "length": 6,
+          "line": 12,
+          "start": 336,
+          "tags": [
+            [
+              "since",
+              "v0.5.9"
+            ],
+            [
+              "param",
+              "value The input that is checked for being truthy."
+            ]
+          ],
+          "target": "assert",
+          "text": "(alias) assert(value: unknown, message?: string | Error): asserts value\nimport assert",
+          "type": "hover"
+        },
+        {
+          "character": 9,
+          "length": 1,
+          "line": 12,
+          "start": 343,
+          "target": "e",
+          "text": "var e: SuppressedError",
+          "type": "hover"
+        },
+        {
+          "character": 11,
+          "length": 10,
+          "line": 12,
+          "start": 345,
+          "target": "suppressed",
+          "text": "(property) SuppressedError.suppressed: any",
+          "type": "hover"
+        },
+        {
+          "character": 33,
+          "length": 15,
+          "line": 12,
+          "start": 367,
+          "target": "SuppressedError",
+          "text": "var SuppressedError: SuppressedErrorConstructor",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "An alias of \n{@link \nassert.ok\n}\n.",
+          "length": 6,
+          "line": 13,
+          "start": 386,
+          "tags": [
+            [
+              "since",
+              "v0.5.9"
+            ],
+            [
+              "param",
+              "value The input that is checked for being truthy."
+            ]
+          ],
+          "target": "assert",
+          "text": "(alias) function assert(value: unknown, message?: string | Error): asserts value\n(alias) namespace assert\nimport assert",
+          "type": "hover"
+        },
+        {
+          "character": 9,
+          "docs": "**Strict assertion mode**\n\nAn alias of \n{@link \nstrictEqual\n}\n.\n\n**Legacy assertion mode**\n\n> Stability: 3 - Legacy: Use \n{@link \nstrictEqual\n}\n instead.\n\nTests shallow, coercive equality between the `actual` and `expected` parameters\nusing the [`==` operator](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Equality). `NaN` is specially handled\nand treated as being identical if both sides are `NaN`.\n\n```js\nimport assert from 'node:assert';\n\nassert.equal(1, 1);\n// OK, 1 == 1\nassert.equal(1, '1');\n// OK, 1 == '1'\nassert.equal(NaN, NaN);\n// OK\n\nassert.equal(1, 2);\n// AssertionError: 1 == 2\nassert.equal({ a: { b: 1 } }, { a: { b: 1 } });\n// AssertionError: { a: { b: 1 } } == { a: { b: 1 } }\n```\n\nIf the values are not equal, an `AssertionError` is thrown with a `message` property set equal to the value of the `message` parameter. If the `message` parameter is undefined, a default\nerror message is assigned. If the `message` parameter is an instance of an `Error` then it will be thrown instead of the `AssertionError`.",
+          "length": 5,
+          "line": 13,
+          "start": 393,
+          "tags": [
+            [
+              "since",
+              "v0.1.21"
+            ]
+          ],
+          "target": "equal",
+          "text": "function assert.equal(actual: unknown, expected: unknown, message?: string | Error): void",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "length": 1,
+          "line": 13,
+          "start": 399,
+          "target": "e",
+          "text": "var e: SuppressedError",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "length": 10,
+          "line": 13,
+          "start": 401,
+          "target": "suppressed",
+          "text": "(property) SuppressedError.suppressed: SuppressedError",
+          "type": "hover"
+        },
+        {
+          "character": 28,
+          "length": 5,
+          "line": 13,
+          "start": 412,
+          "target": "error",
+          "text": "(property) SuppressedError.error: any",
+          "type": "hover"
+        },
+        {
+          "character": 34,
+          "length": 7,
+          "line": 13,
+          "start": 418,
+          "target": "message",
+          "text": "any",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "An alias of \n{@link \nassert.ok\n}\n.",
+          "length": 6,
+          "line": 14,
+          "start": 439,
+          "tags": [
+            [
+              "since",
+              "v0.5.9"
+            ],
+            [
+              "param",
+              "value The input that is checked for being truthy."
+            ]
+          ],
+          "target": "assert",
+          "text": "(alias) function assert(value: unknown, message?: string | Error): asserts value\n(alias) namespace assert\nimport assert",
+          "type": "hover"
+        },
+        {
+          "character": 9,
+          "docs": "**Strict assertion mode**\n\nAn alias of \n{@link \nstrictEqual\n}\n.\n\n**Legacy assertion mode**\n\n> Stability: 3 - Legacy: Use \n{@link \nstrictEqual\n}\n instead.\n\nTests shallow, coercive equality between the `actual` and `expected` parameters\nusing the [`==` operator](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Equality). `NaN` is specially handled\nand treated as being identical if both sides are `NaN`.\n\n```js\nimport assert from 'node:assert';\n\nassert.equal(1, 1);\n// OK, 1 == 1\nassert.equal(1, '1');\n// OK, 1 == '1'\nassert.equal(NaN, NaN);\n// OK\n\nassert.equal(1, 2);\n// AssertionError: 1 == 2\nassert.equal({ a: { b: 1 } }, { a: { b: 1 } });\n// AssertionError: { a: { b: 1 } } == { a: { b: 1 } }\n```\n\nIf the values are not equal, an `AssertionError` is thrown with a `message` property set equal to the value of the `message` parameter. If the `message` parameter is undefined, a default\nerror message is assigned. If the `message` parameter is an instance of an `Error` then it will be thrown instead of the `AssertionError`.",
+          "length": 5,
+          "line": 14,
+          "start": 446,
+          "tags": [
+            [
+              "since",
+              "v0.1.21"
+            ]
+          ],
+          "target": "equal",
+          "text": "function assert.equal(actual: unknown, expected: unknown, message?: string | Error): void",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "length": 1,
+          "line": 14,
+          "start": 452,
+          "target": "e",
+          "text": "var e: SuppressedError",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "length": 10,
+          "line": 14,
+          "start": 454,
+          "target": "suppressed",
+          "text": "(property) SuppressedError.suppressed: SuppressedError",
+          "type": "hover"
+        },
+        {
+          "character": 28,
+          "length": 10,
+          "line": 14,
+          "start": 465,
+          "target": "suppressed",
+          "text": "(property) SuppressedError.suppressed: any",
+          "type": "hover"
+        },
+        {
+          "character": 39,
+          "length": 7,
+          "line": 14,
+          "start": 476,
+          "target": "message",
+          "text": "any",
+          "type": "hover"
+        }
+      ]
+    },
+    "670d4637a63ca7baf98b11043f360c439792101673275ea0f57dc97fe47db5a1": {
+      "code": "ctx.effect(async function* () {\n  const lock = acquireLock()\n  yield () => lock.release()\n\n  const connection = await openConnection()\n  yield async () => await connection.close()\n}, 'locked-connection')",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 0,
+          "length": 3,
+          "line": 0,
+          "start": 0,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 6,
+          "line": 0,
+          "start": 4,
+          "tags": [
+            [
+              "hidden",
+              null
+            ]
+          ],
+          "target": "effect",
+          "text": "(method) effect(setup: () => AsyncEffect, label?: string): AsyncDisposable<Promise<void>> (+3 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 4,
+          "line": 1,
+          "start": 40,
+          "target": "lock",
+          "text": "const lock: {\n    release(): void;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "length": 11,
+          "line": 1,
+          "start": 47,
+          "target": "acquireLock",
+          "text": "function acquireLock(): {\n    release(): void;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 14,
+          "length": 4,
+          "line": 2,
+          "start": 75,
+          "target": "lock",
+          "text": "const lock: {\n    release(): void;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 19,
+          "length": 7,
+          "line": 2,
+          "start": 80,
+          "target": "release",
+          "text": "(method) release(): void",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 10,
+          "line": 4,
+          "start": 99,
+          "target": "connection",
+          "text": "const connection: {\n    close(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 27,
+          "length": 14,
+          "line": 4,
+          "start": 118,
+          "target": "openConnection",
+          "text": "function openConnection(): Promise<{\n    close(): Promise<void>;\n}>",
+          "type": "hover"
+        },
+        {
+          "character": 26,
+          "length": 10,
+          "line": 5,
+          "start": 161,
+          "target": "connection",
+          "text": "const connection: {\n    close(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 37,
+          "length": 5,
+          "line": 5,
+          "start": 172,
+          "target": "close",
+          "text": "(method) close(): Promise<void>",
+          "type": "hover"
+        }
+      ]
+    },
+    "69309f9315ee40de72edf6d783986b1b4dc43ee38be1f5358de4f3f7e7a1ad26": {
+      "code": "import { Context } from 'cordis'\n\nexport default class Worker {\n  static name = 'worker'\n\n  constructor(private ctx: Context, private config: { label: string }) {\n    console.log(`${this.config.label} ready`)\n  }\n\n  status() {\n    return `${this.config.label}: active`\n  }\n}",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 9,
+          "docs": "The context through which a component interacts with its environment.",
+          "length": 7,
+          "line": 0,
+          "start": 9,
+          "tags": [
+            [
+              "instance",
+              "ctx"
+            ]
+          ],
+          "target": "Context",
+          "text": "(alias) class Context\n(alias) interface Context\n(alias) namespace Context\nimport Context",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "length": 6,
+          "line": 2,
+          "start": 55,
+          "target": "Worker",
+          "text": "class Worker",
+          "type": "hover"
+        },
+        {
+          "character": 9,
+          "length": 4,
+          "line": 3,
+          "start": 73,
+          "target": "name",
+          "text": "(property) Worker.name: string",
+          "type": "hover"
+        },
+        {
+          "character": 22,
+          "length": 3,
+          "line": 5,
+          "start": 112,
+          "target": "ctx",
+          "text": "(property) Worker.ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 27,
+          "docs": "The context through which a component interacts with its environment.",
+          "length": 7,
+          "line": 5,
+          "start": 117,
+          "tags": [
+            [
+              "instance",
+              "ctx"
+            ]
+          ],
+          "target": "Context",
+          "text": "(alias) class Context\n(alias) interface Context\n(alias) namespace Context\nimport Context",
+          "type": "hover"
+        },
+        {
+          "character": 44,
+          "length": 6,
+          "line": 5,
+          "start": 134,
+          "target": "config",
+          "text": "(property) Worker.config: {\n    label: string;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 54,
+          "length": 5,
+          "line": 5,
+          "start": 144,
+          "target": "label",
+          "text": "(property) label: string",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 7,
+          "line": 6,
+          "start": 167,
+          "target": "console",
+          "text": "var console: Console",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "The **`console.log()`** static method outputs a message to the console.\n\n[MDN Reference](https://developer.mozilla.org/docs/Web/API/console/log_static)",
+          "length": 3,
+          "line": 6,
+          "start": 175,
+          "target": "log",
+          "text": "(method) Console.log(...data: any[]): void",
+          "type": "hover"
+        },
+        {
+          "character": 24,
+          "length": 6,
+          "line": 6,
+          "start": 187,
+          "target": "config",
+          "text": "(property) Worker.config: {\n    label: string;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 31,
+          "length": 5,
+          "line": 6,
+          "start": 194,
+          "target": "label",
+          "text": "(property) label: string",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 6,
+          "line": 9,
+          "start": 216,
+          "target": "status",
+          "text": "(method) Worker.status(): string",
+          "type": "hover"
+        },
+        {
+          "character": 19,
+          "length": 6,
+          "line": 10,
+          "start": 246,
+          "target": "config",
+          "text": "(property) Worker.config: {\n    label: string;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 26,
+          "length": 5,
+          "line": 10,
+          "start": 253,
+          "target": "label",
+          "text": "(property) label: string",
+          "type": "hover"
+        }
+      ]
+    },
+    "6c5e405c456c7a00ce0c8bd713bf05403ab4caa5332c72965b1a62ddb3ea677d": {
+      "code": "ctx.effect(() => {\n  const timer = setInterval(() => {\n    console.log('tick')\n  }, 1000)\n  return () => clearInterval(timer)\n}, 'heartbeat')",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 0,
+          "length": 3,
+          "line": 0,
+          "start": 0,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "docs": "Register a revertible effect on this fiber. Throws a \n{@link \nFiberError\n}\n with code `NOT_LIVE` if the fiber is not live.",
+          "length": 6,
+          "line": 0,
+          "start": 4,
+          "tags": [
+            [
+              "param",
+              "label - diagnostic label identifying the effect."
+            ],
+            [
+              "returns",
+              "a function that reverts the effect; for an asynchronous setup, it can also be awaited until setup settles."
+            ],
+            [
+              "expandType",
+              "Effect"
+            ],
+            [
+              "expandType",
+              "SyncEffect"
+            ],
+            [
+              "expandType",
+              "AsyncEffect"
+            ],
+            [
+              "expandType",
+              "Disposable"
+            ],
+            [
+              "expandType",
+              "AsyncDisposable"
+            ],
+            [
+              "see",
+              "https://cordis.dev/guide/cordis/essentials/effects"
+            ],
+            [
+              "hidden",
+              null
+            ]
+          ],
+          "target": "effect",
+          "text": "(method) effect<void>(setup: () => Disposable<void>, label?: string): Disposable<void> (+3 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 5,
+          "line": 1,
+          "start": 27,
+          "target": "timer",
+          "text": "const timer: NodeJS.Timeout",
+          "type": "hover"
+        },
+        {
+          "character": 16,
+          "docs": "[MDN Reference](https://developer.mozilla.org/docs/Web/API/Window/setInterval)",
+          "length": 11,
+          "line": 1,
+          "start": 35,
+          "target": "setInterval",
+          "text": "function setInterval<[]>(callback: () => void, delay?: number): NodeJS.Timeout (+1 overload)",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 7,
+          "line": 2,
+          "start": 59,
+          "target": "console",
+          "text": "var console: Console",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "The **`console.log()`** static method outputs a message to the console.\n\n[MDN Reference](https://developer.mozilla.org/docs/Web/API/console/log_static)",
+          "length": 3,
+          "line": 2,
+          "start": 67,
+          "target": "log",
+          "text": "(method) Console.log(...data: any[]): void",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "docs": "[MDN Reference](https://developer.mozilla.org/docs/Web/API/Window/clearInterval)",
+          "length": 13,
+          "line": 4,
+          "start": 105,
+          "target": "clearInterval",
+          "text": "function clearInterval(timeout: NodeJS.Timeout | string | number | undefined): void (+1 overload)",
+          "type": "hover"
+        },
+        {
+          "character": 29,
+          "length": 5,
+          "line": 4,
+          "start": 119,
+          "target": "timer",
+          "text": "const timer: NodeJS.Timeout",
+          "type": "hover"
+        }
+      ]
+    },
+    "6e6fa6813aa4d0380a66e876db19c876bf0ef08a92177bfd0a54d703c5b72adf": {
+      "code": "const dispose = events.on('user/login', (userId) => {\n  console.log(`user ${userId} logged in`)\n})\n\n// Insert before existing listeners for the same event.\nevents.on('user/login', onEarlyLogin, { prepend: true })\n\n// Fire at most once; unregisters itself upon its first invocation.\nevents.once('user/login', (userId) => {\n  console.log(`first login: ${userId}`)\n})\n\ndispose()",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 6,
+          "length": 7,
+          "line": 0,
+          "start": 6,
+          "target": "dispose",
+          "text": "const dispose: Disposable<void>",
+          "type": "hover"
+        },
+        {
+          "character": 16,
+          "length": 6,
+          "line": 0,
+          "start": 16,
+          "target": "events",
+          "text": "const events: EventEmitter<AppEvents>",
+          "type": "hover"
+        },
+        {
+          "character": 23,
+          "docs": "Register an event listener that is removed when the fiber of its owner context unloads.",
+          "length": 2,
+          "line": 0,
+          "start": 23,
+          "tags": [
+            [
+              "returns",
+              "a disposer that unregisters the listener."
+            ]
+          ],
+          "target": "on",
+          "text": "(method) EventEmitter<AppEvents>.on<\"user/login\">(name: \"user/login\", listener: (userId: string) => void, options?: EventOptions): Disposable<void>",
+          "type": "hover"
+        },
+        {
+          "character": 41,
+          "length": 6,
+          "line": 0,
+          "start": 41,
+          "target": "userId",
+          "text": "(parameter) userId: string",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 7,
+          "line": 1,
+          "start": 56,
+          "target": "console",
+          "text": "var console: Console",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "docs": "The **`console.log()`** static method outputs a message to the console.\n\n[MDN Reference](https://developer.mozilla.org/docs/Web/API/console/log_static)",
+          "length": 3,
+          "line": 1,
+          "start": 64,
+          "target": "log",
+          "text": "(method) Console.log(...data: any[]): void",
+          "type": "hover"
+        },
+        {
+          "character": 22,
+          "length": 6,
+          "line": 1,
+          "start": 76,
+          "target": "userId",
+          "text": "(parameter) userId: string",
+          "type": "hover"
+        },
+        {
+          "character": 0,
+          "length": 6,
+          "line": 5,
+          "start": 156,
+          "target": "events",
+          "text": "const events: EventEmitter<AppEvents>",
+          "type": "hover"
+        },
+        {
+          "character": 7,
+          "docs": "Register an event listener that is removed when the fiber of its owner context unloads.",
+          "length": 2,
+          "line": 5,
+          "start": 163,
+          "tags": [
+            [
+              "returns",
+              "a disposer that unregisters the listener."
+            ]
+          ],
+          "target": "on",
+          "text": "(method) EventEmitter<AppEvents>.on<\"user/login\">(name: \"user/login\", listener: (userId: string) => void, options?: EventOptions): Disposable<void>",
+          "type": "hover"
+        },
+        {
+          "character": 24,
+          "length": 12,
+          "line": 5,
+          "start": 180,
+          "target": "onEarlyLogin",
+          "text": "function onEarlyLogin(userId: string): void",
+          "type": "hover"
+        },
+        {
+          "character": 40,
+          "docs": "Insert the listener before existing listeners for the same event.",
+          "length": 7,
+          "line": 5,
+          "start": 196,
+          "target": "prepend",
+          "text": "(property) EventOptions.prepend?: boolean | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 0,
+          "length": 6,
+          "line": 8,
+          "start": 282,
+          "target": "events",
+          "text": "const events: EventEmitter<AppEvents>",
+          "type": "hover"
+        },
+        {
+          "character": 7,
+          "docs": "Register an event listener that unregisters itself upon its first invocation.",
+          "length": 4,
+          "line": 8,
+          "start": 289,
+          "tags": [
+            [
+              "returns",
+              "a disposer that unregisters the listener before it fires."
+            ]
+          ],
+          "target": "once",
+          "text": "(method) EventEmitter<AppEvents>.once<\"user/login\">(name: \"user/login\", listener: (userId: string) => void, options?: EventOptions): Disposable<void>",
+          "type": "hover"
+        },
+        {
+          "character": 27,
+          "length": 6,
+          "line": 8,
+          "start": 309,
+          "target": "userId",
+          "text": "(parameter) userId: string",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 7,
+          "line": 9,
+          "start": 324,
+          "target": "console",
+          "text": "var console: Console",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "docs": "The **`console.log()`** static method outputs a message to the console.\n\n[MDN Reference](https://developer.mozilla.org/docs/Web/API/console/log_static)",
+          "length": 3,
+          "line": 9,
+          "start": 332,
+          "target": "log",
+          "text": "(method) Console.log(...data: any[]): void",
+          "type": "hover"
+        },
+        {
+          "character": 30,
+          "length": 6,
+          "line": 9,
+          "start": 352,
+          "target": "userId",
+          "text": "(parameter) userId: string",
+          "type": "hover"
+        },
+        {
+          "character": 0,
+          "length": 7,
+          "line": 12,
+          "start": 366,
+          "target": "dispose",
+          "text": "const dispose: () => void",
+          "type": "hover"
+        }
+      ]
+    },
+    "727cb1d148d37067797c5a37cf5015af3edf824872fbef7fa4946c051ee91cad": {
+      "code": "export default Component.define({\n  name: 'consumer',\n  inject: ['cache'],\n  setup(ctx) {\n    ctx.cache.set('greeting', 'hello')\n  },\n})",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 15,
+          "docs": "A component definition passed to \n{@link \nContext.use\n}\n: a function, a class or an object with a `setup` method.\n\n- All three shapes receive `(ctx, config)` and accept the metadata properties of \n{@link \nComponent.Base\n}\n.\n- A function or `setup` method may return an effect that is reverted on unload. A class can define `[Component.setup]()` for the same purpose.",
+          "length": 9,
+          "line": 0,
+          "start": 15,
+          "tags": [
+            [
+              "expandType",
+              "Component.Function code"
+            ],
+            [
+              "expandType",
+              "Component.Constructor code"
+            ],
+            [
+              "expandType",
+              "Component.Object code"
+            ],
+            [
+              "expandType",
+              "Component.Base section"
+            ]
+          ],
+          "target": "Component",
+          "text": "(alias) namespace Component\nimport Component",
+          "type": "hover"
+        },
+        {
+          "character": 25,
+          "docs": "Define an object component with a context and configuration inferred from its declarations.",
+          "length": 6,
+          "line": 0,
+          "start": 25,
+          "target": "define",
+          "text": "function Component<C extends Context = Context & Services, T = any, U = T, I extends Inject<Dict> = Inject<Dict>, P extends Provide<Dict> = Provide<...>, R = any>.define<never, readonly [\"cache\"], never, unknown, void>(component: Options<never, unknown, readonly [\"cache\"], never, Services> & {\n    setup: (this: void, ctx: Context.Inject<\"cache\", never>, config: unknown) => void;\n    apply?: never;\n}): DefinedObject<\"setup\", never, unknown, readonly [\"cache\"], never, void> (+2 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "Display name used for fiber diagnostics and default logger names.",
+          "length": 4,
+          "line": 1,
+          "start": 36,
+          "target": "name",
+          "text": "(property) name?: string | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "Services required before the component activates, as an array of service names or a map from service name to interception metadata; must be disjoint from `provide`.",
+          "length": 6,
+          "line": 2,
+          "start": 56,
+          "target": "inject",
+          "text": "(property) inject?: readonly [\"cache\"] | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 5,
+          "line": 3,
+          "start": 77,
+          "target": "setup",
+          "text": "(property) setup: (this: void, ctx: Context.Inject<\"cache\", never>, config: unknown) => void",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 3,
+          "line": 3,
+          "start": 83,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<\"cache\", never>",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 3,
+          "line": 4,
+          "start": 94,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<\"cache\", never>",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 5,
+          "line": 4,
+          "start": 98,
+          "target": "cache",
+          "text": "(property) cache: Cache",
+          "type": "hover"
+        },
+        {
+          "character": 14,
+          "length": 3,
+          "line": 4,
+          "start": 104,
+          "target": "set",
+          "text": "(method) Cache.set(key: string, value: string): void",
+          "type": "hover"
+        }
+      ]
+    },
+    "75c6533c4d094a92e310c6ba82eb91e1a7b921b42065388c357ed192846aa179": {
+      "code": "events.on('data/transform', (input, next) => {\n  const result = next()\n  return `[${result}]`\n})\n\nconst output = events.cascade('data/transform', 'hello', () => 'hello'.toUpperCase())\n// output === '[HELLO]'",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 0,
+          "length": 6,
+          "line": 0,
+          "start": 0,
+          "target": "events",
+          "text": "const events: EventEmitter<AppEvents>",
+          "type": "hover"
+        },
+        {
+          "character": 7,
+          "docs": "Register an event listener that is removed when the fiber of its owner context unloads.",
+          "length": 2,
+          "line": 0,
+          "start": 7,
+          "tags": [
+            [
+              "returns",
+              "a disposer that unregisters the listener."
+            ]
+          ],
+          "target": "on",
+          "text": "(method) EventEmitter<AppEvents>.on<\"data/transform\">(name: \"data/transform\", listener: (input: string, next: () => string) => string, options?: EventOptions): Disposable<void>",
+          "type": "hover"
+        },
+        {
+          "character": 29,
+          "length": 5,
+          "line": 0,
+          "start": 29,
+          "target": "input",
+          "text": "(parameter) input: string",
+          "type": "hover"
+        },
+        {
+          "character": 36,
+          "length": 4,
+          "line": 0,
+          "start": 36,
+          "target": "next",
+          "text": "(parameter) next: () => string",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 6,
+          "line": 1,
+          "start": 55,
+          "target": "result",
+          "text": "const result: string",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "length": 4,
+          "line": 1,
+          "start": 64,
+          "target": "next",
+          "text": "(parameter) next: () => string",
+          "type": "hover"
+        },
+        {
+          "character": 13,
+          "length": 6,
+          "line": 2,
+          "start": 84,
+          "target": "result",
+          "text": "const result: string",
+          "type": "hover"
+        },
+        {
+          "character": 6,
+          "length": 6,
+          "line": 5,
+          "start": 104,
+          "target": "output",
+          "text": "const output: string",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "length": 6,
+          "line": 5,
+          "start": 113,
+          "target": "events",
+          "text": "const events: EventEmitter<AppEvents>",
+          "type": "hover"
+        },
+        {
+          "character": 22,
+          "docs": "Dispatch an event whose final argument is a `next` continuation.\n\n- Listeners wrap the remaining chain outermost-first; calling `next()` invokes the next listener and finally the supplied callback.\n- Omitting `next()` short-circuits the remainder of the chain.",
+          "length": 7,
+          "line": 5,
+          "start": 120,
+          "target": "cascade",
+          "text": "(method) EventEmitter<AppEvents>.cascade<\"data/transform\">(name: \"data/transform\", input: string, next: () => string): string (+1 overload)",
+          "type": "hover"
+        },
+        {
+          "character": 71,
+          "docs": "Converts all the alphabetic characters in a string to uppercase.",
+          "length": 11,
+          "line": 5,
+          "start": 169,
+          "target": "toUpperCase",
+          "text": "(method) String.toUpperCase(): string",
+          "type": "hover"
+        }
+      ]
+    },
+    "785c4ba47cfb30e467df917352c5b9888a3a34108df25b9f58885cc560ca3c57": {
+      "code": "const dispose = ctx.effect(() => {\n  const timer = setInterval(() => console.log('tick'), 1000)\n  return () => clearInterval(timer)\n})\n\ndispose()",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 6,
+          "length": 7,
+          "line": 0,
+          "start": 6,
+          "target": "dispose",
+          "text": "const dispose: Disposable<void>",
+          "type": "hover"
+        },
+        {
+          "character": 16,
+          "length": 3,
+          "line": 0,
+          "start": 16,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 20,
+          "docs": "Register a revertible effect on this fiber. Throws a \n{@link \nFiberError\n}\n with code `NOT_LIVE` if the fiber is not live.",
+          "length": 6,
+          "line": 0,
+          "start": 20,
+          "tags": [
+            [
+              "param",
+              "label - diagnostic label identifying the effect."
+            ],
+            [
+              "returns",
+              "a function that reverts the effect; for an asynchronous setup, it can also be awaited until setup settles."
+            ],
+            [
+              "expandType",
+              "Effect"
+            ],
+            [
+              "expandType",
+              "SyncEffect"
+            ],
+            [
+              "expandType",
+              "AsyncEffect"
+            ],
+            [
+              "expandType",
+              "Disposable"
+            ],
+            [
+              "expandType",
+              "AsyncDisposable"
+            ],
+            [
+              "see",
+              "https://cordis.dev/guide/cordis/essentials/effects"
+            ],
+            [
+              "hidden",
+              null
+            ]
+          ],
+          "target": "effect",
+          "text": "(method) effect<void>(setup: () => Disposable<void>, label?: string): Disposable<void> (+3 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 5,
+          "line": 1,
+          "start": 43,
+          "target": "timer",
+          "text": "const timer: NodeJS.Timeout",
+          "type": "hover"
+        },
+        {
+          "character": 16,
+          "docs": "[MDN Reference](https://developer.mozilla.org/docs/Web/API/Window/setInterval)",
+          "length": 11,
+          "line": 1,
+          "start": 51,
+          "target": "setInterval",
+          "text": "function setInterval<[]>(callback: () => void, delay?: number): NodeJS.Timeout (+1 overload)",
+          "type": "hover"
+        },
+        {
+          "character": 34,
+          "length": 7,
+          "line": 1,
+          "start": 69,
+          "target": "console",
+          "text": "var console: Console",
+          "type": "hover"
+        },
+        {
+          "character": 42,
+          "docs": "The **`console.log()`** static method outputs a message to the console.\n\n[MDN Reference](https://developer.mozilla.org/docs/Web/API/console/log_static)",
+          "length": 3,
+          "line": 1,
+          "start": 77,
+          "target": "log",
+          "text": "(method) Console.log(...data: any[]): void",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "docs": "[MDN Reference](https://developer.mozilla.org/docs/Web/API/Window/clearInterval)",
+          "length": 13,
+          "line": 2,
+          "start": 111,
+          "target": "clearInterval",
+          "text": "function clearInterval(timeout: NodeJS.Timeout | string | number | undefined): void (+1 overload)",
+          "type": "hover"
+        },
+        {
+          "character": 29,
+          "length": 5,
+          "line": 2,
+          "start": 125,
+          "target": "timer",
+          "text": "const timer: NodeJS.Timeout",
+          "type": "hover"
+        },
+        {
+          "character": 0,
+          "length": 7,
+          "line": 5,
+          "start": 136,
+          "target": "dispose",
+          "text": "const dispose: () => void",
+          "type": "hover"
+        }
+      ]
+    },
+    "796c753a4a93e998776903e2d17763745da232f68257f27151feceabc12ae551": {
+      "code": "import { Context } from 'cordis'\n\nexport default function greeter(ctx: Context, config: { prefix: string }) {\n  console.log(`${config.prefix} ready`)\n}",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 9,
+          "docs": "The context through which a component interacts with its environment.",
+          "length": 7,
+          "line": 0,
+          "start": 9,
+          "tags": [
+            [
+              "instance",
+              "ctx"
+            ]
+          ],
+          "target": "Context",
+          "text": "(alias) class Context\n(alias) interface Context\n(alias) namespace Context\nimport Context",
+          "type": "hover"
+        },
+        {
+          "character": 24,
+          "length": 7,
+          "line": 2,
+          "start": 58,
+          "target": "greeter",
+          "text": "function greeter(ctx: Context, config: {\n    prefix: string;\n}): void",
+          "type": "hover"
+        },
+        {
+          "character": 32,
+          "length": 3,
+          "line": 2,
+          "start": 66,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 37,
+          "docs": "The context through which a component interacts with its environment.",
+          "length": 7,
+          "line": 2,
+          "start": 71,
+          "tags": [
+            [
+              "instance",
+              "ctx"
+            ]
+          ],
+          "target": "Context",
+          "text": "(alias) class Context\n(alias) interface Context\n(alias) namespace Context\nimport Context",
+          "type": "hover"
+        },
+        {
+          "character": 46,
+          "length": 6,
+          "line": 2,
+          "start": 80,
+          "target": "config",
+          "text": "(parameter) config: {\n    prefix: string;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 56,
+          "length": 6,
+          "line": 2,
+          "start": 90,
+          "target": "prefix",
+          "text": "(property) prefix: string",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 7,
+          "line": 3,
+          "start": 112,
+          "target": "console",
+          "text": "var console: Console",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "docs": "The **`console.log()`** static method outputs a message to the console.\n\n[MDN Reference](https://developer.mozilla.org/docs/Web/API/console/log_static)",
+          "length": 3,
+          "line": 3,
+          "start": 120,
+          "target": "log",
+          "text": "(method) Console.log(...data: any[]): void",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "length": 6,
+          "line": 3,
+          "start": 127,
+          "target": "config",
+          "text": "(parameter) config: {\n    prefix: string;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 24,
+          "length": 6,
+          "line": 3,
+          "start": 134,
+          "target": "prefix",
+          "text": "(property) prefix: string",
+          "type": "hover"
+        }
+      ]
+    },
+    "840ed6558f1069b0c3da6e6e08b0bd48f1bd640f90ab5f0066c566b3b4c7e598": {
+      "code": "const cache = ctx.get('cache')",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 6,
+          "length": 5,
+          "line": 0,
+          "start": 6,
+          "target": "cache",
+          "text": "const cache: Cache | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 14,
+          "length": 3,
+          "line": 0,
+          "start": 14,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 18,
+          "docs": "Get a service value without requiring `inject`.\n- If no fiber provides the service in the current isolation realm, returns `undefined`.\n- If the providing fiber is \n{@link \nFiber.isReady\nready\n}\n, returns the service.\n- If the calling fiber or one of its ancestors provides the service, or the calling code has the service injected,\n  returns the service.\n- Otherwise, returns `undefined`.",
+          "length": 3,
+          "line": 0,
+          "start": 18,
+          "target": "get",
+          "text": "(method) Context.get<\"cache\">(name: \"cache\"): Cache | undefined (+1 overload)",
+          "type": "hover"
+        }
+      ]
+    },
+    "84fa8f24b390eff6dda31378ae401609e3f3119d225c208315e45dae7e1ec6fa": {
+      "code": "function connectDatabase(ctx: Context) {\n  return ctx.effect(async () => {\n    const db = await openDatabase()\n    return () => db.close()\n  })\n}\n\nfunction launchWorker(ctx: Context) {\n  return ctx.effect(() => {\n    const worker = startWorker()\n    return async () => await worker.drain()\n  })\n}\n\n// Ensures `worker.drain()` settles before `db.close()` starts.\nconst stop = ctx.effect(function* () {\n  yield connectDatabase(ctx)\n  yield launchWorker(ctx)\n})\n\nawait stop()",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 9,
+          "length": 15,
+          "line": 0,
+          "start": 9,
+          "target": "connectDatabase",
+          "text": "function connectDatabase(ctx: Context): AsyncDisposable<Promise<void>>",
+          "type": "hover"
+        },
+        {
+          "character": 25,
+          "length": 3,
+          "line": 0,
+          "start": 25,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 30,
+          "docs": "The context through which a component interacts with its environment.",
+          "length": 7,
+          "line": 0,
+          "start": 30,
+          "tags": [
+            [
+              "instance",
+              "ctx"
+            ]
+          ],
+          "target": "Context",
+          "text": "(alias) class Context\n(alias) interface Context\n(alias) namespace Context\nimport Context",
+          "type": "hover"
+        },
+        {
+          "character": 9,
+          "length": 3,
+          "line": 1,
+          "start": 50,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 13,
+          "length": 6,
+          "line": 1,
+          "start": 54,
+          "tags": [
+            [
+              "hidden",
+              null
+            ]
+          ],
+          "target": "effect",
+          "text": "(method) effect(setup: () => AsyncEffect, label?: string): AsyncDisposable<Promise<void>> (+3 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "length": 2,
+          "line": 2,
+          "start": 85,
+          "target": "db",
+          "text": "const db: {\n    close(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "length": 12,
+          "line": 2,
+          "start": 96,
+          "target": "openDatabase",
+          "text": "function openDatabase(): {\n    close(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "length": 2,
+          "line": 3,
+          "start": 128,
+          "target": "db",
+          "text": "const db: {\n    close(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 20,
+          "length": 5,
+          "line": 3,
+          "start": 131,
+          "target": "close",
+          "text": "(method) close(): Promise<void>",
+          "type": "hover"
+        },
+        {
+          "character": 9,
+          "length": 12,
+          "line": 7,
+          "start": 156,
+          "target": "launchWorker",
+          "text": "function launchWorker(ctx: Context): Disposable<Promise<void>>",
+          "type": "hover"
+        },
+        {
+          "character": 22,
+          "length": 3,
+          "line": 7,
+          "start": 169,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 27,
+          "docs": "The context through which a component interacts with its environment.",
+          "length": 7,
+          "line": 7,
+          "start": 174,
+          "tags": [
+            [
+              "instance",
+              "ctx"
+            ]
+          ],
+          "target": "Context",
+          "text": "(alias) class Context\n(alias) interface Context\n(alias) namespace Context\nimport Context",
+          "type": "hover"
+        },
+        {
+          "character": 9,
+          "length": 3,
+          "line": 8,
+          "start": 194,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 13,
+          "docs": "Register a revertible effect on this fiber. Throws a \n{@link \nFiberError\n}\n with code `NOT_LIVE` if the fiber is not live.",
+          "length": 6,
+          "line": 8,
+          "start": 198,
+          "tags": [
+            [
+              "param",
+              "label - diagnostic label identifying the effect."
+            ],
+            [
+              "returns",
+              "a function that reverts the effect; for an asynchronous setup, it can also be awaited until setup settles."
+            ],
+            [
+              "expandType",
+              "Effect"
+            ],
+            [
+              "expandType",
+              "SyncEffect"
+            ],
+            [
+              "expandType",
+              "AsyncEffect"
+            ],
+            [
+              "expandType",
+              "Disposable"
+            ],
+            [
+              "expandType",
+              "AsyncDisposable"
+            ],
+            [
+              "see",
+              "https://cordis.dev/guide/cordis/essentials/effects"
+            ],
+            [
+              "hidden",
+              null
+            ]
+          ],
+          "target": "effect",
+          "text": "(method) effect<Promise<void>>(setup: () => Disposable<Promise<void>>, label?: string): Disposable<Promise<void>> (+3 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "length": 6,
+          "line": 9,
+          "start": 223,
+          "target": "worker",
+          "text": "const worker: {\n    drain(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 19,
+          "length": 11,
+          "line": 9,
+          "start": 232,
+          "target": "startWorker",
+          "text": "function startWorker(): {\n    drain(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 29,
+          "length": 6,
+          "line": 10,
+          "start": 275,
+          "target": "worker",
+          "text": "const worker: {\n    drain(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 36,
+          "length": 5,
+          "line": 10,
+          "start": 282,
+          "target": "drain",
+          "text": "(method) drain(): Promise<void>",
+          "type": "hover"
+        },
+        {
+          "character": 6,
+          "length": 4,
+          "line": 15,
+          "start": 368,
+          "target": "stop",
+          "text": "const stop: Disposable<void | Promise<void>>",
+          "type": "hover"
+        },
+        {
+          "character": 13,
+          "length": 3,
+          "line": 15,
+          "start": 375,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "length": 6,
+          "line": 15,
+          "start": 379,
+          "tags": [
+            [
+              "hidden",
+              null
+            ]
+          ],
+          "target": "effect",
+          "text": "(method) effect(setup: () => SyncEffect, label?: string): Disposable<Awaitable<void>> (+3 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 15,
+          "line": 16,
+          "start": 409,
+          "target": "connectDatabase",
+          "text": "function connectDatabase(ctx: Context): AsyncDisposable<Promise<void>>",
+          "type": "hover"
+        },
+        {
+          "character": 24,
+          "length": 3,
+          "line": 16,
+          "start": 425,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 12,
+          "line": 17,
+          "start": 438,
+          "target": "launchWorker",
+          "text": "function launchWorker(ctx: Context): Disposable<Promise<void>>",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "length": 3,
+          "line": 17,
+          "start": 451,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 6,
+          "length": 4,
+          "line": 20,
+          "start": 466,
+          "target": "stop",
+          "text": "const stop: () => void | Promise<void>",
+          "type": "hover"
+        }
+      ]
+    },
+    "86dc9123fe1ff0e685b568b6ce4615b2bb202ce4830df416ec97808434028ca8": {
+      "code": "ctx.effect(async () => {\n  const connection = await openConnection()\n  return async () => {\n    await connection.close()\n  }\n}, 'db-connection')",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 0,
+          "length": 3,
+          "line": 0,
+          "start": 0,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 6,
+          "line": 0,
+          "start": 4,
+          "tags": [
+            [
+              "hidden",
+              null
+            ]
+          ],
+          "target": "effect",
+          "text": "(method) effect(setup: () => AsyncEffect, label?: string): AsyncDisposable<Promise<void>> (+3 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 10,
+          "line": 1,
+          "start": 33,
+          "target": "connection",
+          "text": "const connection: {\n    close(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 27,
+          "length": 14,
+          "line": 1,
+          "start": 52,
+          "target": "openConnection",
+          "text": "function openConnection(): Promise<{\n    close(): Promise<void>;\n}>",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "length": 10,
+          "line": 3,
+          "start": 102,
+          "target": "connection",
+          "text": "const connection: {\n    close(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "length": 5,
+          "line": 3,
+          "start": 113,
+          "target": "close",
+          "text": "(method) close(): Promise<void>",
+          "type": "hover"
+        }
+      ]
+    },
+    "87826e662b40db961b811498d805b94188fa6d0314e05308019499eecdb7018f": {
+      "code": "import { Component } from 'cordis'\nimport z from 'schemastery'\n\nconst schema = z.object({\n  interval: z.number().min(100).default(5000),\n})\n\nexport default Component.define({\n  name: 'poller',\n  schema,\n  setup(ctx, config) {\n    // `config.interval` is validated and defaulted to 5000.\n    console.log(`polling every ${config.interval} ms`)\n  },\n})",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 9,
+          "docs": "A component definition passed to \n{@link \nContext.use\n}\n: a function, a class or an object with a `setup` method.\n\n- All three shapes receive `(ctx, config)` and accept the metadata properties of \n{@link \nComponent.Base\n}\n.\n- A function or `setup` method may return an effect that is reverted on unload. A class can define `[Component.setup]()` for the same purpose.",
+          "length": 9,
+          "line": 0,
+          "start": 9,
+          "tags": [
+            [
+              "expandType",
+              "Component.Function code"
+            ],
+            [
+              "expandType",
+              "Component.Constructor code"
+            ],
+            [
+              "expandType",
+              "Component.Object code"
+            ],
+            [
+              "expandType",
+              "Component.Base section"
+            ]
+          ],
+          "target": "Component",
+          "text": "(alias) type Component<C extends Context = Context & Services, T = any, U = T, I extends Inject<Dict> = Inject<Dict>, P extends Provide<Dict> = Provide<Dict>, R = any> = Component.Function<C, T, U, I, P, any> | Component.Constructor<C, T, U, I, P, R> | Component.Object<C, T, U, I, P, any> | Component.LegacyObject<C, T, U, I, P, any>\n(alias) namespace Component\nimport Component",
+          "type": "hover"
+        },
+        {
+          "character": 7,
+          "length": 1,
+          "line": 1,
+          "start": 42,
+          "target": "z",
+          "text": "(alias) type z<S = any, T = S> = Schemastery<S, T>\n(alias) const z: Schemastery.Static\nimport z",
+          "type": "hover"
+        },
+        {
+          "character": 6,
+          "length": 6,
+          "line": 3,
+          "start": 70,
+          "target": "schema",
+          "text": "const schema: z<Schemastery.ObjectS<{\n    interval: z<number, number>;\n}>, Schemastery.ObjectT<{\n    interval: z<number, number>;\n}>>",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "length": 1,
+          "line": 3,
+          "start": 79,
+          "target": "z",
+          "text": "(alias) const z: Schemastery.Static\nimport z",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "length": 6,
+          "line": 3,
+          "start": 81,
+          "target": "object",
+          "text": "(method) Schemastery<in S = any, out T = S>.Static.object<{\n    interval: z<number, number>;\n}>(dict: {\n    interval: z<number, number>;\n}): z<Schemastery<in S = any, out T = S>.ObjectS<{\n    interval: z<number, number>;\n}>, Schemastery.ObjectT<{\n    interval: z<number, number>;\n}>>",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 8,
+          "line": 4,
+          "start": 92,
+          "target": "interval",
+          "text": "(property) interval: z<number, number>",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "length": 1,
+          "line": 4,
+          "start": 102,
+          "target": "z",
+          "text": "(alias) const z: Schemastery.Static\nimport z",
+          "type": "hover"
+        },
+        {
+          "character": 14,
+          "length": 6,
+          "line": 4,
+          "start": 104,
+          "target": "number",
+          "text": "(method) Schemastery<in S = any, out T = S>.Static.number(): z<number>",
+          "type": "hover"
+        },
+        {
+          "character": 23,
+          "length": 3,
+          "line": 4,
+          "start": 113,
+          "target": "min",
+          "text": "(method) Schemastery<number, number>.min(value: number): z<number, number>",
+          "type": "hover"
+        },
+        {
+          "character": 32,
+          "length": 7,
+          "line": 4,
+          "start": 122,
+          "target": "default",
+          "text": "(method) Schemastery<number, number>.default(value: number): z<number, number>",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "docs": "A component definition passed to \n{@link \nContext.use\n}\n: a function, a class or an object with a `setup` method.\n\n- All three shapes receive `(ctx, config)` and accept the metadata properties of \n{@link \nComponent.Base\n}\n.\n- A function or `setup` method may return an effect that is reverted on unload. A class can define `[Component.setup]()` for the same purpose.",
+          "length": 9,
+          "line": 7,
+          "start": 156,
+          "tags": [
+            [
+              "expandType",
+              "Component.Function code"
+            ],
+            [
+              "expandType",
+              "Component.Constructor code"
+            ],
+            [
+              "expandType",
+              "Component.Object code"
+            ],
+            [
+              "expandType",
+              "Component.Base section"
+            ]
+          ],
+          "target": "Component",
+          "text": "(alias) namespace Component\nimport Component",
+          "type": "hover"
+        },
+        {
+          "character": 25,
+          "docs": "Define an object component with a context and configuration inferred from its declarations.",
+          "length": 6,
+          "line": 7,
+          "start": 166,
+          "target": "define",
+          "text": "function Component<C extends Context = Context & Services, T = any, U = T, I extends Inject<Dict> = Inject<Dict>, P extends Provide<Dict> = Provide<...>, R = any>.define<never, never, Schemastery<in S = any, out T = S>.ObjectS<{\n    interval: z<number, number>;\n}>, Schemastery.ObjectT<{\n    interval: z<number, number>;\n}>, void>(component: Options<Schemastery.ObjectS<{\n    interval: z<number, number>;\n}>, Schemastery.ObjectT<{\n    interval: z<number, number>;\n}>, never, never, Services> & {\n    setup: (this: void, ctx: Context.Inject<never, never>, config: Schemastery.ObjectT<{\n        interval: z<number, number>;\n    }>) => void;\n    apply?: never;\n}): DefinedObject<...> (+2 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "Display name used for fiber diagnostics and default logger names.",
+          "length": 4,
+          "line": 8,
+          "start": 177,
+          "target": "name",
+          "text": "(property) name?: string | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "\n{@link \nhttps://standardschema.dev/ Standard Schema\n}\n validator applied to configuration before activation or update.",
+          "length": 6,
+          "line": 9,
+          "start": 195,
+          "target": "schema",
+          "text": "(property) schema?: StandardSchemaV1<Schemastery.ObjectS<{\n    interval: z<number, number>;\n}>, Schemastery.ObjectT<{\n    interval: z<number, number>;\n}>> | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 5,
+          "line": 10,
+          "start": 205,
+          "target": "setup",
+          "text": "(property) setup: (this: void, ctx: Context.Inject<never, never>, config: Schemastery.ObjectT<{\n    interval: z<number, number>;\n}>) => void",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 3,
+          "line": 10,
+          "start": 211,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<never, never>",
+          "type": "hover"
+        },
+        {
+          "character": 13,
+          "length": 6,
+          "line": 10,
+          "start": 216,
+          "target": "config",
+          "text": "(parameter) config: Schemastery.ObjectT<{\n    interval: z<number, number>;\n}>",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 7,
+          "line": 12,
+          "start": 291,
+          "target": "console",
+          "text": "var console: Console",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "The **`console.log()`** static method outputs a message to the console.\n\n[MDN Reference](https://developer.mozilla.org/docs/Web/API/console/log_static)",
+          "length": 3,
+          "line": 12,
+          "start": 299,
+          "target": "log",
+          "text": "(method) Console.log(...data: any[]): void",
+          "type": "hover"
+        },
+        {
+          "character": 33,
+          "length": 6,
+          "line": 12,
+          "start": 320,
+          "target": "config",
+          "text": "(parameter) config: Schemastery.ObjectT<{\n    interval: z<number, number>;\n}>",
+          "type": "hover"
+        },
+        {
+          "character": 40,
+          "length": 8,
+          "line": 12,
+          "start": 327,
+          "target": "interval",
+          "text": "(property) interval: number",
+          "type": "hover"
+        }
+      ]
+    },
+    "9345996fba1a8377ab8ac8270c72f736fdaad491229a24e8b8fd2f4db0971da5": {
+      "code": "await events.emitAsync('user/logout', 'alice')",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 6,
+          "length": 6,
+          "line": 0,
+          "start": 6,
+          "target": "events",
+          "text": "const events: EventEmitter<AppEvents>",
+          "type": "hover"
+        },
+        {
+          "character": 13,
+          "docs": "Dispatch an event asynchronously to all matching listeners concurrently.\n\n- Every matching listener still registered when reached runs even if an earlier listener fails.\n- Synchronous throws and rejected promises from listeners are reported on the listener's fiber rather than rejecting the returned promise.",
+          "length": 9,
+          "line": 0,
+          "start": 13,
+          "target": "emitAsync",
+          "text": "(method) EventEmitter<AppEvents>.emitAsync<\"user/logout\">(name: \"user/logout\", userId: string): Promise<void> (+1 overload)",
+          "type": "hover"
+        }
+      ]
+    },
+    "9d1e0eb893b2471f72f547f1b17ff70f8f793d8274fcc57138140f28d1a90061": {
+      "code": "import { Context, EventEmitter } from 'cordis'\n\nexport interface AppEvents {\n  'user/login'(userId: string): void\n  'request/validate'(payload: unknown): Promise<string | undefined>\n  'data/transform'(input: string, next: () => string): string\n}\n\nexport default function app(ctx: Context) {\n  const events = new EventEmitter<AppEvents>(ctx)\n  events.emit('user/login', 'alice')\n}",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 9,
+          "docs": "The context through which a component interacts with its environment.",
+          "length": 7,
+          "line": 0,
+          "start": 9,
+          "tags": [
+            [
+              "instance",
+              "ctx"
+            ]
+          ],
+          "target": "Context",
+          "text": "(alias) class Context\n(alias) interface Context\n(alias) namespace Context\nimport Context",
+          "type": "hover"
+        },
+        {
+          "character": 18,
+          "docs": "Typed event subscription and dispatch with automatic listener cleanup when a component unloads.\n\n- Each listener is removed automatically when the fiber of its owner context unloads.\n- When reached through a traced object (such as a service), the owner context is the use-site context; otherwise it is `ctx`.",
+          "length": 12,
+          "line": 0,
+          "start": 18,
+          "tags": [
+            [
+              "instance",
+              "events"
+            ]
+          ],
+          "target": "EventEmitter",
+          "text": "(alias) class EventEmitter<E = Events>\n(alias) namespace EventEmitter\nimport EventEmitter",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "length": 9,
+          "line": 2,
+          "start": 65,
+          "target": "AppEvents",
+          "text": "interface AppEvents",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "length": 6,
+          "line": 3,
+          "start": 92,
+          "target": "userId",
+          "text": "(parameter) userId: string",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "length": 7,
+          "line": 4,
+          "start": 135,
+          "target": "payload",
+          "text": "(parameter) payload: unknown",
+          "type": "hover"
+        },
+        {
+          "character": 40,
+          "docs": "Represents the completion of an asynchronous operation",
+          "length": 7,
+          "line": 4,
+          "start": 154,
+          "target": "Promise",
+          "text": "interface Promise<T>",
+          "type": "hover"
+        },
+        {
+          "character": 19,
+          "length": 5,
+          "line": 5,
+          "start": 201,
+          "target": "input",
+          "text": "(parameter) input: string",
+          "type": "hover"
+        },
+        {
+          "character": 34,
+          "length": 4,
+          "line": 5,
+          "start": 216,
+          "target": "next",
+          "text": "(parameter) next: () => string",
+          "type": "hover"
+        },
+        {
+          "character": 24,
+          "length": 3,
+          "line": 8,
+          "start": 271,
+          "target": "app",
+          "text": "function app(ctx: Context): void",
+          "type": "hover"
+        },
+        {
+          "character": 28,
+          "length": 3,
+          "line": 8,
+          "start": 275,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 33,
+          "docs": "The context through which a component interacts with its environment.",
+          "length": 7,
+          "line": 8,
+          "start": 280,
+          "tags": [
+            [
+              "instance",
+              "ctx"
+            ]
+          ],
+          "target": "Context",
+          "text": "(alias) class Context\n(alias) interface Context\n(alias) namespace Context\nimport Context",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 6,
+          "line": 9,
+          "start": 299,
+          "target": "events",
+          "text": "const events: EventEmitter<AppEvents>",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "docs": "Create an `EventEmitter` scoped to `ctx`.",
+          "length": 12,
+          "line": 9,
+          "start": 312,
+          "tags": [
+            [
+              "expandType",
+              "EventEmitter.Options section"
+            ]
+          ],
+          "target": "EventEmitter",
+          "text": "(alias) new EventEmitter<AppEvents>(ctx: Context, options?: EventEmitter.Options): EventEmitter<AppEvents>\nimport EventEmitter",
+          "type": "hover"
+        },
+        {
+          "character": 34,
+          "length": 9,
+          "line": 9,
+          "start": 325,
+          "target": "AppEvents",
+          "text": "interface AppEvents",
+          "type": "hover"
+        },
+        {
+          "character": 45,
+          "length": 3,
+          "line": 9,
+          "start": 336,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 6,
+          "line": 10,
+          "start": 343,
+          "target": "events",
+          "text": "const events: EventEmitter<AppEvents>",
+          "type": "hover"
+        },
+        {
+          "character": 9,
+          "docs": "Dispatch an event synchronously to all matching listeners.\n\n- Every matching listener still registered when reached runs even if an earlier listener fails.\n- Synchronous throws and rejected promises from listeners are reported on the listener's fiber rather than thrown to the caller.",
+          "length": 4,
+          "line": 10,
+          "start": 350,
+          "target": "emit",
+          "text": "(method) EventEmitter<AppEvents>.emit<\"user/login\">(name: \"user/login\", userId: string): void (+1 overload)",
+          "type": "hover"
+        }
+      ]
+    },
+    "b3ca3394d01bda50bcade0015c141adef64d1e911e4628cf212d8278cdddc896": {
+      "code": "ctx.inject(['cache'], (ctx) => {\n  console.log('cache ready:', ctx.cache.get('greeting'))\n  return () => console.log('cleaning up cache integration')\n})",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 0,
+          "length": 3,
+          "line": 0,
+          "start": 0,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "docs": "Run `callback` as a child component whenever all services in `names` are\navailable, unloading and re-running it when a dependency changes.\nShorthand for `ctx.use({ inject: names, setup: callback })`.",
+          "length": 6,
+          "line": 0,
+          "start": 4,
+          "target": "inject",
+          "text": "(method) Context.inject<readonly [\"cache\"]>(names: readonly [\"cache\"], callback: (ctx: Context.Inject<\"cache\", never>) => any): Fiber<void>",
+          "type": "hover"
+        },
+        {
+          "character": 23,
+          "length": 3,
+          "line": 0,
+          "start": 23,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<\"cache\", never>",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 7,
+          "line": 1,
+          "start": 35,
+          "target": "console",
+          "text": "var console: Console",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "docs": "The **`console.log()`** static method outputs a message to the console.\n\n[MDN Reference](https://developer.mozilla.org/docs/Web/API/console/log_static)",
+          "length": 3,
+          "line": 1,
+          "start": 43,
+          "target": "log",
+          "text": "(method) Console.log(...data: any[]): void",
+          "type": "hover"
+        },
+        {
+          "character": 30,
+          "length": 3,
+          "line": 1,
+          "start": 63,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<\"cache\", never>",
+          "type": "hover"
+        },
+        {
+          "character": 34,
+          "length": 5,
+          "line": 1,
+          "start": 67,
+          "target": "cache",
+          "text": "(property) cache: Cache",
+          "type": "hover"
+        },
+        {
+          "character": 40,
+          "length": 3,
+          "line": 1,
+          "start": 73,
+          "target": "get",
+          "text": "(method) Cache.get(key: string): string | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "length": 7,
+          "line": 2,
+          "start": 105,
+          "target": "console",
+          "text": "var console: Console",
+          "type": "hover"
+        },
+        {
+          "character": 23,
+          "docs": "The **`console.log()`** static method outputs a message to the console.\n\n[MDN Reference](https://developer.mozilla.org/docs/Web/API/console/log_static)",
+          "length": 3,
+          "line": 2,
+          "start": 113,
+          "target": "log",
+          "text": "(method) Console.log(...data: any[]): void",
+          "type": "hover"
+        }
+      ]
+    },
+    "b78180fa22c0e0ea6cc44b562418332e9a3f4a9b27966dba6c349866c8e9dad9": {
+      "code": "ctx.provide(['env'], (ctx) => {\n  ctx.env = Object.freeze({ ...process.env })\n})",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 0,
+          "length": 3,
+          "line": 0,
+          "start": 0,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "docs": "Run `callback` as a child component providing the services in `names`.\nShorthand for `ctx.use({ provide: names, setup: callback })`.",
+          "length": 7,
+          "line": 0,
+          "start": 4,
+          "tags": [
+            [
+              "experimental",
+              null
+            ]
+          ],
+          "target": "provide",
+          "text": "(method) Context.provide<readonly [\"env\"]>(names: readonly [\"env\"], callback: (ctx: Context.Inject<never, \"env\">) => any): Fiber<void>",
+          "type": "hover"
+        },
+        {
+          "character": 22,
+          "length": 3,
+          "line": 0,
+          "start": 22,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<never, \"env\">",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 3,
+          "line": 1,
+          "start": 34,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<never, \"env\">",
+          "type": "hover"
+        },
+        {
+          "character": 6,
+          "length": 3,
+          "line": 1,
+          "start": 38,
+          "target": "env",
+          "text": "(property) env: Record<string, string | undefined>",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "Provides functionality common to all JavaScript objects.",
+          "length": 6,
+          "line": 1,
+          "start": 44,
+          "target": "Object",
+          "text": "var Object: ObjectConstructor",
+          "type": "hover"
+        },
+        {
+          "character": 19,
+          "docs": "Prevents the modification of existing property attributes and values, and prevents the addition of new properties.",
+          "length": 6,
+          "line": 1,
+          "start": 51,
+          "tags": [
+            [
+              "param",
+              "o Object on which to lock the attributes."
+            ]
+          ],
+          "target": "freeze",
+          "text": "(method) ObjectConstructor.freeze<{\n    [key: string]: string | undefined;\n}, string | number | bigint | boolean | symbol>(o: {\n    [key: string]: string | undefined;\n}): Readonly<{\n    [key: string]: string | undefined;\n}> (+2 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 31,
+          "length": 7,
+          "line": 1,
+          "start": 63,
+          "target": "process",
+          "text": "namespace process\nvar process: NodeJS.Process",
+          "type": "hover"
+        },
+        {
+          "character": 39,
+          "docs": "The `process.env` property returns an object containing the user environment.\nSee [`environ(7)`](http://man7.org/linux/man-pages/man7/environ.7.html).\n\nAn example of this object looks like:\n\n```js\n{\n  TERM: 'xterm-256color',\n  SHELL: '/usr/local/bin/bash',\n  USER: 'maciej',\n  PATH: '~/.bin/:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin',\n  PWD: '/Users/maciej',\n  EDITOR: 'vim',\n  SHLVL: '1',\n  HOME: '/Users/maciej',\n  LOGNAME: 'maciej',\n  _: '/usr/local/bin/node'\n}\n```\n\nIt is possible to modify this object, but such modifications will not be\nreflected outside the Node.js process, or (unless explicitly requested)\nto other `Worker` threads.\nIn other words, the following example would not work:\n\n```bash\nnode -e 'process.env.foo = \"bar\"' &#x26;&#x26; echo $foo\n```\n\nWhile the following will:\n\n```js\nimport { env } from 'node:process';\n\nenv.foo = 'bar';\nconsole.log(env.foo);\n```\n\nAssigning a property on `process.env` will implicitly convert the value\nto a string. **This behavior is deprecated.** Future versions of Node.js may\nthrow an error when the value is not a string, number, or boolean.\n\n```js\nimport { env } from 'node:process';\n\nenv.test = null;\nconsole.log(env.test);\n// => 'null'\nenv.test = undefined;\nconsole.log(env.test);\n// => 'undefined'\n```\n\nUse `delete` to delete a property from `process.env`.\n\n```js\nimport { env } from 'node:process';\n\nenv.TEST = 1;\ndelete env.TEST;\nconsole.log(env.TEST);\n// => undefined\n```\n\nOn Windows operating systems, environment variables are case-insensitive.\n\n```js\nimport { env } from 'node:process';\n\nenv.TEST = 1;\nconsole.log(env.test);\n// => 1\n```\n\nUnless explicitly specified when creating a `Worker` instance,\neach `Worker` thread has its own copy of `process.env`, based on its\nparent thread's `process.env`, or whatever was specified as the `env` option\nto the `Worker` constructor. Changes to `process.env` will not be visible\nacross `Worker` threads, and only the main thread can make changes that\nare visible to the operating system or to native add-ons. On Windows, a copy of `process.env` on a `Worker` instance operates in a case-sensitive manner\nunlike the main thread.",
+          "length": 3,
+          "line": 1,
+          "start": 71,
+          "tags": [
+            [
+              "since",
+              "v0.1.27"
+            ]
+          ],
+          "target": "env",
+          "text": "(property) NodeJS.Process.env: NodeJS.ProcessEnv",
+          "type": "hover"
+        }
+      ]
+    },
+    "b9bd89bdb1fd4643464c4c62999e4feca698c4079e9820b522fc8bdf663407f2": {
+      "code": "const handle = ctx.effect(async () => {\n  const connection = await openConnection()\n  return () => connection.close()\n})\n\nconst dispose = await handle\nawait dispose()",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 6,
+          "length": 6,
+          "line": 0,
+          "start": 6,
+          "target": "handle",
+          "text": "const handle: AsyncDisposable<Promise<void>>",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "length": 3,
+          "line": 0,
+          "start": 15,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 19,
+          "length": 6,
+          "line": 0,
+          "start": 19,
+          "tags": [
+            [
+              "hidden",
+              null
+            ]
+          ],
+          "target": "effect",
+          "text": "(method) effect(setup: () => AsyncEffect, label?: string): AsyncDisposable<Promise<void>> (+3 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 10,
+          "line": 1,
+          "start": 48,
+          "target": "connection",
+          "text": "const connection: {\n    close(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 27,
+          "length": 14,
+          "line": 1,
+          "start": 67,
+          "target": "openConnection",
+          "text": "function openConnection(): Promise<{\n    close(): Promise<void>;\n}>",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "length": 10,
+          "line": 2,
+          "start": 99,
+          "target": "connection",
+          "text": "const connection: {\n    close(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 26,
+          "length": 5,
+          "line": 2,
+          "start": 110,
+          "target": "close",
+          "text": "(method) close(): Promise<void>",
+          "type": "hover"
+        },
+        {
+          "character": 6,
+          "length": 7,
+          "line": 5,
+          "start": 128,
+          "target": "dispose",
+          "text": "const dispose: () => Promise<void>",
+          "type": "hover"
+        },
+        {
+          "character": 22,
+          "length": 6,
+          "line": 5,
+          "start": 144,
+          "target": "handle",
+          "text": "const handle: AsyncDisposable<Promise<void>>",
+          "type": "hover"
+        },
+        {
+          "character": 6,
+          "length": 7,
+          "line": 6,
+          "start": 157,
+          "target": "dispose",
+          "text": "const dispose: () => Promise<void>",
+          "type": "hover"
+        }
+      ]
+    },
+    "bcf09f72ab2cbf9528bef22b444627c12f05bc244656ac62122462d41ba37aa6": {
+      "code": "import { Service } from 'cordis'\n\ndeclare module 'cordis' {\n  interface Services {\n    formatter: Formatter\n  }\n}\n\nexport default interface Formatter {\n  (input: string): string\n}\n\nexport default class Formatter extends Service.define({\n  provide: 'formatter',\n}) {\n  [Service.invoke](input: string) {\n    return input.trim()\n  }\n\n  upper(input: string) {\n    return this[Service.invoke](input).toUpperCase()\n  }\n}",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 9,
+          "docs": "Base class for services registered on \n{@linkcode \nContext\n}\n.",
+          "length": 7,
+          "line": 0,
+          "start": 9,
+          "target": "Service",
+          "text": "(alias) class Service<C extends Context = Context, out T = never>\n(alias) namespace Service\nimport Service",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "Ambient map from service names to their runtime implementations.\nService packages augment this interface through `declare module 'cordis'`.",
+          "length": 8,
+          "line": 3,
+          "start": 72,
+          "tags": [
+            [
+              "instance",
+              "ctx"
+            ]
+          ],
+          "target": "Services",
+          "text": "interface Services",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 9,
+          "line": 4,
+          "start": 87,
+          "target": "formatter",
+          "text": "(property) Services.formatter: Formatter",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "length": 9,
+          "line": 4,
+          "start": 98,
+          "target": "Formatter",
+          "text": "class Formatter\ninterface Formatter",
+          "type": "hover"
+        },
+        {
+          "character": 25,
+          "length": 9,
+          "line": 8,
+          "start": 140,
+          "target": "Formatter",
+          "text": "class Formatter\ninterface Formatter",
+          "type": "hover"
+        },
+        {
+          "character": 3,
+          "length": 5,
+          "line": 9,
+          "start": 155,
+          "target": "input",
+          "text": "(parameter) input: string",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "length": 9,
+          "line": 12,
+          "start": 202,
+          "target": "Formatter",
+          "text": "class Formatter\ninterface Formatter",
+          "type": "hover"
+        },
+        {
+          "character": 39,
+          "docs": "Base class for services registered on \n{@linkcode \nContext\n}\n.",
+          "length": 7,
+          "line": 12,
+          "start": 220,
+          "target": "Service",
+          "text": "(alias) class Service<C extends Context = Context, out T = never>\n(alias) namespace Service\nimport Service",
+          "type": "hover"
+        },
+        {
+          "character": 47,
+          "docs": "Create an abstract \n{@link \nService\n}\n base class with declared `provide`, `inject` and `schema` metadata.\nSubclasses inherit typed `this.ctx` and `this.config` without needing a custom constructor.",
+          "length": 6,
+          "line": 12,
+          "start": 228,
+          "tags": [
+            [
+              "experimental",
+              null
+            ]
+          ],
+          "target": "define",
+          "text": "(method) Service<C extends Context = Context, out T = never>.define<\"formatter\", never, never, unknown, never>(options: {\n    provide: \"formatter\";\n    inject?: undefined;\n    schema?: StandardSchemaV1<never, unknown> | undefined;\n    interceptSchema?: StandardSchemaV1<any, never> | undefined;\n}): Service.Constructor<Context.Inject<never, \"formatter\">, never, unknown, never, \"formatter\", never>",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 7,
+          "line": 13,
+          "start": 239,
+          "target": "provide",
+          "text": "(property) provide: \"formatter\"",
+          "type": "hover"
+        },
+        {
+          "character": 3,
+          "docs": "Base class for services registered on \n{@linkcode \nContext\n}\n.",
+          "length": 7,
+          "line": 15,
+          "start": 269,
+          "target": "Service",
+          "text": "(alias) class Service<C extends Context = Context, out T = never>\n(alias) namespace Service\nimport Service",
+          "type": "hover"
+        },
+        {
+          "character": 11,
+          "docs": "Symbol key for the call body of a callable service.",
+          "length": 6,
+          "line": 15,
+          "start": 277,
+          "tags": [
+            [
+              "experimental",
+              null
+            ]
+          ],
+          "target": "invoke",
+          "text": "(property) Service<C extends Context = Context, out T = never>.invoke: typeof Service.invoke",
+          "type": "hover"
+        },
+        {
+          "character": 19,
+          "length": 5,
+          "line": 15,
+          "start": 285,
+          "target": "input",
+          "text": "(parameter) input: string",
+          "type": "hover"
+        },
+        {
+          "character": 11,
+          "length": 5,
+          "line": 16,
+          "start": 313,
+          "target": "input",
+          "text": "(parameter) input: string",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "docs": "Removes the leading and trailing white space and line terminator characters from a string.",
+          "length": 4,
+          "line": 16,
+          "start": 319,
+          "target": "trim",
+          "text": "(method) String.trim(): string",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 5,
+          "line": 19,
+          "start": 333,
+          "target": "upper",
+          "text": "(method) Formatter.upper(input: string): string",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 5,
+          "line": 19,
+          "start": 339,
+          "target": "input",
+          "text": "(parameter) input: string",
+          "type": "hover"
+        },
+        {
+          "character": 16,
+          "docs": "Base class for services registered on \n{@linkcode \nContext\n}\n.",
+          "length": 7,
+          "line": 20,
+          "start": 372,
+          "target": "Service",
+          "text": "(alias) class Service<C extends Context = Context, out T = never>\n(alias) namespace Service\nimport Service",
+          "type": "hover"
+        },
+        {
+          "character": 24,
+          "docs": "Symbol key for the call body of a callable service.",
+          "length": 6,
+          "line": 20,
+          "start": 380,
+          "tags": [
+            [
+              "experimental",
+              null
+            ]
+          ],
+          "target": "invoke",
+          "text": "(property) Service<C extends Context = Context, out T = never>.invoke: typeof Service.invoke",
+          "type": "hover"
+        },
+        {
+          "character": 32,
+          "length": 5,
+          "line": 20,
+          "start": 388,
+          "target": "input",
+          "text": "(parameter) input: string",
+          "type": "hover"
+        },
+        {
+          "character": 39,
+          "docs": "Converts all the alphabetic characters in a string to uppercase.",
+          "length": 11,
+          "line": 20,
+          "start": 395,
+          "target": "toUpperCase",
+          "text": "(method) String.toUpperCase(): string",
+          "type": "hover"
+        }
+      ]
+    },
+    "c4637a83ba66ea14074d07d58b66bba698ed7d0f823dd42c1b3b8a56dbc63d44": {
+      "code": "import { Component } from 'cordis'\n\nexport default Component.define({\n  name: 'greeter',\n  setup(ctx, config: { prefix: string }) {\n    console.log(`${config.prefix} ready`)\n  },\n})",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 9,
+          "docs": "A component definition passed to \n{@link \nContext.use\n}\n: a function, a class or an object with a `setup` method.\n\n- All three shapes receive `(ctx, config)` and accept the metadata properties of \n{@link \nComponent.Base\n}\n.\n- A function or `setup` method may return an effect that is reverted on unload. A class can define `[Component.setup]()` for the same purpose.",
+          "length": 9,
+          "line": 0,
+          "start": 9,
+          "tags": [
+            [
+              "expandType",
+              "Component.Function code"
+            ],
+            [
+              "expandType",
+              "Component.Constructor code"
+            ],
+            [
+              "expandType",
+              "Component.Object code"
+            ],
+            [
+              "expandType",
+              "Component.Base section"
+            ]
+          ],
+          "target": "Component",
+          "text": "(alias) type Component<C extends Context = Context & Services, T = any, U = T, I extends Inject<Dict> = Inject<Dict>, P extends Provide<Dict> = Provide<Dict>, R = any> = Component.Function<C, T, U, I, P, any> | Component.Constructor<C, T, U, I, P, R> | Component.Object<C, T, U, I, P, any> | Component.LegacyObject<C, T, U, I, P, any>\n(alias) namespace Component\nimport Component",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "docs": "A component definition passed to \n{@link \nContext.use\n}\n: a function, a class or an object with a `setup` method.\n\n- All three shapes receive `(ctx, config)` and accept the metadata properties of \n{@link \nComponent.Base\n}\n.\n- A function or `setup` method may return an effect that is reverted on unload. A class can define `[Component.setup]()` for the same purpose.",
+          "length": 9,
+          "line": 2,
+          "start": 51,
+          "tags": [
+            [
+              "expandType",
+              "Component.Function code"
+            ],
+            [
+              "expandType",
+              "Component.Constructor code"
+            ],
+            [
+              "expandType",
+              "Component.Object code"
+            ],
+            [
+              "expandType",
+              "Component.Base section"
+            ]
+          ],
+          "target": "Component",
+          "text": "(alias) namespace Component\nimport Component",
+          "type": "hover"
+        },
+        {
+          "character": 25,
+          "docs": "Define an object component with a context and configuration inferred from its declarations.",
+          "length": 6,
+          "line": 2,
+          "start": 61,
+          "target": "define",
+          "text": "function Component<C extends Context = Context & Services, T = any, U = T, I extends Inject<Dict> = Inject<Dict>, P extends Provide<Dict> = Provide<...>, R = any>.define<never, never, never, {\n    prefix: string;\n}, void>(component: Options<never, {\n    prefix: string;\n}, never, never, Services> & {\n    setup: (this: void, ctx: Context.Inject<never, never>, config: {\n        prefix: string;\n    }) => void;\n    apply?: never;\n}): DefinedObject<\"setup\", never, {\n    prefix: string;\n}, never, never, void> (+2 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "Display name used for fiber diagnostics and default logger names.",
+          "length": 4,
+          "line": 3,
+          "start": 72,
+          "target": "name",
+          "text": "(property) name?: string | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 5,
+          "line": 4,
+          "start": 91,
+          "target": "setup",
+          "text": "(property) setup: (this: void, ctx: Context.Inject<never, never>, config: {\n    prefix: string;\n}) => void",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 3,
+          "line": 4,
+          "start": 97,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<never, never>",
+          "type": "hover"
+        },
+        {
+          "character": 13,
+          "length": 6,
+          "line": 4,
+          "start": 102,
+          "target": "config",
+          "text": "(parameter) config: {\n    prefix: string;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 23,
+          "length": 6,
+          "line": 4,
+          "start": 112,
+          "target": "prefix",
+          "text": "(property) prefix: string",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 7,
+          "line": 5,
+          "start": 136,
+          "target": "console",
+          "text": "var console: Console",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "The **`console.log()`** static method outputs a message to the console.\n\n[MDN Reference](https://developer.mozilla.org/docs/Web/API/console/log_static)",
+          "length": 3,
+          "line": 5,
+          "start": 144,
+          "target": "log",
+          "text": "(method) Console.log(...data: any[]): void",
+          "type": "hover"
+        },
+        {
+          "character": 19,
+          "length": 6,
+          "line": 5,
+          "start": 151,
+          "target": "config",
+          "text": "(parameter) config: {\n    prefix: string;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 26,
+          "length": 6,
+          "line": 5,
+          "start": 158,
+          "target": "prefix",
+          "text": "(property) prefix: string",
+          "type": "hover"
+        }
+      ]
+    },
+    "c646d2dbeea358149ac4598eb0f1664e59c2a27396d6b533ebbad24793d81c67": {
+      "code": "import { Service } from 'cordis'\n\ndeclare module 'cordis' {\n  interface Services {\n    cache: Cache\n  }\n}\n\nexport default class Cache extends Service.define({\n  provide: 'cache',\n}) {\n  private entries = new Map<string, string>()\n\n  get(key: string) {\n    return this.entries.get(key)\n  }\n\n  set(key: string, value: string) {\n    this.entries.set(key, value)\n  }\n}",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 9,
+          "docs": "Base class for services registered on \n{@linkcode \nContext\n}\n.",
+          "length": 7,
+          "line": 0,
+          "start": 9,
+          "target": "Service",
+          "text": "(alias) class Service<C extends Context = Context, out T = never>\n(alias) namespace Service\nimport Service",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "Ambient map from service names to their runtime implementations.\nService packages augment this interface through `declare module 'cordis'`.",
+          "length": 8,
+          "line": 3,
+          "start": 72,
+          "tags": [
+            [
+              "instance",
+              "ctx"
+            ]
+          ],
+          "target": "Services",
+          "text": "interface Services",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 5,
+          "line": 4,
+          "start": 87,
+          "target": "cache",
+          "text": "(property) Services.cache: Cache",
+          "type": "hover"
+        },
+        {
+          "character": 11,
+          "length": 5,
+          "line": 4,
+          "start": 94,
+          "target": "Cache",
+          "text": "class Cache",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "length": 5,
+          "line": 8,
+          "start": 128,
+          "target": "Cache",
+          "text": "class Cache",
+          "type": "hover"
+        },
+        {
+          "character": 35,
+          "docs": "Base class for services registered on \n{@linkcode \nContext\n}\n.",
+          "length": 7,
+          "line": 8,
+          "start": 142,
+          "target": "Service",
+          "text": "(alias) class Service<C extends Context = Context, out T = never>\n(alias) namespace Service\nimport Service",
+          "type": "hover"
+        },
+        {
+          "character": 43,
+          "docs": "Create an abstract \n{@link \nService\n}\n base class with declared `provide`, `inject` and `schema` metadata.\nSubclasses inherit typed `this.ctx` and `this.config` without needing a custom constructor.",
+          "length": 6,
+          "line": 8,
+          "start": 150,
+          "tags": [
+            [
+              "experimental",
+              null
+            ]
+          ],
+          "target": "define",
+          "text": "(method) Service<C extends Context = Context, out T = never>.define<\"cache\", never, never, unknown, never>(options: {\n    provide: \"cache\";\n    inject?: undefined;\n    schema?: StandardSchemaV1<never, unknown> | undefined;\n    interceptSchema?: StandardSchemaV1<any, never> | undefined;\n}): Service.Constructor<Context.Inject<never, \"cache\">, never, unknown, never, \"cache\", never>",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 7,
+          "line": 9,
+          "start": 161,
+          "target": "provide",
+          "text": "(property) provide: \"cache\"",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "length": 7,
+          "line": 11,
+          "start": 194,
+          "target": "entries",
+          "text": "(property) Cache.entries: Map<string, string>",
+          "type": "hover"
+        },
+        {
+          "character": 24,
+          "length": 3,
+          "line": 11,
+          "start": 208,
+          "target": "Map",
+          "text": "var Map: MapConstructor\nnew <string, string>(iterable?: Iterable<readonly [string, string]> | null | undefined) => Map<string, string> (+3 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 3,
+          "line": 13,
+          "start": 233,
+          "target": "get",
+          "text": "(method) Cache.get(key: string): string | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 6,
+          "length": 3,
+          "line": 13,
+          "start": 237,
+          "target": "key",
+          "text": "(parameter) key: string",
+          "type": "hover"
+        },
+        {
+          "character": 16,
+          "length": 7,
+          "line": 14,
+          "start": 268,
+          "target": "entries",
+          "text": "(property) Cache.entries: Map<string, string>",
+          "type": "hover"
+        },
+        {
+          "character": 24,
+          "docs": "Returns a specified element from the Map object. If the value that is associated to the provided key is an object, then you will get a reference to that object and any change made to that object will effectively modify it inside the Map.",
+          "length": 3,
+          "line": 14,
+          "start": 276,
+          "tags": [
+            [
+              "returns",
+              "Returns the element associated with the specified key. If no element is associated with the specified key, undefined is returned."
+            ]
+          ],
+          "target": "get",
+          "text": "(method) Map<string, string>.get(key: string): string | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 28,
+          "length": 3,
+          "line": 14,
+          "start": 280,
+          "target": "key",
+          "text": "(parameter) key: string",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 3,
+          "line": 17,
+          "start": 292,
+          "target": "set",
+          "text": "(method) Cache.set(key: string, value: string): void",
+          "type": "hover"
+        },
+        {
+          "character": 6,
+          "length": 3,
+          "line": 17,
+          "start": 296,
+          "target": "key",
+          "text": "(parameter) key: string",
+          "type": "hover"
+        },
+        {
+          "character": 19,
+          "length": 5,
+          "line": 17,
+          "start": 309,
+          "target": "value",
+          "text": "(parameter) value: string",
+          "type": "hover"
+        },
+        {
+          "character": 9,
+          "length": 7,
+          "line": 18,
+          "start": 335,
+          "target": "entries",
+          "text": "(property) Cache.entries: Map<string, string>",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "docs": "Adds a new element with a specified key and value to the Map. If an element with the same key already exists, the element will be updated.",
+          "length": 3,
+          "line": 18,
+          "start": 343,
+          "target": "set",
+          "text": "(method) Map<string, string>.set(key: string, value: string): Map<string, string>",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "length": 3,
+          "line": 18,
+          "start": 347,
+          "target": "key",
+          "text": "(parameter) key: string",
+          "type": "hover"
+        },
+        {
+          "character": 26,
+          "length": 5,
+          "line": 18,
+          "start": 352,
+          "target": "value",
+          "text": "(parameter) value: string",
+          "type": "hover"
+        }
+      ]
+    },
+    "c81b6555dfed86dbb6fd405817f492eba948d0290e36895af0f329e526ae2a56": {
+      "code": "const ctx = new Context()\n\nconst fiber = ctx.use(Worker, { label: 'jobs' })\nconst worker = await fiber\nconsole.log(worker.status())\n\nawait fiber.dispose()",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 6,
+          "length": 3,
+          "line": 0,
+          "start": 6,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 16,
+          "docs": "Create a root context.",
+          "length": 7,
+          "line": 0,
+          "start": 16,
+          "target": "Context",
+          "text": "(alias) new Context(): Context\nimport Context",
+          "type": "hover"
+        },
+        {
+          "character": 6,
+          "length": 5,
+          "line": 2,
+          "start": 33,
+          "target": "fiber",
+          "text": "const fiber: Fiber<Worker>",
+          "type": "hover"
+        },
+        {
+          "character": 14,
+          "length": 3,
+          "line": 2,
+          "start": 41,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 18,
+          "docs": "Instantiate `component` in the current context and return its \n{@linkcode \nFiber\n}\n.\nAwaiting the returned fiber waits until it settles; see \n{@link \nFiber.then\n}\n.",
+          "length": 3,
+          "line": 2,
+          "start": 45,
+          "tags": [
+            [
+              "hidden",
+              null
+            ]
+          ],
+          "target": "use",
+          "text": "(method) Context.use<typeof Worker>(component: typeof Worker, config: {\n    label: string;\n}, options?: Fiber<T = unknown>.Options | undefined): Fiber<Worker> (+3 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 22,
+          "length": 6,
+          "line": 2,
+          "start": 49,
+          "target": "Worker",
+          "text": "class Worker",
+          "type": "hover"
+        },
+        {
+          "character": 32,
+          "length": 5,
+          "line": 2,
+          "start": 59,
+          "target": "label",
+          "text": "(property) label: string",
+          "type": "hover"
+        },
+        {
+          "character": 6,
+          "length": 6,
+          "line": 3,
+          "start": 82,
+          "target": "worker",
+          "text": "const worker: Worker",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "length": 5,
+          "line": 3,
+          "start": 97,
+          "target": "fiber",
+          "text": "const fiber: Fiber<Worker>",
+          "type": "hover"
+        },
+        {
+          "character": 0,
+          "length": 7,
+          "line": 4,
+          "start": 103,
+          "target": "console",
+          "text": "var console: Console",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "docs": "The **`console.log()`** static method outputs a message to the console.\n\n[MDN Reference](https://developer.mozilla.org/docs/Web/API/console/log_static)",
+          "length": 3,
+          "line": 4,
+          "start": 111,
+          "target": "log",
+          "text": "(method) Console.log(...data: any[]): void",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "length": 6,
+          "line": 4,
+          "start": 115,
+          "target": "worker",
+          "text": "const worker: Worker",
+          "type": "hover"
+        },
+        {
+          "character": 19,
+          "length": 6,
+          "line": 4,
+          "start": 122,
+          "target": "status",
+          "text": "(method) Worker.status(): string",
+          "type": "hover"
+        },
+        {
+          "character": 6,
+          "length": 5,
+          "line": 6,
+          "start": 139,
+          "target": "fiber",
+          "text": "const fiber: Fiber<Worker>",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "Dispose this fiber (or restart the root fiber) and resolve once teardown completes.",
+          "length": 7,
+          "line": 6,
+          "start": 145,
+          "target": "dispose",
+          "text": "(property) Fiber<Worker>.dispose: () => Promise<void>",
+          "type": "hover"
+        }
+      ]
+    },
+    "d304e9dcd471b6e4eb1dbda2ecc0fbfc33c4e26dae76f500c69ab2737dff92be": {
+      "code": "ctx.archive.on('sync', async (url) => {\n  if (!ctx.fiber.isLive) return\n  await ctx.fiber.task(async () => {\n    const response = await fetch(url)\n    await save(await response.json())\n  })\n})",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 0,
+          "length": 3,
+          "line": 0,
+          "start": 0,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 7,
+          "line": 0,
+          "start": 4,
+          "target": "archive",
+          "text": "(property) Context.archive: Archive",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "Register an event listener that is removed when the fiber of its owner context unloads.",
+          "length": 2,
+          "line": 0,
+          "start": 12,
+          "tags": [
+            [
+              "returns",
+              "a disposer that unregisters the listener."
+            ]
+          ],
+          "target": "on",
+          "text": "(method) on<\"sync\">(name: \"sync\", listener: (url: string) => void, options?: EventOptions): Disposable<void>",
+          "type": "hover"
+        },
+        {
+          "character": 30,
+          "length": 3,
+          "line": 0,
+          "start": 30,
+          "target": "url",
+          "text": "(parameter) url: string",
+          "type": "hover"
+        },
+        {
+          "character": 7,
+          "length": 3,
+          "line": 1,
+          "start": 47,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 11,
+          "docs": "The fiber associated with this context.",
+          "length": 5,
+          "line": 1,
+          "start": 51,
+          "target": "fiber",
+          "text": "(property) Context.fiber: Fiber<unknown>",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "docs": "Whether this fiber accepts new effects and tasks (\n{@link \nFiberState.LOADING\n}\n,\n\n{@link \nFiberState.ACTIVE\n}\n or \n{@link \nFiberState.UPDATING\n}\n).",
+          "length": 6,
+          "line": 1,
+          "start": 57,
+          "tags": [
+            [
+              "see",
+              "https://cordis.dev/guide/cordis/advanced/fiber#liveness-and-readiness"
+            ]
+          ],
+          "target": "isLive",
+          "text": "(property) Fiber<unknown>.isLive: boolean",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 3,
+          "line": 2,
+          "start": 80,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "The fiber associated with this context.",
+          "length": 5,
+          "line": 2,
+          "start": 84,
+          "target": "fiber",
+          "text": "(property) Context.fiber: Fiber<unknown>",
+          "type": "hover"
+        },
+        {
+          "character": 18,
+          "docs": "Run `callback` as an active task on this fiber, delaying effect disposal during unloading until the task settles.\nThrows a \n{@link \nFiberError\n}\n with code `NOT_LIVE` if the fiber is not live.",
+          "length": 4,
+          "line": 2,
+          "start": 90,
+          "tags": [
+            [
+              "experimental",
+              null
+            ],
+            [
+              "see",
+              "https://cordis.dev/guide/cordis/advanced/fiber#tasks"
+            ]
+          ],
+          "target": "task",
+          "text": "(method) Fiber<unknown>.task<Promise<void>>(callback: () => Promise<void>): Promise<Promise<void>>",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "length": 8,
+          "line": 3,
+          "start": 119,
+          "target": "response",
+          "text": "const response: Response",
+          "type": "hover"
+        },
+        {
+          "character": 27,
+          "docs": "[MDN Reference](https://developer.mozilla.org/docs/Web/API/Window/fetch)",
+          "length": 5,
+          "line": 3,
+          "start": 136,
+          "target": "fetch",
+          "text": "function fetch(input: string | URL | Request, init?: RequestInit): Promise<Response> (+1 overload)",
+          "type": "hover"
+        },
+        {
+          "character": 33,
+          "length": 3,
+          "line": 3,
+          "start": 142,
+          "target": "url",
+          "text": "(parameter) url: string",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "length": 4,
+          "line": 4,
+          "start": 157,
+          "target": "save",
+          "text": "function save(data: unknown): Promise<void>",
+          "type": "hover"
+        },
+        {
+          "character": 21,
+          "length": 8,
+          "line": 4,
+          "start": 168,
+          "target": "response",
+          "text": "const response: Response",
+          "type": "hover"
+        },
+        {
+          "character": 30,
+          "docs": "[MDN Reference](https://developer.mozilla.org/docs/Web/API/Request/json)",
+          "length": 4,
+          "line": 4,
+          "start": 177,
+          "target": "json",
+          "text": "(method) Body.json(): Promise<any>",
+          "type": "hover"
+        }
+      ]
+    },
+    "d3dde371d47c1b461eda38f8f087f4368a7b0bc1bb4c3a7c157776aefae9e3fb": {
+      "code": "ctx.effect(function* () {\n  const lock = acquireLock()\n  yield () => lock.release()\n\n  const file = openFile()\n  yield () => file.close()\n}, 'locked-file')",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 0,
+          "length": 3,
+          "line": 0,
+          "start": 0,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 6,
+          "line": 0,
+          "start": 4,
+          "tags": [
+            [
+              "hidden",
+              null
+            ]
+          ],
+          "target": "effect",
+          "text": "(method) effect(setup: () => SyncEffect, label?: string): Disposable<Awaitable<void>> (+3 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 4,
+          "line": 1,
+          "start": 34,
+          "target": "lock",
+          "text": "const lock: {\n    release(): void;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "length": 11,
+          "line": 1,
+          "start": 41,
+          "target": "acquireLock",
+          "text": "function acquireLock(): {\n    release(): void;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 14,
+          "length": 4,
+          "line": 2,
+          "start": 69,
+          "target": "lock",
+          "text": "const lock: {\n    release(): void;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 19,
+          "length": 7,
+          "line": 2,
+          "start": 74,
+          "target": "release",
+          "text": "(method) release(): void",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 4,
+          "line": 4,
+          "start": 93,
+          "target": "file",
+          "text": "const file: {\n    close(): void;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 15,
+          "length": 8,
+          "line": 4,
+          "start": 100,
+          "target": "openFile",
+          "text": "function openFile(): {\n    close(): void;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 14,
+          "length": 4,
+          "line": 5,
+          "start": 125,
+          "target": "file",
+          "text": "const file: {\n    close(): void;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 19,
+          "length": 5,
+          "line": 5,
+          "start": 130,
+          "target": "close",
+          "text": "(method) close(): void",
+          "type": "hover"
+        }
+      ]
+    },
+    "e37aeeddbfc1125c1fe20fc57cfd1c5082f3849a40fb5b5e656904967d995ea1": {
+      "code": "export default class Worker {\n  constructor(private ctx: Context, private config: { url: string }) {}\n\n  async [Component.setup]() {\n    const connection = await openConnection(this.config.url)\n    return () => connection.close()\n  }\n}",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 21,
+          "length": 6,
+          "line": 0,
+          "start": 21,
+          "target": "Worker",
+          "text": "class Worker",
+          "type": "hover"
+        },
+        {
+          "character": 22,
+          "length": 3,
+          "line": 1,
+          "start": 52,
+          "target": "ctx",
+          "text": "(property) Worker.ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 27,
+          "docs": "The context through which a component interacts with its environment.",
+          "length": 7,
+          "line": 1,
+          "start": 57,
+          "tags": [
+            [
+              "instance",
+              "ctx"
+            ]
+          ],
+          "target": "Context",
+          "text": "(alias) class Context\n(alias) interface Context\n(alias) namespace Context\nimport Context",
+          "type": "hover"
+        },
+        {
+          "character": 44,
+          "length": 6,
+          "line": 1,
+          "start": 74,
+          "target": "config",
+          "text": "(property) Worker.config: {\n    url: string;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 54,
+          "length": 3,
+          "line": 1,
+          "start": 84,
+          "target": "url",
+          "text": "(property) url: string",
+          "type": "hover"
+        },
+        {
+          "character": 9,
+          "docs": "A component definition passed to \n{@link \nContext.use\n}\n: a function, a class or an object with a `setup` method.\n\n- All three shapes receive `(ctx, config)` and accept the metadata properties of \n{@link \nComponent.Base\n}\n.\n- A function or `setup` method may return an effect that is reverted on unload. A class can define `[Component.setup]()` for the same purpose.",
+          "length": 9,
+          "line": 3,
+          "start": 112,
+          "tags": [
+            [
+              "expandType",
+              "Component.Function code"
+            ],
+            [
+              "expandType",
+              "Component.Constructor code"
+            ],
+            [
+              "expandType",
+              "Component.Object code"
+            ],
+            [
+              "expandType",
+              "Component.Base section"
+            ]
+          ],
+          "target": "Component",
+          "text": "(alias) namespace Component\nimport Component",
+          "type": "hover"
+        },
+        {
+          "character": 19,
+          "docs": "Symbol key for an instance method run after construction. Its return value is collected as an effect.",
+          "length": 5,
+          "line": 3,
+          "start": 122,
+          "target": "setup",
+          "text": "const Component<C extends Context = Context & Services, T = any, U = T, I extends Inject<Dict> = Inject<Dict>, P extends Provide<Dict> = Provide<...>, R = any>.setup: typeof Component.setup",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "length": 10,
+          "line": 4,
+          "start": 143,
+          "target": "connection",
+          "text": "const connection: {\n    close(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 29,
+          "length": 14,
+          "line": 4,
+          "start": 162,
+          "target": "openConnection",
+          "text": "function openConnection(url: string): Promise<{\n    close(): Promise<void>;\n}>",
+          "type": "hover"
+        },
+        {
+          "character": 49,
+          "length": 6,
+          "line": 4,
+          "start": 182,
+          "target": "config",
+          "text": "(property) Worker.config: {\n    url: string;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 56,
+          "length": 3,
+          "line": 4,
+          "start": 189,
+          "target": "url",
+          "text": "(property) url: string",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "length": 10,
+          "line": 5,
+          "start": 211,
+          "target": "connection",
+          "text": "const connection: {\n    close(): Promise<void>;\n}",
+          "type": "hover"
+        },
+        {
+          "character": 28,
+          "length": 5,
+          "line": 5,
+          "start": 222,
+          "target": "close",
+          "text": "(method) close(): Promise<void>",
+          "type": "hover"
+        }
+      ]
+    },
+    "ec5c9fa0ad5f510429b90d56f64d8ca5dbd4fced5aa06d32e992641565e504ac": {
+      "code": "const error = await events.bailAsync('request/validate', payload)",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 6,
+          "length": 5,
+          "line": 0,
+          "start": 6,
+          "target": "error",
+          "text": "const error: string | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 20,
+          "length": 6,
+          "line": 0,
+          "start": 20,
+          "target": "events",
+          "text": "const events: EventEmitter<AppEvents>",
+          "type": "hover"
+        },
+        {
+          "character": 27,
+          "docs": "Dispatch an event asynchronously in order, awaiting each matching\nlistener until one returns a non-nullish value.",
+          "length": 9,
+          "line": 0,
+          "start": 27,
+          "tags": [
+            [
+              "returns",
+              "the first non-nullish return value, or `undefined` if none bails."
+            ]
+          ],
+          "target": "bailAsync",
+          "text": "(method) EventEmitter<AppEvents>.bailAsync<\"request/validate\">(name: \"request/validate\", payload: unknown): Promisify<Promise<string | undefined>> (+1 overload)",
+          "type": "hover"
+        },
+        {
+          "character": 57,
+          "length": 7,
+          "line": 0,
+          "start": 57,
+          "target": "payload",
+          "text": "const payload: unknown",
+          "type": "hover"
+        }
+      ]
+    },
+    "f7f544924d3d1bbc4cffe407fb34e66c1058c89581237e86c02d0d90a1cf61a5": {
+      "code": "const fiber = ctx.use(MyService, { port: 8080 })\nconst instance = await fiber",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 6,
+          "length": 5,
+          "line": 0,
+          "start": 6,
+          "target": "fiber",
+          "text": "const fiber: Fiber<MyService>",
+          "type": "hover"
+        },
+        {
+          "character": 14,
+          "length": 3,
+          "line": 0,
+          "start": 14,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 18,
+          "docs": "Instantiate `component` in the current context and return its \n{@linkcode \nFiber\n}\n.\nAwaiting the returned fiber waits until it settles; see \n{@link \nFiber.then\n}\n.",
+          "length": 3,
+          "line": 0,
+          "start": 18,
+          "tags": [
+            [
+              "hidden",
+              null
+            ]
+          ],
+          "target": "use",
+          "text": "(method) Context.use<typeof MyService>(component: typeof MyService, config: {\n    port: number;\n}, options?: Fiber<T = unknown>.Options | undefined): Fiber<MyService> (+3 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 22,
+          "length": 9,
+          "line": 0,
+          "start": 22,
+          "target": "MyService",
+          "text": "class MyService",
+          "type": "hover"
+        },
+        {
+          "character": 35,
+          "length": 4,
+          "line": 0,
+          "start": 35,
+          "target": "port",
+          "text": "(property) port: number",
+          "type": "hover"
+        },
+        {
+          "character": 6,
+          "length": 8,
+          "line": 1,
+          "start": 55,
+          "target": "instance",
+          "text": "const instance: MyService",
+          "type": "hover"
+        },
+        {
+          "character": 23,
+          "length": 5,
+          "line": 1,
+          "start": 72,
+          "target": "fiber",
+          "text": "const fiber: Fiber<MyService>",
+          "type": "hover"
+        }
+      ]
+    },
+    "fdb8e7563e7fdae6e5ea7a134c64d102474e123f3bc5e6490df73c599013ecc4": {
+      "code": "ctx.archive.on('sync', async (url) => {\n  if (!ctx.fiber.isLive) return\n  await ctx.fiber.task(async () => {\n    const { signal } = ctx.fiber\n    try {\n      const response = await fetch(url, { signal })\n      await save(await response.json())\n    } catch (error) {\n      if (error !== signal.reason) throw error\n    }\n  })\n})",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 0,
+          "length": 3,
+          "line": 0,
+          "start": 0,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 7,
+          "line": 0,
+          "start": 4,
+          "target": "archive",
+          "text": "(property) Context.archive: Archive",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "Register an event listener that is removed when the fiber of its owner context unloads.",
+          "length": 2,
+          "line": 0,
+          "start": 12,
+          "tags": [
+            [
+              "returns",
+              "a disposer that unregisters the listener."
+            ]
+          ],
+          "target": "on",
+          "text": "(method) on<\"sync\">(name: \"sync\", listener: (url: string) => void, options?: EventOptions): Disposable<void>",
+          "type": "hover"
+        },
+        {
+          "character": 30,
+          "length": 3,
+          "line": 0,
+          "start": 30,
+          "target": "url",
+          "text": "(parameter) url: string",
+          "type": "hover"
+        },
+        {
+          "character": 7,
+          "length": 3,
+          "line": 1,
+          "start": 47,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 11,
+          "docs": "The fiber associated with this context.",
+          "length": 5,
+          "line": 1,
+          "start": 51,
+          "target": "fiber",
+          "text": "(property) Context.fiber: Fiber<unknown>",
+          "type": "hover"
+        },
+        {
+          "character": 17,
+          "docs": "Whether this fiber accepts new effects and tasks (\n{@link \nFiberState.LOADING\n}\n,\n\n{@link \nFiberState.ACTIVE\n}\n or \n{@link \nFiberState.UPDATING\n}\n).",
+          "length": 6,
+          "line": 1,
+          "start": 57,
+          "tags": [
+            [
+              "see",
+              "https://cordis.dev/guide/cordis/advanced/fiber#liveness-and-readiness"
+            ]
+          ],
+          "target": "isLive",
+          "text": "(property) Fiber<unknown>.isLive: boolean",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 3,
+          "line": 2,
+          "start": 80,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "The fiber associated with this context.",
+          "length": 5,
+          "line": 2,
+          "start": 84,
+          "target": "fiber",
+          "text": "(property) Context.fiber: Fiber<unknown>",
+          "type": "hover"
+        },
+        {
+          "character": 18,
+          "docs": "Run `callback` as an active task on this fiber, delaying effect disposal during unloading until the task settles.\nThrows a \n{@link \nFiberError\n}\n with code `NOT_LIVE` if the fiber is not live.",
+          "length": 4,
+          "line": 2,
+          "start": 90,
+          "tags": [
+            [
+              "experimental",
+              null
+            ],
+            [
+              "see",
+              "https://cordis.dev/guide/cordis/advanced/fiber#tasks"
+            ]
+          ],
+          "target": "task",
+          "text": "(method) Fiber<unknown>.task<Promise<void>>(callback: () => Promise<void>): Promise<Promise<void>>",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "Abort signal for the current execution of this fiber, or an already-aborted signal when not live.\n\n- Aborts synchronously when the fiber starts unloading, or earlier when a restart, disposal or replacement supersedes an in-flight load or update.\n- Throwing or rejecting with `signal.reason` during loading or updating is treated as cancellation rather than an error.\n- Abort listeners must not change the fiber's state.",
+          "length": 6,
+          "line": 3,
+          "start": 121,
+          "target": "signal",
+          "text": "const signal: AbortSignal",
+          "type": "hover"
+        },
+        {
+          "character": 23,
+          "length": 3,
+          "line": 3,
+          "start": 132,
+          "target": "ctx",
+          "text": "const ctx: Context",
+          "type": "hover"
+        },
+        {
+          "character": 27,
+          "docs": "The fiber associated with this context.",
+          "length": 5,
+          "line": 3,
+          "start": 136,
+          "target": "fiber",
+          "text": "(property) Context.fiber: Fiber<unknown>",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "length": 8,
+          "line": 5,
+          "start": 164,
+          "target": "response",
+          "text": "const response: Response",
+          "type": "hover"
+        },
+        {
+          "character": 29,
+          "docs": "[MDN Reference](https://developer.mozilla.org/docs/Web/API/Window/fetch)",
+          "length": 5,
+          "line": 5,
+          "start": 181,
+          "target": "fetch",
+          "text": "function fetch(input: string | URL | Request, init?: RequestInit): Promise<Response> (+1 overload)",
+          "type": "hover"
+        },
+        {
+          "character": 35,
+          "length": 3,
+          "line": 5,
+          "start": 187,
+          "target": "url",
+          "text": "(parameter) url: string",
+          "type": "hover"
+        },
+        {
+          "character": 42,
+          "docs": "An AbortSignal to set request's signal.",
+          "length": 6,
+          "line": 5,
+          "start": 194,
+          "target": "signal",
+          "text": "(property) RequestInit.signal?: AbortSignal | null | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "length": 4,
+          "line": 6,
+          "start": 216,
+          "target": "save",
+          "text": "function save(data: unknown): Promise<void>",
+          "type": "hover"
+        },
+        {
+          "character": 23,
+          "length": 8,
+          "line": 6,
+          "start": 227,
+          "target": "response",
+          "text": "const response: Response",
+          "type": "hover"
+        },
+        {
+          "character": 32,
+          "docs": "[MDN Reference](https://developer.mozilla.org/docs/Web/API/Request/json)",
+          "length": 4,
+          "line": 6,
+          "start": 236,
+          "target": "json",
+          "text": "(method) Body.json(): Promise<any>",
+          "type": "hover"
+        },
+        {
+          "character": 13,
+          "length": 5,
+          "line": 7,
+          "start": 257,
+          "target": "error",
+          "text": "(local var) error: unknown",
+          "type": "hover"
+        },
+        {
+          "character": 10,
+          "length": 5,
+          "line": 8,
+          "start": 276,
+          "target": "error",
+          "text": "(local var) error: unknown",
+          "type": "hover"
+        },
+        {
+          "character": 20,
+          "docs": "Abort signal for the current execution of this fiber, or an already-aborted signal when not live.\n\n- Aborts synchronously when the fiber starts unloading, or earlier when a restart, disposal or replacement supersedes an in-flight load or update.\n- Throwing or rejecting with `signal.reason` during loading or updating is treated as cancellation rather than an error.\n- Abort listeners must not change the fiber's state.",
+          "length": 6,
+          "line": 8,
+          "start": 286,
+          "target": "signal",
+          "text": "const signal: AbortSignal",
+          "type": "hover"
+        },
+        {
+          "character": 27,
+          "docs": "The **`reason`** read-only property returns a JavaScript value that indicates the abort reason.\n\n[MDN Reference](https://developer.mozilla.org/docs/Web/API/AbortSignal/reason)",
+          "length": 6,
+          "line": 8,
+          "start": 293,
+          "target": "reason",
+          "text": "(property) AbortSignal.reason: any",
+          "type": "hover"
+        },
+        {
+          "character": 41,
+          "length": 5,
+          "line": 8,
+          "start": 307,
+          "target": "error",
+          "text": "(local var) error: unknown",
+          "type": "hover"
+        }
+      ]
+    },
+    "fe8673faae2077c31d7115776d6069c46df60a9c58ff0265dd26bf0ab0b90df3": {
+      "code": "export default Component.define({\n  name: 'printer',\n  inject: ['formatter'],\n  setup(ctx) {\n    console.log(ctx.formatter(' hello '))       // 'hello'\n    console.log(ctx.formatter.upper(' hello ')) // 'HELLO'\n  },\n})",
+      "meta": {
+        "extension": "ts"
+      },
+      "nodes": [
+        {
+          "character": 15,
+          "docs": "A component definition passed to \n{@link \nContext.use\n}\n: a function, a class or an object with a `setup` method.\n\n- All three shapes receive `(ctx, config)` and accept the metadata properties of \n{@link \nComponent.Base\n}\n.\n- A function or `setup` method may return an effect that is reverted on unload. A class can define `[Component.setup]()` for the same purpose.",
+          "length": 9,
+          "line": 0,
+          "start": 15,
+          "tags": [
+            [
+              "expandType",
+              "Component.Function code"
+            ],
+            [
+              "expandType",
+              "Component.Constructor code"
+            ],
+            [
+              "expandType",
+              "Component.Object code"
+            ],
+            [
+              "expandType",
+              "Component.Base section"
+            ]
+          ],
+          "target": "Component",
+          "text": "(alias) namespace Component\nimport Component",
+          "type": "hover"
+        },
+        {
+          "character": 25,
+          "docs": "Define an object component with a context and configuration inferred from its declarations.",
+          "length": 6,
+          "line": 0,
+          "start": 25,
+          "target": "define",
+          "text": "function Component<C extends Context = Context & Services, T = any, U = T, I extends Inject<Dict> = Inject<Dict>, P extends Provide<Dict> = Provide<...>, R = any>.define<never, readonly [\"formatter\"], never, unknown, void>(component: Options<never, unknown, readonly [\"formatter\"], never, Services> & {\n    setup: (this: void, ctx: Context.Inject<\"formatter\", never>, config: unknown) => void;\n    apply?: never;\n}): DefinedObject<\"setup\", never, unknown, readonly [\"formatter\"], never, void> (+2 overloads)",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "Display name used for fiber diagnostics and default logger names.",
+          "length": 4,
+          "line": 1,
+          "start": 36,
+          "target": "name",
+          "text": "(property) name?: string | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "docs": "Services required before the component activates, as an array of service names or a map from service name to interception metadata; must be disjoint from `provide`.",
+          "length": 6,
+          "line": 2,
+          "start": 55,
+          "target": "inject",
+          "text": "(property) inject?: readonly [\"formatter\"] | undefined",
+          "type": "hover"
+        },
+        {
+          "character": 2,
+          "length": 5,
+          "line": 3,
+          "start": 80,
+          "target": "setup",
+          "text": "(property) setup: (this: void, ctx: Context.Inject<\"formatter\", never>, config: unknown) => void",
+          "type": "hover"
+        },
+        {
+          "character": 8,
+          "length": 3,
+          "line": 3,
+          "start": 86,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<\"formatter\", never>",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 7,
+          "line": 4,
+          "start": 97,
+          "target": "console",
+          "text": "var console: Console",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "The **`console.log()`** static method outputs a message to the console.\n\n[MDN Reference](https://developer.mozilla.org/docs/Web/API/console/log_static)",
+          "length": 3,
+          "line": 4,
+          "start": 105,
+          "target": "log",
+          "text": "(method) Console.log(...data: any[]): void",
+          "type": "hover"
+        },
+        {
+          "character": 16,
+          "length": 3,
+          "line": 4,
+          "start": 109,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<\"formatter\", never>",
+          "type": "hover"
+        },
+        {
+          "character": 20,
+          "length": 9,
+          "line": 4,
+          "start": 113,
+          "target": "formatter",
+          "text": "(property) formatter: Formatter\n(input: string) => string",
+          "type": "hover"
+        },
+        {
+          "character": 4,
+          "length": 7,
+          "line": 5,
+          "start": 156,
+          "target": "console",
+          "text": "var console: Console",
+          "type": "hover"
+        },
+        {
+          "character": 12,
+          "docs": "The **`console.log()`** static method outputs a message to the console.\n\n[MDN Reference](https://developer.mozilla.org/docs/Web/API/console/log_static)",
+          "length": 3,
+          "line": 5,
+          "start": 164,
+          "target": "log",
+          "text": "(method) Console.log(...data: any[]): void",
+          "type": "hover"
+        },
+        {
+          "character": 16,
+          "length": 3,
+          "line": 5,
+          "start": 168,
+          "target": "ctx",
+          "text": "(parameter) ctx: Context.Inject<\"formatter\", never>",
+          "type": "hover"
+        },
+        {
+          "character": 20,
+          "length": 9,
+          "line": 5,
+          "start": 172,
+          "target": "formatter",
+          "text": "(property) formatter: Formatter",
+          "type": "hover"
+        },
+        {
+          "character": 30,
+          "length": 5,
+          "line": 5,
+          "start": 182,
+          "target": "upper",
+          "text": "(method) Formatter.upper(input: string): string",
+          "type": "hover"
+        }
+      ]
+    }
+  }
+}

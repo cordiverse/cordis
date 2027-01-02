@@ -1,0 +1,23 @@
+sidebar:
+  guide:
+    - index.md
+    - text: Essentials
+      items:
+        - essentials/components.md
+        - essentials/effects.md
+        - essentials/services.md
+        - essentials/events.md
+    - text: Advanced
+      items:
+        - advanced/fiber.md
+  reference:
+    - link: cordis/index.md
+      items:
+        - cordis/context.md
+        - cordis/fiber.md
+        - cordis/component.md
+        - cordis/service.md
+        - cordis/events.md
+    - text: Other Packages
+      items:
+        - other/timer.md
