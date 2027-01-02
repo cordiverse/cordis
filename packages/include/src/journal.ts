@@ -150,13 +150,17 @@ export function applyJournal(
   filter: (id: string, key: string | null) => boolean = () => true,
   warn: (format: string, ...args: any[]) => void = () => {},
 ) {
+  // Most journals update existing entries without moving them; index once and
+  // rebuild after structural changes instead of flattening per record.
+  let index: Map<string, FlatEntry> | null = flatten(data)
   for (const [id, record] of journal) {
     if (!filter(id, null)) continue
     if (record.kind === 'remove') {
       detach(data, id)
+      index = null
       continue
     }
-    const flat = flatten(data).get(id)
+    const flat = (index ??= flatten(data)).get(id)
     if (!flat) {
       const options = { id } as SpecConfig
       applyChanges(options, record.changes, key => filter(id, key))
@@ -164,6 +168,7 @@ export function applyJournal(
       if (!place(data, options, parent, record.position)) {
         warn('cannot place entry %C: group %C not found', id, parent)
       }
+      index = null
       continue
     }
     applyChanges(flat.options, record.changes, key => filter(id, key))
@@ -173,6 +178,7 @@ export function applyJournal(
         warn('cannot transfer entry %C: group %C not found', id, record.parent)
         place(data, flat.options, flat.parent, flat.position)
       }
+      index = null
     }
   }
   return data
