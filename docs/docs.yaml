@@ -3,7 +3,10 @@ sidebar:
     - index.md
     - text: Essentials
       items:
+        - essentials/components.md
         - essentials/effects.md
+        - essentials/services.md
+        - essentials/events.md
     - text: Advanced
       items:
         - advanced/fiber.md
