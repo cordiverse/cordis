@@ -168,12 +168,28 @@ import { Context } from 'cordis'
 declare function openDatabase(): Promise<{ close(): Promise<void> }>
 declare function startServer(db: { close(): Promise<void> }): Promise<{ close(): Promise<void> }>
 // ---cut---
-export async function* app(ctx: Context) {
+export default async function* app(ctx: Context) {
   const db = await openDatabase()
   yield () => db.close()
 
   const server = await startServer(db)
   yield () => server.close()
+}
+```
+
+Because a class constructor cannot run as an effect (it must be synchronous and constructs the instance rather than returning a teardown function or an iterator), a class component uses `[Service.init]()` for effect-based setup and teardown. Cordis invokes `[Service.init]()` immediately after construction and executes the method as an effect:
+
+```ts twoslash
+import { Context, Service } from 'cordis'
+declare function openConnection(url: string): Promise<{ close(): Promise<void> }>
+// ---cut---
+export default class Worker {
+  constructor(private ctx: Context, private config: { url: string }) {}
+
+  async [Service.init]() {
+    const connection = await openConnection(this.config.url)
+    return () => connection.close()
+  }
 }
 ```
 
