@@ -230,9 +230,11 @@ export function routeJournal(journal: Journal, data: SpecConfig[], patches: Patc
     const embedded = owner.type === 'embedded'
 
     if (record.kind === 'remove') {
-      detach(list, id)
+      const removed = detach(list, id)
       patched ||= embedded
-      reindex()
+      // Without patches, a leaf entry owns no keys and has no descendants,
+      // so removing it cannot change how later records resolve ownership.
+      if (patches.length || !removed || members(removed)) reindex()
       continue
     }
 
@@ -246,7 +248,7 @@ export function routeJournal(journal: Journal, data: SpecConfig[], patches: Patc
       } else {
         warn('cannot place entry %C: group %C not found', id, record.parent ?? null)
       }
-      reindex()
+      if (patches.length || (target && members(options))) reindex()
       continue
     }
 
@@ -263,7 +265,7 @@ export function routeJournal(journal: Journal, data: SpecConfig[], patches: Patc
       }
       detach(list, id)
       insert(target, current.options, record.position)
-      reindex()
+      if (patches.length || members(current.options)) reindex()
     }
   }
 
